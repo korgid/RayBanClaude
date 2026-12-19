@@ -200,8 +200,14 @@ struct SettingsView: View {
             } label: {
                 Label(korean ? "회의 기록" : "Meeting records", systemImage: "doc.text")
             }
+            NavigationLink {
+                NotebookView(store: viewModel.notebook, korean: korean)
+            } label: {
+                Label(korean ? "노트 (일기·관심사·학습·단어장·현장 점검)" : "Notebooks (diary, interests, study, words, inspection)",
+                      systemImage: "book.closed")
+            }
         } header: {
-            HUDLabel(korean ? "회의 브리핑" : "Meeting briefing")
+            HUDLabel(korean ? "회의 브리핑 · 노트" : "Meeting briefing · Notebooks")
         } footer: {
             Text(korean
                 ? "회의 중 어려운 용어를 짧게 설명하고, 명백히 틀린 사실은 근거와 함께 짚어 줘요. 의견에는 끼어들지 않아요. 음성은 저장하지 않고 받아쓴 글만 이 아이폰에 남겨요. 말로는 “AI 클로드, 회의 브리핑 시작해 줘”, “회의 브리핑 끝내 줘”. 75분이 지나면 자동으로 끝나요."

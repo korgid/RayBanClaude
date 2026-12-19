@@ -16,7 +16,7 @@ struct ContentView: View {
                     .ignoresSafeArea()
             }
             .sheet(isPresented: $showSettings) {
-                SettingsView(viewModel: viewModel, rayBanManager: viewModel.rayBanManager, modeManager: viewModel.modeManager)
+                SettingsView(viewModel: viewModel, costTracker: viewModel.costTracker, rayBanManager: viewModel.rayBanManager, modeManager: viewModel.modeManager)
             }
             .alert("Pair with PC?", isPresented: pairingBinding) {
                 Button("Pair") { viewModel.confirmPairing() }

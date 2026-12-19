@@ -68,6 +68,10 @@ final class SessionViewModel: ObservableObject {
     let rayBanManager = RayBanManager()
     let phoneActions = PhoneActionHandler()
     let directClient = DirectClaudeClient()
+    /// Cost guard for direct mode – in demo mode only in memory
+    let costTracker = CostTracker(persistent: !DemoMode.isActive)
+    /// Budget warning that is spoken after the current answer
+    private var pendingCostAlert: String?
     /// What Claude remembers about you – in demo mode only in memory
     let memory = MemoryStore(persistent: !DemoMode.isActive)
 
@@ -103,6 +107,7 @@ final class SessionViewModel: ObservableObject {
         setupSpeechCallbacks()
         setupPhoneActions()
         memory.onChange = { [weak self] in self?.syncMemory() }
+        directClient.onUsage = { [weak self] response, model in self?.recordUsage(response, model: model) }
         if DemoMode.isActive {
             loadDemo()
         } else {
@@ -115,6 +120,33 @@ final class SessionViewModel: ObservableObject {
 
     /// The app's interface language follows the speech language
     var usesKorean: Bool { config.speechLanguage.hasPrefix("ko") }
+
+    // MARK: - Cost guard
+
+    private func recordUsage(_ response: [String: Any], model: String) {
+        guard let alert = costTracker.record(response: response, requestedModel: model, budgetUSD: config.monthlyBudgetUSD) else { return }
+        let budget = CostTracker.usd(config.monthlyBudgetUSD)
+        let text: String
+        switch alert {
+        case .nearBudget:
+            text = usesKorean ? "이번 달 예산 \(budget)의 80%를 사용했어요." : "You have used 80% of this month's \(budget) budget."
+        case .overBudget:
+            let saver = config.costSaver
+            text = usesKorean
+                ? "이번 달 예산 \(budget)를 모두 사용했어요." + (saver ? " 남은 기간에는 가장 저렴한 모델로 답할게요." : "")
+                : "This month's \(budget) budget is used up." + (saver ? " I will answer with the cheapest model for the rest of the month." : "")
+        }
+        pendingCostAlert = text
+        transcript.append(TranscriptMessage(role: .system, text: "💰 \(text)"))
+    }
+
+    /// Budget used up and cost saver on → cheapest model for this question
+    private var directConfig: ClaudeConfig {
+        guard config.costSaver, costTracker.isOverBudget(config.monthlyBudgetUSD) else { return config }
+        var saving = config
+        saving.directModel = CostTracker.cheapestModel
+        return saving
+    }
 
     private func refreshReinstallReminder() {
         let korean = usesKorean
@@ -675,15 +707,19 @@ final class SessionViewModel: ObservableObject {
     /// No PC: directly to the Claude API; phone actions and photos run locally
     private func sendDirect(text: String, image: Data?) async {
         do {
-            let answer = try await directClient.ask(text, image: image, mode: modeManager.activeMode, config: config,
+            let answer = try await directClient.ask(text, image: image, mode: modeManager.activeMode, config: directConfig,
                                                     memory: config.memoryEnabled ? memory.texts : nil) { [weak self] name, input in
                 await self?.executeDirectTool(name: name, input: input)
                     ?? DirectClaudeClient.ToolOutput(text: "App not available", isError: true)
             }
             transcript.append(TranscriptMessage(role: .assistant, text: answer.text, toolCalls: answer.toolsUsed))
             finishProcessing()
-            speak(answer.text, audioPath: nil)
+            // A budget warning is spoken right after the answer
+            let spoken = [answer.text, pendingCostAlert].compactMap { $0 }.joined(separator: " ")
+            pendingCostAlert = nil
+            speak(spoken, audioPath: nil)
         } catch {
+            pendingCostAlert = nil
             errorMessage = error.localizedDescription
             finishProcessing()
         }
@@ -714,6 +750,8 @@ final class SessionViewModel: ObservableObject {
             let result = await phoneActions.handle(action)
             transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + result.message))
             return DirectClaudeClient.ToolOutput(text: result.message, isError: !result.ok)
+        case "usage_report":
+            return DirectClaudeClient.ToolOutput(text: costTracker.summary(korean: usesKorean, budgetUSD: config.monthlyBudgetUSD))
         case "remember":
             guard config.memoryEnabled, let saved = memory.add(input["fact"] as? String ?? "") else {
                 return DirectClaudeClient.ToolOutput(text: "Nothing saved (empty or memory off)", isError: true)

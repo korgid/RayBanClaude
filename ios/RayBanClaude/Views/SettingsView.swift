@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var viewModel: SessionViewModel
+    @ObservedObject var costTracker: CostTracker
     @ObservedObject var rayBanManager: RayBanManager
     @ObservedObject var modeManager: ModeManager
     @Environment(\.dismiss) private var dismiss
@@ -170,6 +171,7 @@ struct SettingsView: View {
                 Toggle("Automatic when the PC is unreachable", isOn: $viewModel.config.directFallback)
             }
             Toggle("Web search (weather, opening hours …)", isOn: $viewModel.config.webSearchEnabled)
+            costGuardRows
             if let url = URL(string: "https://console.anthropic.com/settings/keys") {
                 Link(destination: url) { Label("Create an API key at Anthropic", systemImage: "key") }
             }
@@ -178,6 +180,23 @@ struct SettingsView: View {
         } footer: {
             Text("Costs per question – with Claude Opus 5.5 usually 1–3 cents, Sonnet about half, Haiku a fraction; each web search about 1 cent. Your Claude subscription does not apply here – on the go it only works through your subscription with Tailscale (see above). PC tools (email, files) are not available without the PC – timers, calls, navigation and photos are. The key is stored only in this iPhone's Keychain.")
         }
+    }
+
+    // MARK: - Cost guard
+
+    @ViewBuilder
+    private var costGuardRows: some View {
+        let korean = viewModel.usesKorean
+        LabeledContent(korean ? "오늘 사용" : "Today", value: CostTracker.usd(costTracker.dayUSD))
+        LabeledContent(korean ? "이번 달 사용" : "This month",
+                       value: "\(CostTracker.usd(costTracker.monthUSD)) · \(costTracker.monthAnswers)\(korean ? "회" : " answers")")
+        LabeledContent(korean ? "월 예산 (USD, 0 = 제한 없음)" : "Monthly budget (USD, 0 = none)") {
+            TextField("100", value: $viewModel.config.monthlyBudgetUSD, format: .number)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing)
+        }
+        Toggle(korean ? "예산 소진 시 가장 저렴한 모델로 전환" : "Cheapest model once the budget is used up",
+               isOn: $viewModel.config.costSaver)
     }
 
     // MARK: - Memory

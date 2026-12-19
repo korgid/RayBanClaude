@@ -287,6 +287,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.configureElevenLabs(apiKey: config.elevenLabsAPIKey, voiceId: config.elevenLabsVoiceId)
         speechManager.wakeWordEnabled = config.wakeWordEnabled
         directClient.korean = config.speechLanguage.hasPrefix("ko")
+        phoneActions.korean = config.speechLanguage.hasPrefix("ko")
         phoneActions.memory = config.memoryEnabled ? memory : nil
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
@@ -873,7 +874,8 @@ final class SessionViewModel: ObservableObject {
                 contact: input["contact"] as? String,
                 number: input["number"] as? String,
                 text: input["text"] as? String,
-                destination: input["destination"] as? String
+                destination: input["destination"] as? String,
+                travelMode: input["travel_mode"] as? String
             )
             let result = await phoneActions.handle(action)
             transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + result.message))

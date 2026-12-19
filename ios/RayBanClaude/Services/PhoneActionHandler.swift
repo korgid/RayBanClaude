@@ -6,6 +6,7 @@ import MessageUI
 import Photos
 import SwiftUI
 import UIKit
+import MapKit
 import UserNotifications
 
 // MARK: - Models
@@ -27,6 +28,8 @@ struct PhoneAction: Identifiable {
     var number: String?
     var text: String?
     var destination: String?
+    /// navigate: "car" (default), "walk" or "transit"
+    var travelMode: String?
 }
 
 struct RunningTimer: Identifiable, Equatable {
@@ -124,9 +127,13 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             guard let destination = action.destination, !destination.isEmpty else {
                 return ActionResult(ok: false, message: "Destination missing")
             }
-            confirmation = ActionConfirmation(kind: .navigate, title: "Start route to “\(destination)”?",
-                                              options: [.init(label: "Start route", value: destination)])
-            return ActionResult(ok: true, message: "Confirmation shown on the iPhone: route to \(destination)")
+            let travel = TravelMode(rawValue: action.travelMode ?? "") ?? .car
+            pendingTravelMode = travel
+            confirmation = ActionConfirmation(
+                kind: .navigate,
+                title: korean ? "“\(destination)”까지 \(travel.koreanName) 길 안내를 시작할까요?" : "Start route to “\(destination)” (\(travel.rawValue))?",
+                options: [.init(label: korean ? "카카오맵으로 길 안내" : "Start route", value: destination)])
+            return ActionResult(ok: true, message: "Confirmation shown on the iPhone: \(travel.rawValue) route to \(destination) in KakaoMap. The user confirms by tapping or saying yes.")
         case .reminder:
             guard let text = action.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
                 return ActionResult(ok: false, message: "What should I remind you of?")
@@ -416,10 +423,73 @@ final class PhoneActionHandler: NSObject, ObservableObject {
                 UIApplication.shared.open(url)
             }
         case .navigate:
-            var comps = URLComponents(string: "https://maps.apple.com/")
-            comps?.queryItems = [URLQueryItem(name: "daddr", value: option.value)]
-            if let url = comps?.url { UIApplication.shared.open(url) }
+            let travel = pendingTravelMode
+            Task { await openRoute(to: option.value, travel: travel) }
         }
+    }
+
+    // MARK: Route (KakaoMap – car navigation, walking and public transport; Apple Maps as a fallback)
+
+    enum TravelMode: String {
+        case car, walk, transit
+
+        /// Value of KakaoMap's `by` parameter
+        var kakao: String {
+            switch self {
+            case .car: return "CAR"
+            case .walk: return "FOOT"
+            case .transit: return "PUBLICTRANSIT"
+            }
+        }
+
+        /// Apple Maps `dirflg`
+        var apple: String {
+            switch self {
+            case .car: return "d"
+            case .walk: return "w"
+            case .transit: return "r"
+            }
+        }
+
+        var koreanName: String {
+            switch self {
+            case .car: return "자동차"
+            case .walk: return "도보"
+            case .transit: return "대중교통"
+            }
+        }
+    }
+
+    /// Fixed texts on the iPhone in Korean instead of English
+    var korean = false
+    private var pendingTravelMode: TravelMode = .car
+    /// Search area for destinations: South Korea
+    private static let koreaRegion = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 36.3, longitude: 127.8),
+                                                        span: MKCoordinateSpan(latitudeDelta: 7, longitudeDelta: 6))
+
+    /// KakaoMap with the route when the place is found, KakaoMap search otherwise, Apple Maps when KakaoMap is missing
+    private func openRoute(to destination: String, travel: TravelMode) async {
+        var kakao: URL?
+        if let place = await coordinate(of: destination) {
+            // Example: kakaomap://route?ep=37.4979,127.0276&by=FOOT (start = current position)
+            kakao = URL(string: "kakaomap://route?ep=\(place.latitude),\(place.longitude)&by=\(travel.kakao)")
+        } else {
+            var comps = URLComponents(string: "kakaomap://search")
+            comps?.queryItems = [URLQueryItem(name: "q", value: destination)]
+            kakao = comps?.url
+        }
+        if let kakao, await UIApplication.shared.open(kakao) { return }
+        var comps = URLComponents(string: "https://maps.apple.com/")
+        comps?.queryItems = [URLQueryItem(name: "daddr", value: destination), URLQueryItem(name: "dirflg", value: travel.apple)]
+        if let url = comps?.url { await UIApplication.shared.open(url) }
+    }
+
+    private func coordinate(of destination: String) async -> CLLocationCoordinate2D? {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = destination
+        request.region = Self.koreaRegion
+        let response = try? await MKLocalSearch(request: request).start()
+        return response?.mapItems.first?.placemark.coordinate
     }
 
     func dismissConfirmation() {

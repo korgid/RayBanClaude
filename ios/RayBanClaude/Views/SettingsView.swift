@@ -386,10 +386,21 @@ struct SettingsView: View {
                 LabeledContent("Send after speech pause", value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
                 Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...3.0, step: 0.25)
             }
-            Toggle("Wake word \"Hey Claude\" / \"Claudi\"", isOn: $viewModel.config.wakeWordEnabled)
-            Toggle("Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
-            Toggle("Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
-            Toggle("Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
+            Toggle(viewModel.usesKorean ? "호출어 (헤이 클로드 / AI 클로드 / 클로드야)" : "Wake word \"Hey Claude\" / \"Claudi\"", isOn: $viewModel.config.wakeWordEnabled)
+            Toggle(viewModel.usesKorean ? "답변 후에도 잠깐 더 듣기" : "Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
+            if viewModel.config.wakeWordEnabled && viewModel.config.autoListen {
+                Toggle(viewModel.usesKorean ? "연속 대화 (한 번 부르면 이어서 질문 가능)" : "Conversation mode (ask follow-ups without the wake word)",
+                       isOn: $viewModel.config.conversationMode)
+                if viewModel.config.conversationMode {
+                    VStack(alignment: .leading) {
+                        LabeledContent(viewModel.usesKorean ? "대화 유지 시간" : "Conversation stays open",
+                                       value: String(format: viewModel.usesKorean ? "%.0f초" : "%.0f s", viewModel.config.conversationTimeout))
+                        Slider(value: $viewModel.config.conversationTimeout, in: 10...90, step: 5)
+                    }
+                }
+            }
+            Toggle(viewModel.usesKorean ? "화면이 잠겨 있어도 계속 듣기" : "Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
+            Toggle(viewModel.usesKorean ? "앱이 열려 있는 동안 화면 끄지 않기" : "Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
 
             if viewModel.config.connectionMode != .channel {
                 LabeledContent("ElevenLabs key") {

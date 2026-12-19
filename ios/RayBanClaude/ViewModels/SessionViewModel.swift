@@ -442,11 +442,16 @@ final class SessionViewModel: ObservableObject {
                 return
             }
             // canTalk instead of isConnected – otherwise there was never a follow-up without a PC (direct)
-            if self.config.autoListen && self.canTalk {
-                // Wait briefly for a follow-up – with the wake word, return to standby afterwards
-                self.startListening(noSpeechTimeout: self.config.wakeWordEnabled ? self.followUpTimeout : nil)
+            guard self.config.autoListen && self.canTalk else { self.goIdle(); return }
+            if !self.config.wakeWordEnabled {
+                // No wake word at all: just keep listening
+                self.startListening(noSpeechTimeout: nil)
+            } else if self.config.conversationMode {
+                // Conversation stays open: keep listening for a while without needing "Hey Claude" again.
+                // Each answer reopens the window, so an ongoing back-and-forth never needs the wake word.
+                self.startListening(noSpeechTimeout: max(self.followUpTimeout, self.config.conversationTimeout))
             } else {
-                self.goIdle()
+                self.startListening(noSpeechTimeout: self.followUpTimeout)
             }
         }
         // Listening ended without a command (silence, error) → back to standby

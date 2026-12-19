@@ -165,7 +165,7 @@ struct ContentView: View {
     private var pairingMessage: String {
         let host = viewModel.pendingPairing?.host ?? ""
         let port = viewModel.pendingPairing.map { String($0.port) } ?? ""
-        return "RayBan Claude will connect to \(host):\(port). Only confirm if you just scanned the QR code in your own dashboard."
+        return "Meta Adventurer Claude will connect to \(host):\(port). Only confirm if you just scanned the QR code in your own dashboard."
     }
 
     private func hideNoticeLater(_ notice: String?) {
@@ -231,7 +231,7 @@ struct ContentView: View {
                 Image(systemName: mode.icon)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(isActive ? Color.hudInk : mode.swiftColor)
-                Text(mode.name)
+                Text(mode.title(korean: viewModel.usesKorean))
                     .font(.hudMono(11, weight: .semibold))
                     .textCase(.uppercase)
                     .lineLimit(1)
@@ -247,13 +247,13 @@ struct ContentView: View {
             .shadow(color: isActive ? mode.swiftColor.opacity(0.6) : .clear, radius: 8)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Mode \(mode.name)\(isActive ? ", active" : "")")
+        .accessibilityLabel("Mode \(mode.title(korean: viewModel.usesKorean))\(isActive ? ", active" : "")")
     }
 
     private var quickActionBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(viewModel.modeManager.activeMode.quickActions, id: \.self) { action in
+                ForEach(viewModel.modeManager.activeMode.actions(korean: viewModel.usesKorean), id: \.self) { action in
                     Button {
                         haptic(.light)
                         Task { await viewModel.sendText(action) }

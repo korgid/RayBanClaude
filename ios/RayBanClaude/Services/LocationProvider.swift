@@ -83,7 +83,7 @@ enum LocationError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .denied: return "No access to location – allow it in iOS Settings for RayBan Claude"
+        case .denied: return "No access to location – allow it in iOS Settings for Meta Adventurer Claude"
         case .unavailable: return "Location currently unavailable – briefly unlock the iPhone or try again later"
         }
     }

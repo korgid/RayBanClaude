@@ -910,7 +910,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         apply(DeviceState(linkState: device.linkState, batteryLevel: device.batteryLevel, hingeState: device.hingeState))
         switch device.compatibility() {
         case .deviceUpdateRequired: updateHint = "Glasses update required: open the Meta AI app and update the firmware."
-        case .sdkUpdateRequired: updateHint = "This app version is too old for the glasses firmware – please update RayBan Claude."
+        case .sdkUpdateRequired: updateHint = "This app version is too old for the glasses firmware – please update Meta Adventurer Claude."
         default: updateHint = nil
         }
         device.addDeviceStateListener { [weak self] state in
@@ -960,7 +960,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         case .batteryCritical: return "Glasses battery almost empty – please charge."
         case .peakPowerShutdown: return "Glasses shut down due to a power spike – wait a moment."
         case .datAppOnTheGlassesUpdateRequired: return "Update needed on the glasses – the Meta AI app will open."
-        case .insufficientSDKVersion: return "This app version is too old for the glasses – please update RayBan Claude."
+        case .insufficientSDKVersion: return "This app version is too old for the glasses – please update Meta Adventurer Claude."
         case .dwaUnavailable, .dwaOutOfStuRange: return "Glasses software reports a problem – open the Meta AI app and update the glasses."
         default: return "Glasses session failed: \(error.localizedDescription)"
         }

@@ -103,6 +103,7 @@ final class SessionViewModel: ObservableObject {
     private let gestureListenTimeout: TimeInterval = 7
     /// Question for the capture button – `VisionIntent` recognizes from it that a photo is needed
     static let gesturePhotoQuestion = "What do you see?"
+    static let gesturePhotoQuestionKorean = "지금 보이는 장면 설명해 줘"
 
     init(config: ClaudeConfig = ClaudeConfig.load()) {
         self.config = config
@@ -285,6 +286,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.setPauseThreshold(config.speechPauseThreshold)
         speechManager.configureElevenLabs(apiKey: config.elevenLabsAPIKey, voiceId: config.elevenLabsVoiceId)
         speechManager.wakeWordEnabled = config.wakeWordEnabled
+        directClient.korean = config.speechLanguage.hasPrefix("ko")
         phoneActions.memory = config.memoryEnabled ? memory : nil
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
@@ -695,7 +697,7 @@ final class SessionViewModel: ObservableObject {
         case .photo:
             speechManager.stopSpeaking()
             rayBanManager.prepareCapture() // Wake the camera before the question goes out
-            Task { await sendText(Self.gesturePhotoQuestion) }
+            Task { await sendText(usesKorean ? Self.gesturePhotoQuestionKorean : Self.gesturePhotoQuestion) }
         case .cancel:
             speechManager.stopSpeaking()
             speechManager.stopListening()

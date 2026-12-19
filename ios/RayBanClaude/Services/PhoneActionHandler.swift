@@ -177,7 +177,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     private func addReminder(title: String, date: String?, time: String?) async -> ActionResult {
         let granted = (try? await eventStore.requestFullAccessToReminders()) ?? false
         guard granted else {
-            return ActionResult(ok: false, message: "No access to Reminders – allow it in iOS Settings for RayBan Claude")
+            return ActionResult(ok: false, message: "No access to Reminders – allow it in iOS Settings for Meta Adventurer Claude")
         }
         guard let list = eventStore.defaultCalendarForNewReminders() else {
             return ActionResult(ok: false, message: "No reminders list found")
@@ -229,7 +229,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         }
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
-            return ActionResult(ok: false, message: "No access to Photos – allow it in iOS Settings for RayBan Claude")
+            return ActionResult(ok: false, message: "No access to Photos – allow it in iOS Settings for Meta Adventurer Claude")
         }
         do {
             try await PHPhotoLibrary.shared().performChanges {
@@ -370,7 +370,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
 
         let granted = (try? await contactStore.requestAccess(for: .contacts)) ?? false
         guard granted else {
-            return ActionResult(ok: false, message: "No access to Contacts – allow it in iOS Settings for RayBan Claude")
+            return ActionResult(ok: false, message: "No access to Contacts – allow it in iOS Settings for Meta Adventurer Claude")
         }
         let options = await Self.findNumbers(for: name, in: contactStore)
         guard !options.isEmpty else { return ActionResult(ok: false, message: "No contact “\(name)” with a phone number found") }

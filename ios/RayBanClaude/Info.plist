@@ -7,7 +7,7 @@
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundleDisplayName</key>
-	<string>RayBan Claude</string>
+	<string>Meta Adventurer Claude</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CFBundleShortVersionString</key>
@@ -23,30 +23,30 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>RayBan Claude needs the camera so Claude can see what you show it, and to detect QR codes.</string>
+	<string>Meta Adventurer Claude needs the camera so Claude can see what you show it, and to detect QR codes.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>RayBan Claude needs the microphone so you can talk to Claude by voice.</string>
+	<string>Meta Adventurer Claude needs the microphone so you can talk to Claude by voice.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>RayBan Claude converts your speech to text on the iPhone.</string>
+	<string>Meta Adventurer Claude converts your speech to text on the iPhone.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>For “Remind me tomorrow at 9 to …”, RayBan Claude creates entries in your Reminders app.</string>
+	<string>For “Remind me tomorrow at 9 to …”, Meta Adventurer Claude creates entries in your Reminders app.</string>
 	<key>NSRemindersUsageDescription</key>
-	<string>For “Remind me tomorrow at 9 to …”, RayBan Claude creates entries in your Reminders app.</string>
+	<string>For “Remind me tomorrow at 9 to …”, Meta Adventurer Claude creates entries in your Reminders app.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>For “Take a photo”, RayBan Claude saves the glasses' photo to your photo library.</string>
+	<string>For “Take a photo”, Meta Adventurer Claude saves the glasses' photo to your photo library.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>For “Where am I?” and “Remember where I parked”, RayBan Claude requests your location once – only on demand.</string>
+	<string>For “Where am I?” and “Remember where I parked”, Meta Adventurer Claude requests your location once – only on demand.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>For “Call Mom” to work, RayBan Claude looks up the name in your contacts – on the iPhone only; numbers are never sent to Claude.</string>
+	<string>For “Call Mom” to work, Meta Adventurer Claude looks up the name in your contacts – on the iPhone only; numbers are never sent to Claude.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>RayBan Claude connects to your PC on the local Wi-Fi and to your Ray-Ban Meta.</string>
+	<string>Meta Adventurer Claude connects to your PC on the local Wi-Fi and to your Meta glasses.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>
 		<string>_bonjour._tcp</string>
 	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>RayBan Claude uses Bluetooth to connect to the Ray-Ban Meta (camera, microphone, speaker).</string>
+	<string>Meta Adventurer Claude uses Bluetooth to connect to the Meta glasses (camera, microphone, speaker).</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

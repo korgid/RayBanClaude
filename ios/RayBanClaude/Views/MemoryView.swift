@@ -115,7 +115,7 @@ struct MemoryImportView: View {
                 } header: {
                     HUDLabel("How it works")
                 } footer: {
-                    Text("Even easier on the PC: the Claude desktop app is linked with RayBan Claude. Just say \"Transfer what you know about me to the glasses\" there – Claude writes it straight here.")
+                    Text("Even easier on the PC: the Claude desktop app is linked with Meta Adventurer Claude. Just say \"Transfer what you know about me to the glasses\" there – Claude writes it straight here.")
                 }
                 .hudSection()
 

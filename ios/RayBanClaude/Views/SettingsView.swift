@@ -261,12 +261,12 @@ struct SettingsView: View {
                     get: { modeManager.isBuiltInModeVisible(mode.id) },
                     set: { _ in modeManager.toggleBuiltInModeVisibility(id: mode.id) }
                 )) {
-                    Label { Text(mode.name) } icon: { Image(systemName: mode.icon).foregroundStyle(mode.swiftColor) }
+                    Label { Text(mode.title(korean: viewModel.usesKorean)) } icon: { Image(systemName: mode.icon).foregroundStyle(mode.swiftColor) }
                 }
                 .disabled(mode.id == VisionMode.general.id)
             }
             ForEach(modeManager.customModes) { mode in
-                Label { Text(mode.name) } icon: { Image(systemName: mode.icon).foregroundStyle(mode.swiftColor) }
+                Label { Text(mode.title(korean: viewModel.usesKorean)) } icon: { Image(systemName: mode.icon).foregroundStyle(mode.swiftColor) }
             }
             .onDelete { indexSet in
                 let modes = modeManager.customModes
@@ -280,7 +280,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel("Expert modes")
         } footer: {
-            Text("Modes give Claude expertise and an answer style. Active mode: \(modeManager.activeMode.name). Swipe left to delete custom modes.")
+            Text("Modes give Claude expertise and an answer style. Active mode: \(modeManager.activeMode.title(korean: viewModel.usesKorean)). Swipe left to delete custom modes.")
         }
     }
 
@@ -427,7 +427,7 @@ struct SettingsView: View {
                 Link(destination: url) { Label("Project on GitHub", systemImage: "chevron.left.forwardslash.chevron.right") }
             }
         } header: {
-            HUDLabel("About RayBan Claude")
+            HUDLabel("About Meta Adventurer Claude")
         } footer: {
             Text("Open source (MIT), fork of visionclaude. Unofficial project – not affiliated with Meta, Ray-Ban/EssilorLuxottica or Anthropic.")
         }
@@ -579,7 +579,7 @@ struct RayBanInstructionsView: View {
                         Text("Developer mode can switch itself off after firmware updates – if so, turn it on again.")
                             .font(.caption).foregroundStyle(Color.hudMuted)
                     }
-                    Section(hud: "2 · Connect in RayBan Claude") {
+                    Section(hud: "2 · Connect in Meta Adventurer Claude") {
                         step(3, "Settings → \"Connect glasses via Meta AI\"")
                         step(4, "In the Meta AI app tap \"Allow\" – you will land back here")
                         step(5, "Switch to \"Glasses\" at the bottom right and confirm the camera permission")

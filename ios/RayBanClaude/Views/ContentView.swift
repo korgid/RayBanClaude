@@ -137,6 +137,9 @@ struct ContentView: View {
             if let code = viewModel.codeToast {
                 codeToastBanner(code).padding(.horizontal, 16).padding(.top, 6)
             }
+            if let warning = viewModel.reinstallWarning {
+                noticeBanner(warning).padding(.horizontal, 16).padding(.top, 6)
+            }
             if let notice = viewModel.notice {
                 noticeBanner(notice).padding(.horizontal, 16).padding(.top, 6)
             }

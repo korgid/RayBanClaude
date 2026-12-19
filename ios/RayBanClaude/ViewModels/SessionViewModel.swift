@@ -40,6 +40,7 @@ final class SessionViewModel: ObservableObject {
             config.save()
             if config.wakeWordEnabled != oldValue.wakeWordEnabled, state == .idle || state == .standby { goIdle() }
             if config.memoryEnabled != oldValue.memoryEnabled { syncMemory() }
+            if config.speechLanguage != oldValue.speechLanguage, !DemoMode.isActive { refreshReinstallReminder() }
         }
     }
 
@@ -57,6 +58,8 @@ final class SessionViewModel: ObservableObject {
     @Published private(set) var pendingPermission: PermissionRequest?
 
     @Published var codeToast: DetectedCode?
+    /// Shown from day 6 after sideloading until the app is reinstalled (free Apple ID: 7 days)
+    @Published private(set) var reinstallWarning: String?
 
     let modeManager = ModeManager()
     let bridge: ClaudeBridge
@@ -106,7 +109,17 @@ final class SessionViewModel: ObservableObject {
             rayBanManager.startMonitoringRegistration()
             // The glasses take priority: if paired, they are the camera (iPhone only as a fallback)
             if rayBanManager.isRegistered { activeFrameSource = .rayBan }
+            refreshReinstallReminder()
         }
+    }
+
+    /// The app's interface language follows the speech language
+    var usesKorean: Bool { config.speechLanguage.hasPrefix("ko") }
+
+    private func refreshReinstallReminder() {
+        let korean = usesKorean
+        reinstallWarning = ReinstallReminder.warning(korean: korean)
+        Task { await ReinstallReminder.scheduleNotification(korean: korean) }
     }
 
     /// Sample conversation for screenshots (`-demo`): nothing is started or sent
@@ -363,6 +376,7 @@ final class SessionViewModel: ObservableObject {
             }
         case .active:
             Task { await phoneActions.refreshTimers() }
+            refreshReinstallReminder()
             // If the glasses were released before suspending, the gestures come back now
             if activeFrameSource == .rayBan, canTalk { rayBanManager.restoreGestureSession() }
             if !speechManager.isSpeaking, !speechManager.isListening, state != .disconnected { goIdle() }

@@ -126,16 +126,13 @@ final class SessionViewModel: ObservableObject {
     private func recordUsage(_ response: [String: Any], model: String) {
         guard let alert = costTracker.record(response: response, requestedModel: model, budgetUSD: config.monthlyBudgetUSD) else { return }
         let budget = CostTracker.usd(config.monthlyBudgetUSD)
-        let text: String
-        switch alert {
-        case .nearBudget:
-            text = usesKorean ? "이번 달 예산 \(budget)의 80%를 사용했어요." : "You have used 80% of this month's \(budget) budget."
-        case .overBudget:
-            let saver = config.costSaver
-            text = usesKorean
-                ? "이번 달 예산 \(budget)를 모두 사용했어요." + (saver ? " 남은 기간에는 가장 저렴한 모델로 답할게요." : "")
-                : "This month's \(budget) budget is used up." + (saver ? " I will answer with the cheapest model for the rest of the month." : "")
+        var text = usesKorean
+            ? "이번 달 예산 \(budget)의 \(alert.percent)%를 사용했어요."
+            : "You have used \(alert.percent)% of this month's \(budget) budget."
+        if alert.isOverBudget, config.costSaver {
+            text += usesKorean ? " 예산을 넘어서 가장 저렴한 모델로 답하고 있어요." : " The budget is used up, so I am answering with the cheapest model."
         }
+        notice = "💰 \(text)"
         pendingCostAlert = text
         transcript.append(TranscriptMessage(role: .system, text: "💰 \(text)"))
     }

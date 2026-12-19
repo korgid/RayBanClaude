@@ -20,14 +20,18 @@ final class CostTracker: ObservableObject {
     ]
     private static let webSearchUSD = 10.0 / 1000
     private static let tokensPerUnit = 1_000_000.0
-    /// First warning at this share of the budget
-    private static let warnShare = 0.8
+    /// Announcements start at this share of the budget (percent) …
+    private static let firstAlertPercent = 50
+    /// … and repeat every time this many percent more are used (also beyond 100 %)
+    private static let alertStepPercent = 5
+    private static let fullBudgetPercent = 100
     nonisolated static let cheapestModel = "claude-haiku-5-5"
     private static let storageKey = "RayBanClaudeCosts"
 
-    enum Alert {
-        case nearBudget
-        case overBudget
+    /// The budget share that was just reached, rounded down to the 5 % step (50, 55, … 100, 105 …)
+    struct Alert {
+        let percent: Int
+        var isOverBudget: Bool { percent >= CostTracker.fullBudgetPercent }
     }
 
     private struct Stored: Codable {
@@ -36,8 +40,8 @@ final class CostTracker: ObservableObject {
         var day = ""
         var dayUSD = 0.0
         var monthAnswers = 0
-        /// 0 = no warning yet this month, 1 = 80 % announced, 2 = 100 % announced
-        var warnedLevel = 0
+        /// Highest budget step (percent) already announced this month; 0 = none yet
+        var warnedPercent = 0
     }
 
     @Published private(set) var monthUSD = 0.0
@@ -66,12 +70,12 @@ final class CostTracker: ObservableObject {
 
         var alert: Alert?
         if budgetUSD > 0 {
-            if stored.monthUSD >= budgetUSD, stored.warnedLevel < 2 {
-                stored.warnedLevel = 2
-                alert = .overBudget
-            } else if stored.monthUSD >= budgetUSD * Self.warnShare, stored.warnedLevel < 1 {
-                stored.warnedLevel = 1
-                alert = .nearBudget
+            // Several steps crossed by one answer → only the highest is announced
+            let percent = Int(stored.monthUSD / budgetUSD * Double(Self.fullBudgetPercent))
+            let step = percent / Self.alertStepPercent * Self.alertStepPercent
+            if step >= Self.firstAlertPercent, step > stored.warnedPercent {
+                stored.warnedPercent = step
+                alert = Alert(percent: step)
             }
         }
         save()

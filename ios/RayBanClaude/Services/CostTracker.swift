@@ -24,7 +24,7 @@ final class CostTracker: ObservableObject {
     private static let firstAlertPercent = 50
     /// … and repeat every time this many percent more are used (also beyond 100 %)
     private static let alertStepPercent = 5
-    private static let fullBudgetPercent = 100
+    nonisolated static let fullBudgetPercent = 100
     nonisolated static let cheapestModel = "claude-haiku-5-5"
     private static let storageKey = "RayBanClaudeCosts"
 

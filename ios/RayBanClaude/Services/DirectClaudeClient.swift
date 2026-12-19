@@ -200,7 +200,6 @@ final class DirectClaudeClient {
     // MARK: - HTTP
 
     private func send(apiKey: String, config: ClaudeConfig, memory: Bool) async throws -> [String: Any] {
-        guard let endpoint else { throw DirectError.badResponse(0) }
         let usesFallback = config.directModel != "claude-haiku-5-5" // Haiku has no server-side fallback models
         var body: [String: Any] = [
             "model": config.directModel,

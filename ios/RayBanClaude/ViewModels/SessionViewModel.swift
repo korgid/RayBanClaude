@@ -285,13 +285,43 @@ final class SessionViewModel: ObservableObject {
         speechManager.setLanguage(config.speechLanguage)
         speechManager.setPauseThreshold(config.speechPauseThreshold)
         speechManager.configureElevenLabs(apiKey: config.elevenLabsAPIKey, voiceId: config.elevenLabsVoiceId)
-        speechManager.wakeWordEnabled = config.wakeWordEnabled
+        // Power save: no wake-word listening, no camera (until the user taps to wake)
+        speechManager.wakeWordEnabled = config.wakeWordEnabled && !config.powerSave
         directClient.korean = config.speechLanguage.hasPrefix("ko")
         phoneActions.korean = config.speechLanguage.hasPrefix("ko")
         phoneActions.memory = config.memoryEnabled ? memory : nil
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.gesturesEnabled = config.glassesGestures
+        if config.powerSave, !DemoMode.isActive { enterPowerSave() }
+    }
+
+    /// Toggle power save from the UI (one tap)
+    func togglePowerSave() {
+        config.powerSave.toggle()
+        if config.powerSave {
+            enterPowerSave()
+            notice = usesKorean ? "절전 모드 – 마이크 버튼이나 안경을 눌러 깨우세요" : "Power save – tap the mic or the glasses to wake"
+        } else {
+            notice = usesKorean ? "절전 모드 해제" : "Power save off"
+            goIdle()
+        }
+    }
+
+    /// Stop everything that drains the battery; the app stays open but quiet
+    private func enterPowerSave() {
+        speechManager.stopListening()
+        speechManager.stopSpeaking()
+        speechManager.releaseMicrophone()
+        cameraManager.stop()
+        rayBanManager.releaseCamera()
+        state = canTalk ? .idle : .disconnected
+    }
+
+    /// Any manual wake (mic button, glasses) leaves power save
+    private func wakeFromPowerSave() {
+        guard config.powerSave else { return }
+        config.powerSave = false
     }
 
     private func setupBindings() {
@@ -659,6 +689,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Microphone button: listen immediately in standby or idle, cancel while listening
     func toggleListening() {
+        wakeFromPowerSave()
         if speechManager.listenMode == .command {
             speechManager.stopListening()
             goIdle()
@@ -753,6 +784,10 @@ final class SessionViewModel: ObservableObject {
         goIdle() // while Claude is thinking, the app keeps responding to "Hey Claude"
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
         let needsImage = VisionIntent.needsImage(text)
+        // Let the user know the app is working (silence otherwise looks like it froze)
+        speechManager.sayBriefly(needsImage
+            ? (usesKorean ? "사진을 확인하고 분석을 시작합니다." : "Taking a photo and analyzing.")
+            : (usesKorean ? "분석을 시작합니다." : "Working on it."))
         // “in 3 seconds” / “3초 뒤에” → count down aloud first
         let delay = needsImage ? CaptureTiming.delay(in: text) : nil
         if let delay { await countdown(delay) }
@@ -815,7 +850,8 @@ final class SessionViewModel: ObservableObject {
         }
         guard let photo = captured else { return nil }
         lastPhoto = (photo, Date())
-        transcript.append(TranscriptMessage(role: .system, text: "📸 Photo sent to Claude"))
+        Chime.shared.playShutter()
+        transcript.append(TranscriptMessage(role: .system, text: usesKorean ? "📸 사진을 찍었어요" : "📸 Photo sent to Claude"))
         return photo
     }
 

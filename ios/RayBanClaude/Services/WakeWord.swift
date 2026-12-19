@@ -70,11 +70,21 @@ final class Chime {
     static let shared = Chime()
     private var player: AVAudioPlayer?
     private let wav = Chime.makeWAV()
+    private let shutterWav = Chime.makeShutterWAV()
 
     func play() {
+        playData(wav, volume: 0.7)
+    }
+
+    /// Camera shutter click – played the moment a photo is taken
+    func playShutter() {
+        playData(shutterWav, volume: 0.6)
+    }
+
+    private func playData(_ data: Data, volume: Float) {
         do {
-            let player = try AVAudioPlayer(data: wav)
-            player.volume = 0.7
+            let player = try AVAudioPlayer(data: data)
+            player.volume = volume
             player.play()
             self.player = player
         } catch {
@@ -95,6 +105,30 @@ final class Chime {
                 let value = sin(2 * .pi * tone.frequency * Double(i) / sampleRate) * envelope * 0.45
                 samples.append(Int16(value * Double(Int16.max)))
             }
+        }
+        var data = Data()
+        func append<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        let byteCount = UInt32(samples.count * 2)
+        data.append(contentsOf: Array("RIFF".utf8)); append(UInt32(36) + byteCount)
+        data.append(contentsOf: Array("WAVEfmt ".utf8)); append(UInt32(16)); append(UInt16(1)); append(UInt16(1))
+        append(UInt32(sampleRate)); append(UInt32(sampleRate) * 2); append(UInt16(2)); append(UInt16(16))
+        data.append(contentsOf: Array("data".utf8)); append(byteCount)
+        samples.forEach { append($0) }
+        return data
+    }
+
+    /// Short "click" like a camera shutter: a tiny burst of noise with a fast decay
+    private static func makeShutterWAV() -> Data {
+        let sampleRate = 44_100.0
+        let count = Int(sampleRate * 0.08)
+        var samples: [Int16] = []
+        var seed: UInt32 = 1
+        for i in 0..<count {
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            let noise = Double(Int32(bitPattern: seed)) / Double(Int32.max)
+            let decay = exp(-Double(i) / (sampleRate * 0.012))
+            let value = noise * decay * 0.5
+            samples.append(Int16(max(-1, min(1, value)) * Double(Int16.max)))
         }
         var data = Data()
         func append<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }

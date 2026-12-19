@@ -395,12 +395,14 @@ struct SettingsView: View {
                     VStack(alignment: .leading) {
                         LabeledContent(viewModel.usesKorean ? "대화 유지 시간" : "Conversation stays open",
                                        value: String(format: viewModel.usesKorean ? "%.0f초" : "%.0f s", viewModel.config.conversationTimeout))
-                        Slider(value: $viewModel.config.conversationTimeout, in: 10...90, step: 5)
+                        Slider(value: $viewModel.config.conversationTimeout, in: 10...60, step: 5)
                     }
                 }
             }
             Toggle(viewModel.usesKorean ? "화면이 잠겨 있어도 계속 듣기" : "Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
             Toggle(viewModel.usesKorean ? "앱이 열려 있는 동안 화면 끄지 않기" : "Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
+            Toggle(viewModel.usesKorean ? "절전 모드 (깨울 때까지 마이크·카메라 끔)" : "Power save (mic & camera off until you wake it)",
+                   isOn: Binding(get: { viewModel.config.powerSave }, set: { _ in viewModel.togglePowerSave() }))
 
             if viewModel.config.connectionMode != .channel {
                 LabeledContent("ElevenLabs key") {

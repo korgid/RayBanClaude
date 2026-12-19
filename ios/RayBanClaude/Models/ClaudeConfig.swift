@@ -55,8 +55,10 @@ struct ClaudeConfig: Codable, Equatable {
     var glassesGestures: Bool = false
     /// Keep the conversation open after an answer: ask follow-ups without saying "Hey Claude" again
     var conversationMode: Bool = true
+    /// Power save: stop the microphone, camera and wake-word listening until the user taps to wake
+    var powerSave: Bool = false
     /// How many seconds the open conversation keeps listening after an answer (then back to the wake word)
-    var conversationTimeout: Double = 30
+    var conversationTimeout: Double = 60
     /// Cost guard (direct mode): monthly budget in USD; 0 = no limit. Default = the Max plan's monthly API credit.
     var monthlyBudgetUSD: Double = 100
     /// Cost guard: once the budget is used up, answer with the cheapest model for the rest of the month
@@ -89,7 +91,7 @@ struct ClaudeConfig: Codable, Equatable {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
-        case glassesGestures, conversationMode, conversationTimeout, monthlyBudgetUSD, costSaver
+        case glassesGestures, conversationMode, conversationTimeout, powerSave, monthlyBudgetUSD, costSaver
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
@@ -183,6 +185,7 @@ extension ClaudeConfig {
         glassesGestures = try c.decodeIfPresent(Bool.self, forKey: .glassesGestures) ?? defaults.glassesGestures
         conversationMode = try c.decodeIfPresent(Bool.self, forKey: .conversationMode) ?? defaults.conversationMode
         conversationTimeout = try c.decodeIfPresent(Double.self, forKey: .conversationTimeout) ?? defaults.conversationTimeout
+        powerSave = try c.decodeIfPresent(Bool.self, forKey: .powerSave) ?? defaults.powerSave
         monthlyBudgetUSD = try c.decodeIfPresent(Double.self, forKey: .monthlyBudgetUSD) ?? defaults.monthlyBudgetUSD
         costSaver = try c.decodeIfPresent(Bool.self, forKey: .costSaver) ?? defaults.costSaver
     }

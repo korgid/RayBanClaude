@@ -27,8 +27,8 @@ final class MeetingBriefer: ObservableObject {
     /// The time limit was reached – the owner ends the meeting
     var onTimeLimit: (() -> Void)?
 
-    /// Meetings never run longer than an hour – after this the briefing ends by itself (protects battery and budget)
-    static let maxDuration: TimeInterval = 75 * 60
+    /// After this the briefing ends by itself (protects battery and budget)
+    static let maxDuration: TimeInterval = 50 * 60
     /// Fast and accurate enough for live use
     nonisolated static let liveModel = "claude-sonnet-5-5"
     /// Analyze once at least this much new text has arrived …

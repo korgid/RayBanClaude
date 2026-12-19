@@ -137,6 +137,9 @@ struct ContentView: View {
             if let code = viewModel.codeToast {
                 codeToastBanner(code).padding(.horizontal, 16).padding(.top, 6)
             }
+            if viewModel.meetingActive {
+                meetingBanner.padding(.horizontal, 16).padding(.top, 6)
+            }
             if let warning = viewModel.reinstallWarning {
                 noticeBanner(warning).padding(.horizontal, 16).padding(.top, 6)
             }
@@ -413,6 +416,22 @@ struct ContentView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .hudPanel(border: Color.hudOK.opacity(0.5), accent: .hudOK)
+    }
+
+    private var meetingBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "waveform.badge.mic").foregroundStyle(Color.hudGold)
+            Text(viewModel.usesKorean ? "회의 브리핑 중 – 글로만 기록해요" : "Meeting briefing – text record only")
+                .font(.hudMono(11, weight: .medium))
+                .foregroundStyle(Color.hudInk)
+            Spacer()
+            Button(viewModel.usesKorean ? "끝내기" : "End") { viewModel.stopMeeting() }
+                .font(.hudMono(11, weight: .medium))
+                .foregroundStyle(Color.hudGold)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .hudPanel(border: .hudGold)
     }
 
     private func noticeBanner(_ text: String) -> some View {

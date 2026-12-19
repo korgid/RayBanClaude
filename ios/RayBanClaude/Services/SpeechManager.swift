@@ -109,6 +109,8 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
 enum ListenMode: Equatable {
     case standby
     case command
+    /// Meeting briefing: transcribes continuously and hands over sentence by sentence
+    case meeting
 }
 
 @MainActor
@@ -132,6 +134,12 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Wake word active? Then it returns to standby after every command.
     var wakeWordEnabled = false
+    /// Meeting briefing running: the resting state is then "transcribe the meeting" instead of the wake word
+    var meetingMode = false
+    /// A finished piece of meeting speech (after a pause or when it gets long)
+    var onMeetingSegment: ((String) -> Void)?
+    /// Cut a meeting segment at this length even without a pause
+    private let meetingSegmentMaxChars = 300
 
     private var speechRecognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
@@ -207,12 +215,12 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Waits for the wake word. Without the wake word setting, it just stops.
     func enterStandby() {
-        guard wakeWordEnabled, !isSpeaking else {
+        guard wakeWordEnabled || meetingMode, !isSpeaking else {
             stopListening()
             return
         }
         do {
-            try startListening(mode: .standby)
+            try startListening(mode: meetingMode ? .meeting : .standby)
         } catch {
             scheduleStandbyRestart()
         }
@@ -328,7 +336,7 @@ final class SpeechManager: NSObject, ObservableObject {
         }
         if audioEngine.isRunning { audioEngine.stop() }
         switch mode {
-        case .standby: enterStandby()
+        case .standby, .meeting: enterStandby()
         case .command: handleRecognitionEnd()
         case nil: break
         }
@@ -359,15 +367,40 @@ final class SpeechManager: NSObject, ObservableObject {
             guard !transcribedText.isEmpty else { return }
             resetSilenceTimer()
             if isFinal { handlePause() }
+        case .meeting:
+            standbyRetries = 0
+            transcribedText = text
+            guard !text.isEmpty else { return }
+            if isFinal || text.count >= meetingSegmentMaxChars {
+                finishMeetingSegment()
+            } else {
+                resetSilenceTimer()
+            }
         case nil:
             break
         }
+    }
+
+    /// Hand over what was heard and keep transcribing right away
+    private func finishMeetingSegment() {
+        guard listenMode == .meeting else { return }
+        let text = transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        stopListening()
+        if !text.isEmpty { onMeetingSegment?(text) }
+        // The handler may have started a command or speech – only then don't resume
+        if listenMode == nil, !isSpeaking { enterStandby() }
     }
 
     /// Recognition ended (error, silence, Apple's time limit)
     private func handleRecognitionEnd() {
         if listenMode == .standby {
             scheduleStandbyRestart()
+            return
+        }
+        if listenMode == .meeting {
+            let heard = transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !heard.isEmpty { onMeetingSegment?(heard) }
+            if listenMode == .meeting { scheduleStandbyRestart() }
             return
         }
         let heard = transcribedText
@@ -381,7 +414,7 @@ final class SpeechManager: NSObject, ObservableObject {
         standbyRetries += 1
         let delay = min(0.3 * Double(standbyRetries), 5.0)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self, self.listenMode == nil, !self.isSpeaking, self.wakeWordEnabled else { return }
+            guard let self, self.listenMode == nil, !self.isSpeaking, self.wakeWordEnabled || self.meetingMode else { return }
             self.enterStandby()
         }
     }
@@ -403,7 +436,7 @@ final class SpeechManager: NSObject, ObservableObject {
         silenceTimer = Timer.scheduledTimer(withTimeInterval: pauseThreshold, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.generation == session else { return }
-                self.handlePause()
+                if self.listenMode == .meeting { self.finishMeetingSegment() } else { self.handlePause() }
             }
         }
     }

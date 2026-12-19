@@ -22,6 +22,7 @@ struct SettingsView: View {
                     connectionSection
                     directSection
                     memorySection
+                    meetingSection
                     modesSection
                     cameraSection
                     rayBanSection
@@ -179,6 +180,32 @@ struct SettingsView: View {
             HUDLabel("No PC (on the go)")
         } footer: {
             Text("Costs per question – with Claude Opus 5.5 usually 1–3 cents, Sonnet about half, Haiku a fraction; each web search about 1 cent. Your Claude subscription does not apply here – on the go it only works through your subscription with Tailscale (see above). PC tools (email, files) are not available without the PC – timers, calls, navigation and photos are. The key is stored only in this iPhone's Keychain.")
+        }
+    }
+
+    // MARK: - Meeting briefing
+
+    private var meetingSection: some View {
+        let korean = viewModel.usesKorean
+        return Section {
+            Button {
+                if viewModel.meetingActive { viewModel.stopMeeting() } else { viewModel.notice = viewModel.startMeeting() }
+            } label: {
+                Label(viewModel.meetingActive ? (korean ? "회의 브리핑 끝내기" : "End meeting briefing")
+                                              : (korean ? "회의 브리핑 시작" : "Start meeting briefing"),
+                      systemImage: viewModel.meetingActive ? "stop.circle" : "waveform.badge.mic")
+            }
+            NavigationLink {
+                MeetingsView(store: viewModel.meetingStore, korean: korean)
+            } label: {
+                Label(korean ? "회의 기록" : "Meeting records", systemImage: "doc.text")
+            }
+        } header: {
+            HUDLabel(korean ? "회의 브리핑" : "Meeting briefing")
+        } footer: {
+            Text(korean
+                ? "회의 중 어려운 용어를 짧게 설명하고, 명백히 틀린 사실은 근거와 함께 짚어 줘요. 의견에는 끼어들지 않아요. 음성은 저장하지 않고 받아쓴 글만 이 아이폰에 남겨요. 말로는 “AI 클로드, 회의 브리핑 시작해 줘”, “회의 브리핑 끝내 줘”. 75분이 지나면 자동으로 끝나요."
+                : "Explains difficult terms and corrects clearly wrong facts during a meeting; opinions are left alone. No audio is stored, only the transcript on this iPhone. Ends by itself after 75 minutes.")
         }
     }
 

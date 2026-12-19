@@ -70,6 +70,10 @@ final class SessionViewModel: ObservableObject {
     let directClient = DirectClaudeClient()
     /// Cost guard for direct mode – in demo mode only in memory
     let costTracker = CostTracker(persistent: !DemoMode.isActive)
+    /// Meeting briefing: live term explanations and fact checks, text record
+    let meeting = MeetingBriefer()
+    let meetingStore = MeetingStore(persistent: !DemoMode.isActive)
+    @Published private(set) var meetingActive = false
     /// Budget warning that is spoken after the current answer
     private var pendingCostAlert: String?
     /// What Claude remembers about you – in demo mode only in memory
@@ -108,6 +112,7 @@ final class SessionViewModel: ObservableObject {
         setupPhoneActions()
         memory.onChange = { [weak self] in self?.syncMemory() }
         directClient.onUsage = { [weak self] response, model in self?.recordUsage(response, model: model) }
+        setupMeeting()
         if DemoMode.isActive {
             loadDemo()
         } else {
@@ -120,6 +125,100 @@ final class SessionViewModel: ObservableObject {
 
     /// The app's interface language follows the speech language
     var usesKorean: Bool { config.speechLanguage.hasPrefix("ko") }
+
+    // MARK: - Meeting briefing
+
+    private func setupMeeting() {
+        meeting.ask = { [weak self] system, user, maxTokens in
+            guard let self else { throw DirectError.missingKey }
+            let saving = self.config.costSaver && self.costTracker.isOverBudget(self.config.monthlyBudgetUSD)
+            return try await self.directClient.complete(system: system, user: user,
+                                                        model: saving ? CostTracker.cheapestModel : MeetingBriefer.liveModel,
+                                                        apiKey: self.config.anthropicAPIKey, maxTokens: maxTokens)
+        }
+        meeting.onWhisper = { [weak self] text in self?.whisper(text) }
+        meeting.onTimeLimit = { [weak self] in
+            guard let self else { return }
+            self.notice = self.stopMeeting()
+        }
+        speechManager.onMeetingSegment = { [weak self] text in self?.handleMeetingSegment(text) }
+    }
+
+    /// Starts listening to the meeting. Returns a sentence about what happened.
+    @discardableResult
+    func startMeeting() -> String {
+        let korean = usesKorean
+        guard config.hasDirectKey else {
+            return korean ? "회의 브리핑에는 Anthropic API 키가 필요해요." : "The meeting briefing needs an Anthropic API key."
+        }
+        guard !meeting.isActive else {
+            return korean ? "회의 브리핑이 이미 진행 중이에요." : "The meeting briefing is already running."
+        }
+        meeting.korean = korean
+        meeting.start()
+        meetingActive = true
+        speechManager.meetingMode = true
+        let text = korean
+            ? "회의 브리핑을 시작했어요. 어려운 용어와 명백히 틀린 사실을 귓속말로 알려 드려요. 음성은 저장하지 않고 글만 남겨요."
+            : "Meeting briefing started: difficult terms and clearly wrong facts are whispered. No audio is stored, only text."
+        transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
+        if !isProcessing, !speechManager.isSpeaking, speechManager.listenMode != .command { goIdle() }
+        return text
+    }
+
+    /// Ends the meeting, saves the record and writes the summary in the background.
+    @discardableResult
+    func stopMeeting() -> String {
+        let korean = usesKorean
+        guard meeting.isActive else {
+            return korean ? "진행 중인 회의 브리핑이 없어요." : "No meeting briefing is running."
+        }
+        let minutes = meeting.minutesRunning
+        speechManager.meetingMode = false
+        meetingActive = false
+        let record = meeting.stop()
+        if !isProcessing, !speechManager.isSpeaking, speechManager.listenMode != .command { goIdle() }
+        guard let record else {
+            let text = korean ? "회의 브리핑을 끝냈어요. 들린 내용이 없어 기록은 남기지 않았어요." : "Meeting briefing ended. Nothing was heard, so no record was saved."
+            transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
+            return text
+        }
+        meetingStore.save(record)
+        Task { [weak self] in
+            guard let self else { return }
+            let summary = await self.meeting.summarize(record)
+            guard !summary.isEmpty else { return }
+            var complete = record
+            complete.summary = summary
+            self.meetingStore.save(complete)
+        }
+        let text = korean
+            ? "회의 브리핑을 끝냈어요. \(minutes)분 분량의 기록을 저장했고, 요약은 곧 추가돼요. 설정의 회의 기록에서 볼 수 있어요."
+            : "Meeting briefing ended. The \(minutes)-minute record is saved; the summary follows shortly (Settings → Meeting records)."
+        transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
+        return text
+    }
+
+    /// Speech from the meeting. If the user addresses Claude by the wake word, that part is a question to Claude.
+    private func handleMeetingSegment(_ text: String) {
+        guard let command = WakeWord.command(in: text) else {
+            meeting.heard(text)
+            return
+        }
+        if command.isEmpty {
+            Chime.shared.play()
+            startListening(noSpeechTimeout: gestureListenTimeout)
+        } else {
+            Task { await handleUserSpeech(command) }
+        }
+    }
+
+    /// A term explanation or fact check for the user's ear. If Claude is busy, it stays in the transcript only.
+    private func whisper(_ text: String) {
+        transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
+        guard !isProcessing, !speechManager.isSpeaking, speechManager.listenMode != .command else { return }
+        speak(text, audioPath: nil)
+    }
 
     // MARK: - Cost guard
 
@@ -332,6 +431,11 @@ final class SessionViewModel: ObservableObject {
         }
         speechManager.onSpeechFinished = { [weak self] in
             guard let self, self.state == .speaking else { return }
+            // During a meeting: straight back to transcribing, no follow-up question
+            if self.meeting.isActive {
+                self.goIdle()
+                return
+            }
             // canTalk instead of isConnected – otherwise there was never a follow-up without a PC (direct)
             if self.config.autoListen && self.canTalk {
                 // Wait briefly for a follow-up – with the wake word, return to standby afterwards
@@ -382,7 +486,7 @@ final class SessionViewModel: ObservableObject {
     /// Back to the resting state – with the wake word, the app listens for "Hey Claude" again.
     func goIdle() {
         guard !speechManager.isSpeaking else { return }
-        if canTalk && config.wakeWordEnabled {
+        if (canTalk && config.wakeWordEnabled) || meeting.isActive {
             speechManager.enterStandby()
         } else {
             speechManager.releaseMicrophone() // without the wake word nobody needs the microphone
@@ -397,7 +501,7 @@ final class SessionViewModel: ObservableObject {
     func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .background:
-            if !config.listenWhenLocked {
+            if !config.listenWhenLocked, !meeting.isActive {
                 speechManager.releaseMicrophone()
                 // End the glasses session cleanly before the app is suspended – otherwise the glasses can get stuck
                 rayBanManager.releaseCamera()
@@ -770,6 +874,15 @@ final class SessionViewModel: ObservableObject {
             let result = await phoneActions.handle(action)
             transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + result.message))
             return DirectClaudeClient.ToolOutput(text: result.message, isError: !result.ok)
+        case "meeting":
+            switch input["action"] as? String {
+            case "start": return DirectClaudeClient.ToolOutput(text: startMeeting())
+            case "stop": return DirectClaudeClient.ToolOutput(text: stopMeeting())
+            default:
+                return DirectClaudeClient.ToolOutput(text: meeting.isActive
+                    ? "Meeting briefing running for \(meeting.minutesRunning) minutes."
+                    : "No meeting briefing is running.")
+            }
         case "usage_report":
             return DirectClaudeClient.ToolOutput(text: costTracker.summary(korean: usesKorean, budgetUSD: config.monthlyBudgetUSD))
         case "remember":

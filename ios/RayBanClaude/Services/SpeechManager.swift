@@ -146,6 +146,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private var elevenLabsClient: ElevenLabsTTSClient?
     private var elevenLabsVoiceId: String = ElevenLabsVoice.allVoices[0].id
     private let appleSynthesizer = AVSpeechSynthesizer()
+    /// Separate synthesizer for short cues, so they never end or restart a spoken answer
+    private let briefSynthesizer = AVSpeechSynthesizer()
 
     private var silenceTimer: Timer?
     private var noSpeechTimer: Timer?
@@ -462,6 +464,15 @@ final class SpeechManager: NSObject, ObservableObject {
                 speakWithApple(fallbackText)
             }
         }
+    }
+
+    /// A word or two right now on the iPhone voice (countdown) – does not touch the speaking state
+    func sayBriefly(_ text: String) {
+        try? AudioSessionManager.shared.configureForVoiceChat()
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = Self.bestVoice(for: languageCode)
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        briefSynthesizer.speak(utterance)
     }
 
     func stopSpeaking() {

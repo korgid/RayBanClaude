@@ -44,8 +44,17 @@ enum VisionIntent {
         "que modelo", "es real esto", "esto es real", "se puede comer esto", "qué tipo de", "que tipo de",
     ]
 
+    /// Korean attaches endings to words, so these are matched anywhere in the sentence
+    /// (“이거 뭐야?”, “저 간판 읽어 줘”, “사진 찍어 줘”, “내가 보는 장면 알려 줘”)
+    private static let koreanVisualParts = [
+        "보여", "보이", "봐줘", "봐 줘", "봐봐", "봐 봐", "보고 있", "보는", "읽어", "사진", "찍어", "촬영", "카메라",
+        "이거", "이건", "이게", "이것", "저거", "저건", "저게", "저것", "요거", "내 앞", "눈앞", "눈 앞", "손에",
+        "장면", "간판", "표지", "메뉴판", "라벨", "화면", "바코드", "큐알", "설명서", "글씨", "글자", "포장", "성분표",
+    ]
+
     static func needsImage(_ text: String) -> Bool {
         let lowered = text.lowercased()
+        if koreanVisualParts.contains(where: { lowered.contains($0) }) { return true }
         let words = lowered.components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
         if words.contains(where: { word in visualWords.contains(word) || visualStems.contains { word.hasPrefix($0) } }) {
             return true

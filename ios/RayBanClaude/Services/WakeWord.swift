@@ -19,13 +19,16 @@ enum WakeWord {
         ["oye", "claude"], ["oye", "claud"], ["oye", "clod"], ["oye", "claudi"], ["ey", "claude"], ["ei", "claude"], ["hola", "claude"],
         ["hi", "claude"], ["hallo", "claude"], ["hello", "claude"], ["ok", "claude"], ["okay", "claude"], ["he", "claude"], ["hei", "claude"],
         ["claudi"], ["klaudi"], ["claudie"], ["klaudie"], ["clodi"], ["glaudi"],
+        // Korean recognizer (ko-KR) writes the wake word in Hangul
+        ["헤이", "클로드"], ["해이", "클로드"], ["헤이", "클라우드"], ["헤이", "클로즈"], ["헤이", "끌로드"], ["헤이", "클로드야"],
+        ["헤이클로드"], ["안녕", "클로드"], ["클로드야"], ["끌로드야"],
     ]
 
     /// Helps the speech recognizer spell these words correctly
-    static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi"]
+    static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi", "헤이 클로드", "클로드", "클로드야"]
 
     /// Display text in the app
-    static let displayName = "“Hey Claude”, “Oye Claude” or “Claudi”"
+    static let displayName = "“Hey Claude”, “헤이 클로드” or “클로드야”"
 
     static func normalize(_ word: String) -> String {
         word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US")).lowercased()

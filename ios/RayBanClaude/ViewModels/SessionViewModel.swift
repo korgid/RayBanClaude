@@ -641,10 +641,15 @@ final class SessionViewModel: ObservableObject {
         errorMessage = nil
         goIdle() // while Claude is thinking, the app keeps responding to "Hey Claude"
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
-        let image = VisionIntent.needsImage(text) ? await photoForQuestion() : nil
+        let needsImage = VisionIntent.needsImage(text)
+        // “in 3 seconds” / “3초 뒤에” → count down aloud first
+        let delay = needsImage ? CaptureTiming.delay(in: text) : nil
+        if let delay { await countdown(delay) }
+        let image = needsImage ? await photoForQuestion() : nil
 
         if currentRoute == .direct {
-            await sendDirect(text: text, image: image)
+            let note = delay != nil && image != nil ? "\n(The app already counted down \(delay ?? 0) s and took the attached photo.)" : ""
+            await sendDirect(text: text + note, image: image)
         } else if viaChannel {
             do {
                 armWatchdog(replyTimeout: false)
@@ -657,6 +662,22 @@ final class SessionViewModel: ObservableObject {
             await sendViaGateway(text: text, image: image)
         }
     }
+
+    /// Spoken countdown before a photo: “삼, 이, 일, 찰칵” – the glasses camera warms up meanwhile
+    private func countdown(_ seconds: Int) async {
+        guard seconds > 0 else { return }
+        if activeFrameSource == .rayBan { rayBanManager.prepareCapture() }
+        let korean = usesKorean
+        for number in stride(from: min(seconds, CaptureTiming.maxDelay), through: 1, by: -1) {
+            speechManager.sayBriefly(CaptureTiming.spoken(number, korean: korean))
+            try? await Task.sleep(nanoseconds: Self.countdownStep)
+        }
+        speechManager.sayBriefly(CaptureTiming.shutterWord(korean: korean))
+        try? await Task.sleep(nanoseconds: Self.shutterPause)
+    }
+
+    private static let countdownStep: UInt64 = 1_000_000_000
+    private static let shutterPause: UInt64 = 300_000_000
 
     /// Photo for a question: iPhone viewfinder → current frame; glasses → briefly turn the camera on, take a photo, turn it off again
     private func photoForQuestion() async -> Data? {
@@ -728,6 +749,8 @@ final class SessionViewModel: ObservableObject {
     private func executeDirectTool(name: String, input: [String: Any]) async -> DirectClaudeClient.ToolOutput {
         switch name {
         case "take_photo":
+            let delay = (input["delay_seconds"] as? NSNumber)?.intValue ?? 0
+            await countdown(delay)
             guard let photo = await takePhoto() else {
                 return DirectClaudeClient.ToolOutput(text: "No camera image available (glasses not ready or iPhone camera off)", isError: true)
             }
@@ -934,13 +957,17 @@ final class SessionViewModel: ObservableObject {
     private static let yesWords = ["ja", "jawohl", "jo", "erlauben", "erlaube", "okay", "ok", "klar", "mach", "yes", "gerne", "anrufen", "senden", "los", "yeah", "yep", "sure", "allow", "approve", "go", "call", "send", "please", "sí", "si", "dale", "claro", "listo", "permitir", "permito", "aprobar", "llamar", "enviar", "manda", "mandá", "vale", "adelante", "bueno"]
     private static let noWords = ["nein", "nö", "ne", "nicht", "ablehnen", "lehne", "stopp", "stop", "no", "abbrechen", "nope", "deny", "reject", "cancel", "never", "nop", "nunca", "cancelar", "cancela", "cancelá", "rechazar", "rechaza", "detente", "basta"]
 
+    /// Korean: whole words in `yesWords`/`noWords` style plus stems with endings (“보내줘”, “취소해”)
+    private static let koreanYesStems = ["네", "예", "응", "그래", "좋아", "맞아", "허용", "보내", "걸어", "시작", "부탁"]
+    private static let koreanNoStems = ["아니", "싫어", "취소", "안돼", "안 돼", "하지마", "하지 마", "그만", "거부", "됐어"]
+
     /// Read "yes"/"no" from a spoken answer (nil = unclear)
     static func interpretYesNo(_ text: String) -> Bool? {
         let words = text.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
-        let saysNo = words.contains { noWords.contains($0) }
-        let saysYes = words.contains { yesWords.contains($0) }
+        let saysNo = words.contains { word in noWords.contains(word) || koreanNoStems.contains { word.hasPrefix($0) } }
+        let saysYes = words.contains { word in yesWords.contains(word) || koreanYesStems.contains { word.hasPrefix($0) } }
         if saysNo { return false } // when in doubt, deny
         return saysYes ? true : nil
     }

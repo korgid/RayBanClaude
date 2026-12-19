@@ -13,7 +13,7 @@ import UserNotifications
 /// Action that Claude triggers on the iPhone via the `phone_action` tool
 struct PhoneAction: Identifiable {
     enum Kind: String {
-        case timer, alarm, cancel_timer, call, message, navigate, reminder, save_photo, location
+        case timer, alarm, cancel_timer, call, message, navigate, reminder, save_photo, location, youtube
     }
 
     let id: String
@@ -136,7 +136,40 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             return await savePhoto()
         case .location:
             return await locate(label: action.label)
+        case .youtube:
+            return await openYouTube(query: action.text, link: action.destination)
         }
+    }
+
+    // MARK: YouTube (official app – playback, Premium and background audio stay with YouTube)
+
+    private static let youTubeHosts: Set<String> = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"]
+
+    /// Opens a video link or the search results in the YouTube app (Safari if the app is missing).
+    /// Only YouTube's own addresses are accepted – nothing else is ever opened from here.
+    private func openYouTube(query: String?, link: String?) async -> ActionResult {
+        guard UIApplication.shared.applicationState == .active else {
+            return ActionResult(ok: false, message: "YouTube can only be opened while the iPhone is unlocked with this app in front")
+        }
+        var target: URL?
+        if let link, let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
+           url.scheme == "https", let host = url.host?.lowercased(), Self.youTubeHosts.contains(host) {
+            target = url
+        } else if let query = query?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty {
+            var comps = URLComponents(string: "https://www.youtube.com/results")
+            comps?.queryItems = [URLQueryItem(name: "search_query", value: query)]
+            target = comps?.url
+        }
+        guard let target else { return ActionResult(ok: false, message: "What should I look for on YouTube?") }
+        // Universal link: opens the YouTube app when it is installed
+        let inApp = await UIApplication.shared.open(target, options: [.universalLinksOnly: true])
+        if !inApp {
+            guard await UIApplication.shared.open(target) else {
+                return ActionResult(ok: false, message: "YouTube could not be opened")
+            }
+        }
+        let what = query.flatMap { $0.isEmpty ? nil : "“\($0)”" } ?? "the video"
+        return ActionResult(ok: true, message: "YouTube opened with \(what)\(inApp ? "" : " (in Safari – the YouTube app is not installed)"). The sound plays through the glasses; tapping the video starts it.")
     }
 
     // MARK: Reminders (Reminders app)

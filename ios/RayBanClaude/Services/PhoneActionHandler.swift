@@ -131,8 +131,16 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             pendingTravelMode = travel
             // App in front: open KakaoMap with the route right away – no question first
             if UIApplication.shared.applicationState == .active {
-                await openRoute(to: destination, travel: travel)
-                return ActionResult(ok: true, message: "KakaoMap is now open with the \(travel.rawValue) route to \(destination) (or its search results if the place was not found exactly). Say so briefly; guidance starts with one tap on 안내시작 in KakaoMap.")
+                switch await openRoute(to: destination, travel: travel) {
+                case .route:
+                    return ActionResult(ok: true, message: "KakaoMap is now open with the \(travel.rawValue) route to \(destination). Say so briefly; guidance starts with one tap on 안내시작 in KakaoMap.")
+                case .search:
+                    return ActionResult(ok: true, message: "KakaoMap is now open with the search results for \(destination) – the exact place could not be determined safely. Tell the user to pick the right place there and tap 길찾기.")
+                case .web:
+                    return ActionResult(ok: true, message: "The KakaoMap app did not open, so the KakaoMap web page with the search for \(destination) was opened instead. Tell the user to tap 앱에서 열기 there.")
+                case .failed:
+                    return ActionResult(ok: false, message: "KakaoMap could not be opened. Tell the user to check that the KakaoMap app is installed; no other map app was opened.")
+                }
             }
             // iPhone locked or app in the background: iOS does not let the app open KakaoMap – a card waits instead
             confirmation = ActionConfirmation(
@@ -476,29 +484,77 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     private static let koreaRegion = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 36.3, longitude: 127.8),
                                                         span: MKCoordinateSpan(latitudeDelta: 7, longitudeDelta: 6))
 
-    /// KakaoMap with the route when the place is found, KakaoMap search otherwise, Apple Maps when KakaoMap is missing
-    private func openRoute(to destination: String, travel: TravelMode) async {
-        var kakao: URL?
-        if let place = await coordinate(of: destination) {
-            // Example: kakaomap://route?ep=37.4979,127.0276&by=FOOT (start = current position)
-            kakao = URL(string: "kakaomap://route?ep=\(place.latitude),\(place.longitude)&by=\(travel.kakao)")
-        } else {
-            var comps = URLComponents(string: "kakaomap://search")
-            comps?.queryItems = [URLQueryItem(name: "q", value: destination)]
-            kakao = comps?.url
-        }
-        if let kakao, await UIApplication.shared.open(kakao) { return }
-        var comps = URLComponents(string: "https://maps.apple.com/")
-        comps?.queryItems = [URLQueryItem(name: "daddr", value: destination), URLQueryItem(name: "dirflg", value: travel.apple)]
-        if let url = comps?.url { await UIApplication.shared.open(url) }
+    enum RouteOutcome {
+        /// KakaoMap shows the route to the place
+        case route
+        /// KakaoMap shows search results – the user picks the place
+        case search
+        /// KakaoMap's web page (the app did not take the link)
+        case web
+        case failed
     }
 
+    /// Always KakaoMap, never another map app: the route when the place is certain, KakaoMap's own search
+    /// otherwise (a wrong destination is worse than one more tap), its web page as the last resort.
+    @discardableResult
+    private func openRoute(to destination: String, travel: TravelMode) async -> RouteOutcome {
+        if let place = await coordinate(of: destination),
+           // Example: kakaomap://route?ep=37.4979,127.0276&by=FOOT (start = current position)
+           let url = URL(string: "kakaomap://route?ep=\(place.latitude),\(place.longitude)&by=\(travel.kakao)"),
+           await UIApplication.shared.open(url) {
+            return .route
+        }
+        var search = URLComponents(string: "kakaomap://search")
+        search?.queryItems = [URLQueryItem(name: "q", value: destination)]
+        if let url = search?.url, await UIApplication.shared.open(url) { return .search }
+
+        var web = URLComponents(string: "https://map.kakao.com/")
+        web?.queryItems = [URLQueryItem(name: "q", value: destination)]
+        if let url = web?.url, await UIApplication.shared.open(url) { return .web }
+        return .failed
+    }
+
+    /// Coordinates only when the place is certain: a street address (exact), or a search hit whose name
+    /// matches what was asked for. Anything else goes to KakaoMap's own search, which knows Korean businesses better.
     private func coordinate(of destination: String) async -> CLLocationCoordinate2D? {
+        if Self.looksLikeAddress(destination),
+           let placemark = try? await CLGeocoder().geocodeAddressString(destination, in: nil, preferredLocale: Locale(identifier: "ko_KR")).first,
+           let location = placemark.location {
+            return location.coordinate
+        }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = destination
         request.region = Self.koreaRegion
         let response = try? await MKLocalSearch(request: request).start()
-        return response?.mapItems.first?.placemark.coordinate
+        guard let item = response?.mapItems.first, let name = item.name, Self.samePlace(name, destination) else { return nil }
+        return item.placemark.coordinate
+    }
+
+    /// "성서서로 15길 26", "달서구 월암동 123-4" – a street or lot number after 로/길/동/리/가
+    /// Regex example: https://regex101.com/?regex=(%EB%A1%9C%7C%EA%B8%B8%7C%EB%8F%99%7C%EB%A6%AC%7C%EA%B0%80)%5Cs%3F%5Cd%2B
+    private static func looksLikeAddress(_ text: String) -> Bool {
+        text.range(of: "(로|길|동|리|가)\\s?\\d+", options: .regularExpression) != nil
+    }
+
+    /// Same place only when the names agree: equal, or the request is the longer, more specific one
+    /// ("한국댓와일러 성서공장" for "한국댓와일러"). A hit that is longer than the request ("스타벅스 성서점" for
+    /// "스타벅스") is one of many – KakaoMap's search shows the nearby ones instead.
+    private static func samePlace(_ found: String, _ asked: String) -> Bool {
+        let a = compact(withoutCompanyForm(found)), b = compact(withoutCompanyForm(asked))
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        return a == b || b.contains(a)
+    }
+
+    private static let companyForms = ["주식회사", "유한회사", "(주)", "㈜"]
+
+    private static func withoutCompanyForm(_ name: String) -> String {
+        companyForms.reduce(name) { $0.replacingOccurrences(of: $1, with: "") }
+    }
+
+    private static func compact(_ text: String) -> String {
+        var kept = String.UnicodeScalarView()
+        kept.append(contentsOf: text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        return String(kept)
     }
 
     func dismissConfirmation() {

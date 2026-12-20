@@ -17,7 +17,7 @@ enum SessionState: String {
     var label: String {
         switch self {
         case .disconnected: return tr("Disconnected", "연결 안 됨")
-        case .idle: return tr("Ready", "준비됨")
+        case .idle: return tr("Ready – call me", "준비됨 · 부르면 들어요")
         case .standby: return tr("Say \"Hey Claude\"", "“AI 클로드”라고 부르세요")
         case .listening: return tr("Listening", "듣는 중")
         case .thinking: return tr("Thinking", "생각하는 중")
@@ -369,7 +369,7 @@ final class SessionViewModel: ObservableObject {
         config.powerSave.toggle()
         if config.powerSave {
             enterPowerSave()
-            notice = usesKorean ? "절전 모드 – 마이크 버튼이나 안경을 눌러 깨우세요" : "Power save – tap the mic or the glasses to wake"
+            notice = usesKorean ? "절전 모드 – 마이크 버튼이나 뒷면 탭으로 깨우세요" : "Power save – tap the mic or use the shortcut to wake"
         } else {
             notice = usesKorean ? "절전 모드 해제" : "Power save off"
             goIdle()
@@ -384,11 +384,8 @@ final class SessionViewModel: ObservableObject {
         cameraManager.stop()
         // Keep the glasses gesture session alive (lightweight, no camera stream) so four taps can wake the app;
         // only release it when gestures are off or the glasses are not the active camera.
-        if config.glassesGestures, activeFrameSource == .rayBan {
-            rayBanManager.restoreGestureSession()
-        } else {
-            rayBanManager.releaseCamera()
-        }
+        rayBanManager.releaseCamera()
+        AudioSessionManager.shared.deactivate()
         state = canTalk ? .idle : .disconnected
     }
 
@@ -460,8 +457,10 @@ final class SessionViewModel: ObservableObject {
                 self.speechManager.stopListening()
                 self.speechManager.stopSpeaking()
                 // Another app took the audio (music, a call): step back until it is done – do not fight for it
-                if !self.meeting.isActive, !self.config.powerSave {
+                if !self.meeting.isActive, !self.config.powerSave, self.config.wakeWordEnabled {
                     self.enterMusicYield(deactivate: false)
+                } else if !self.meeting.isActive {
+                    self.releaseEverything()
                 } else if self.isConnected {
                     self.state = .idle
                 }
@@ -566,10 +565,7 @@ final class SessionViewModel: ObservableObject {
                 self.startListening(noSpeechTimeout: self.followUpTimeout)
                 return
             }
-            if !self.config.wakeWordEnabled {
-                // No wake word at all: just keep listening
-                self.startListening(noSpeechTimeout: nil)
-            } else if self.config.conversationMode {
+            if self.config.conversationMode {
                 // Conversation stays open: keep listening for a while without needing "Hey Claude" again.
                 // Each answer reopens the window, so an ongoing back-and-forth never needs the wake word.
                 self.startListening(noSpeechTimeout: max(self.followUpTimeout, self.config.conversationTimeout))
@@ -618,29 +614,45 @@ final class SessionViewModel: ObservableObject {
     /// Resting state without active recording: with wake word "Say Hey Claude", otherwise "Ready"
     private var restingState: SessionState {
         guard canTalk else { return .disconnected }
-        return config.wakeWordEnabled ? .standby : .idle
+        return config.wakeWordEnabled && !config.powerSave && !musicYield ? .standby : .idle
     }
 
     /// Back to the resting state – with the wake word, the app listens for "Hey Claude" again.
     func goIdle() {
         guard !speechManager.isSpeaking else { return }
-        // Music around: no wake-word listening (the glasses' microphone would stop the music)
-        let musicAround = musicYield || resumeMusicAfterTalk || AVAudioSession.sharedInstance().isOtherAudioPlaying
-        if musicAround, !meeting.isActive, !config.powerSave {
-            if isProcessing {
-                // A question is on its way: stay as we are until the answer is spoken
-                state = .thinking
-            } else {
-                enterMusicYield(deactivate: true)
-            }
+        if meeting.isActive {
+            speechManager.enterStandby()
+            state = isProcessing ? .thinking : restingState
             return
         }
-        if (canTalk && config.wakeWordEnabled) || meeting.isActive {
+        // "상시 듣기" (wake word) needs the glasses' microphone all the time; without it the app holds nothing
+        let alwaysListening = canTalk && config.wakeWordEnabled && !config.powerSave
+        let musicAround = musicYield || resumeMusicAfterTalk || AVAudioSession.sharedInstance().isOtherAudioPlaying
+        if isProcessing {
+            // A question is on its way: stay as we are until the answer is spoken
+            if alwaysListening, !musicAround { speechManager.enterStandby() }
+            state = .thinking
+        } else if alwaysListening, !musicAround {
             speechManager.enterStandby()
+            state = restingState
+        } else if alwaysListening {
+            enterMusicYield(deactivate: true)
         } else {
-            speechManager.releaseMicrophone() // without the wake word nobody needs the microphone
+            releaseEverything()
         }
-        state = isProcessing ? .thinking : restingState
+    }
+
+    /// "Only when called": between conversations the app holds nothing – no microphone, no audio session,
+    /// no glasses session. Music, touchpad and the Meta AI app then work as if this app were not there.
+    private func releaseEverything() {
+        resumeMusicAfterTalk = false
+        musicYield = false
+        Chime.shared.stopWorkingBeep()
+        speechManager.stopListening()
+        speechManager.releaseMicrophone()
+        rayBanManager.releaseCamera()
+        AudioSessionManager.shared.deactivate()
+        state = canTalk ? .idle : .disconnected
     }
 
     // MARK: - Foreground / Background
@@ -660,7 +672,6 @@ final class SessionViewModel: ObservableObject {
             Task { await phoneActions.refreshTimers() }
             refreshReinstallReminder()
             // If the glasses were released before suspending, the gestures come back now
-            if activeFrameSource == .rayBan, canTalk { rayBanManager.restoreGestureSession() }
             if !speechManager.isSpeaking, !speechManager.isListening, state != .disconnected { goIdle() }
         default:
             break
@@ -844,6 +855,7 @@ final class SessionViewModel: ObservableObject {
         }
         let resting = !isProcessing && !speechManager.isSpeaking && state != .listening
             && !meeting.isActive && !config.powerSave
+        guard config.wakeWordEnabled else { return } // "only when called" holds nothing anyway
         if playing {
             quietChecks = 0
             if !musicYield, resting { enterMusicYield(deactivate: true) }
@@ -854,7 +866,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func updateGestures() {
-        rayBanManager.gesturesEnabled = config.glassesGestures && !musicPlaying && !musicYield
+        rayBanManager.gesturesEnabled = false // glasses gestures were removed: the touchpad belongs to Meta
     }
 
     /// Step back for the music. `deactivate` hands the audio back (music resumes, glasses return to music mode);

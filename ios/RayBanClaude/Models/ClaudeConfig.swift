@@ -40,7 +40,7 @@ struct ClaudeConfig: Codable, Equatable {
     /// Automatically listen again after Claude's reply (hands-free with the glasses)
     var autoListen: Bool = true
     /// Wake word "Hey Claude" / "Claudi" – the app waits hands-free for you
-    var wakeWordEnabled: Bool = true
+    var wakeWordEnabled: Bool = false
     /// No PC: model for the direct Claude API
     var directModel: String = DirectClaudeClient.defaultModel
     /// PC unreachable → automatically ask directly (only with an API key)
@@ -157,6 +157,7 @@ struct ClaudeConfig: Codable, Equatable {
     }
 
     private static let sonnetDefaultKey = "sonnetDefaultApplied"
+    private static let onDemandDefaultKey = "onDemandDefaultApplied"
 
     static func load() -> ClaudeConfig {
         var config = UserDefaults.standard.data(forKey: storageKey)
@@ -169,6 +170,14 @@ struct ClaudeConfig: Codable, Equatable {
             config.directModel = DirectClaudeClient.defaultModel
             config.save()
             UserDefaults.standard.set(true, forKey: sonnetDefaultKey)
+        }
+        // One time: "only when called" became the default (no clash with Meta's own functions) and the
+        // glasses gestures were removed – also for installations that still had the old values stored
+        if !UserDefaults.standard.bool(forKey: onDemandDefaultKey) {
+            config.wakeWordEnabled = false
+            config.glassesGestures = false
+            config.save()
+            UserDefaults.standard.set(true, forKey: onDemandDefaultKey)
         }
         return config
     }

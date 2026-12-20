@@ -335,13 +335,6 @@ struct SettingsView: View {
             if let hint = rayBanManager.updateHint {
                 Label(hint, systemImage: "arrow.down.circle").font(.caption).foregroundStyle(Color.hudWarn)
             }
-            Toggle(tr("Gestures (experimental)", "제스처 (실험 기능)"), isOn: $viewModel.config.glassesGestures)
-            if viewModel.config.glassesGestures, rayBanManager.isRegistered {
-                LabeledContent(tr("Gestures", "제스처"), value: rayBanManager.gesturesActive ? tr("active", "동작 중") : tr("not active", "꺼짐"))
-                if let hint = rayBanManager.gestureHint {
-                    Label(hint, systemImage: "hand.tap").font(.caption).foregroundStyle(Color.hudWarn)
-                }
-            }
             if rayBanManager.isRegistered {
                 Button(tr("Unregister glasses", "안경 등록 해제"), role: .destructive) {
                     Task { await rayBanManager.unregister() }
@@ -361,7 +354,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Ray-Ban Meta", "Meta 안경"))
         } footer: {
-            Text(tr("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. Gestures (experimental, off by default, not yet tested on real glasses): double-tap the touchpad – Claude listens immediately; short press of the capture button – Claude describes what you see. For this the connection to the glasses stays open.", "한 번만 등록하면 돼요. 등록할 때 Meta AI 앱이 열려 확인을 받아요. 그 뒤로는 안경의 카메라·마이크·스피커를 먼저 쓰고, 아이폰은 보조로만 써요. 안경 카메라는 영상이 필요한 질문을 할 때만 켜져요. 제스처(실험 기능): 터치패드를 두 번 탭하면 Claude가 바로 듣고, 캡처 버튼을 짧게 누르면 보이는 장면을 설명해요. 이를 위해 안경과의 연결을 유지해요."))
+            Text(tr("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image.", "한 번만 등록하면 돼요. 등록할 때 Meta AI 앱이 열려 확인을 받아요. 그 뒤로는 안경의 카메라·마이크·스피커를 먼저 쓰고, 아이폰은 보조로만 써요. 안경 카메라는 영상이 필요한 질문을 할 때만 켜져요."))
         }
     }
 
@@ -421,11 +414,12 @@ struct SettingsView: View {
                 LabeledContent(tr("Send after speech pause", "말을 멈춘 뒤 보내기까지"), value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
                 Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...4.0, step: 0.25)
             }
-            Toggle(viewModel.usesKorean ? "호출어 (헤이 클로드 / AI 클로드 / 클로드야)" : "Wake word \"Hey Claude\" / \"Claudi\"", isOn: $viewModel.config.wakeWordEnabled)
+            Toggle(viewModel.usesKorean ? "상시 듣기 – 호출어 “AI 클로드” (음악·메타 기능과 충돌할 수 있음)" : "Always listening – wake word (can clash with music and Meta functions)",
+                   isOn: $viewModel.config.wakeWordEnabled)
             Toggle(viewModel.usesKorean ? "답변 후에도 잠깐 더 듣기" : "Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
             Toggle(viewModel.usesKorean ? "말하는 중에 끼어들기 (말을 걸면 멈추고 듣기)" : "Cut in while Claude speaks (your voice stops the answer)",
                    isOn: $viewModel.config.bargeIn)
-            if viewModel.config.wakeWordEnabled && viewModel.config.autoListen {
+            if viewModel.config.autoListen {
                 Toggle(viewModel.usesKorean ? "연속 대화 (한 번 부르면 이어서 질문 가능)" : "Conversation mode (ask follow-ups without the wake word)",
                        isOn: $viewModel.config.conversationMode)
                 if viewModel.config.conversationMode {
@@ -436,7 +430,9 @@ struct SettingsView: View {
                     }
                 }
             }
-            Toggle(viewModel.usesKorean ? "화면이 잠겨 있어도 계속 듣기" : "Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
+            if viewModel.config.wakeWordEnabled {
+                Toggle(viewModel.usesKorean ? "화면이 잠겨 있어도 계속 듣기" : "Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
+            }
             Toggle(viewModel.usesKorean ? "앱이 열려 있는 동안 화면 끄지 않기" : "Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
             Toggle(viewModel.usesKorean ? "절전 모드 (깨울 때까지 마이크·카메라 끔)" : "Power save (mic & camera off until you wake it)",
                    isOn: Binding(get: { viewModel.config.powerSave }, set: { _ in viewModel.togglePowerSave() }))
@@ -458,8 +454,8 @@ struct SettingsView: View {
             HUDLabel(tr("Language & Voice", "언어·목소리"))
         } footer: {
             Text((viewModel.config.wakeWordEnabled
-                  ? tr("With the wake word the app listens hands-free – like Meta AI, even with the iPhone locked in your pocket (the orange microphone dot then appears at the top right). Say \"Hey Claude\" or \"Claudi\" and then your question. Recognition runs only on the iPhone. ", "호출어를 켜면 손을 쓰지 않고 부를 수 있어요. 아이폰이 잠겨 주머니에 있어도 돼요(이때 화면 오른쪽 위에 주황색 마이크 점이 보여요). “AI 클로드”라고 부른 뒤 질문하세요. 음성 인식은 아이폰 안에서만 이뤄져요. ")
-                  : "")
+                  ? tr("Always listening: say the wake word and then your question – hands-free, even with the iPhone locked. The app then keeps the glasses' microphone, so music stops while it listens and Meta AI settings may be blocked. ", "상시 듣기: “AI 클로드”라고 부른 뒤 질문하세요. 아이폰이 잠겨 있어도 손을 쓰지 않고 부를 수 있어요. 대신 앱이 안경 마이크를 계속 잡고 있어서, 듣는 동안 음악이 멈추고 Meta AI 앱의 안경 설정이 막힐 수 있어요. ")
+                  : tr("Only when called: the app holds nothing until you call it with the microphone button or the “듣기 시작” shortcut (Back Tap). Music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "부를 때만 동작: 마이크 버튼이나 “듣기 시작” 단축어(뒷면 탭)로 부를 때까지 앱은 안경을 전혀 잡지 않아요. 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. "))
                  + (viewModel.config.connectionMode == .channel
                  ? tr("The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural.", "기본은 무료 아이폰 음성이에요. ElevenLabs 음성은 PC 대시보드에서 설정해요. iOS 설정 → 손쉬운 사용 → 음성 콘텐츠 → 음성에서 “프리미엄” 음성을 받으면 훨씬 자연스러워요.")
                  : tr("Without an ElevenLabs key the free iPhone voice is used.", "ElevenLabs 키가 없으면 무료 아이폰 음성을 써요.")))
@@ -637,8 +633,6 @@ struct RayBanInstructionsView: View {
                     Section(hud: tr("Tips for Gen 2", "사용 팁")) {
                         Text(tr("Unfold the temples – the stream stops when they are closed (it restarts automatically when you open them).", "안경다리를 펼쳐 주세요. 접으면 영상이 멈추고, 다시 펼치면 자동으로 이어져요."))
                         Text(tr("One tap on the touchpad pauses the connection, another resumes it.", "터치패드를 한 번 탭하면 연결이 일시 정지되고, 다시 탭하면 이어져요."))
-                        Text(tr("With gestures turned on (Settings → Ray-Ban Meta): double-tap the touchpad – Claude listens immediately, no \"Hey Claude\" needed. Short press of the capture button – photo, and Claude tells you what you see.", "제스처를 켜면(설정 → Meta 안경): 터치패드를 두 번 탭하면 호출어 없이 Claude가 바로 들어요. 캡처 버튼을 짧게 누르면 사진을 찍고 보이는 장면을 알려 줘요."))
-                        Text(tr("While gestures are on, tap-and-hold ends the connection (the app reconnects after a few seconds), and swiping on the temple may not change the volume – adjust it on the iPhone or turn the gestures off.", "제스처가 켜져 있으면 길게 누를 때 연결이 끊기고(몇 초 뒤 다시 연결돼요), 안경다리를 쓸어도 음량이 바뀌지 않을 수 있어요. 음량은 아이폰에서 조절하거나 제스처를 꺼 주세요."))
                         Text(tr("Claude can take a sharp photo with the glasses on its own, e.g. to read text.", "글자를 읽어야 할 때처럼 필요하면 Claude가 스스로 안경으로 선명한 사진을 찍어요."))
                         Text(tr("Below 10 % battery the glasses refuse the camera stream.", "배터리가 10% 아래면 안경이 카메라 영상을 보내지 않아요."))
                     }

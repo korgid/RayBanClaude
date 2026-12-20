@@ -67,6 +67,7 @@
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>fb-viewapp</string>
+		<string>kakaomap</string>
 	</array>
 	<key>UISupportedExternalAccessoryProtocols</key>
 	<array>

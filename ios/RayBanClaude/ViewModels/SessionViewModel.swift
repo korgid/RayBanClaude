@@ -92,6 +92,16 @@ final class SessionViewModel: ObservableObject {
     private let lastPhotoValidity: TimeInterval = 120
     /// Route of the question currently being processed
     private var processingRoute: Route = .none
+    /// Streaming answer: text that has arrived but is not spoken yet (unfinished sentence)
+    private var streamBuffer = ""
+    /// The current answer is already being spoken sentence by sentence
+    private var streamSpeaking = false
+    /// Before a countdown, wait at most this often (× 100 ms) for the sentence being spoken
+    private static let quietWaitTries = 80
+    private static let quietWaitStep: UInt64 = 100_000_000
+    /// Shortcut right after launch: wait at most this often (× 150 ms) until the app is ready
+    private static let shortcutReadyTries = 20
+    private static let shortcutReadyStep: UInt64 = 150_000_000
 
     /// Without a delivery confirmation, a message counts as lost after this time
     private let ackTimeout: UInt64 = 10_000_000_000
@@ -115,7 +125,10 @@ final class SessionViewModel: ObservableObject {
         setupPhoneActions()
         memory.onChange = { [weak self] in self?.syncMemory() }
         directClient.onUsage = { [weak self] response, model in self?.recordUsage(response, model: model) }
+        directClient.onTextDelta = { [weak self] text in self?.handleAnswerDelta(text) }
         setupMeeting()
+        // "듣기 시작" shortcut (Action button, Back Tap, Siri)
+        ShortcutBridge.shared.attach { [weak self] in self?.listenFromShortcut() }
         if DemoMode.isActive {
             loadDemo()
         } else {
@@ -725,6 +738,28 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Shortcut ("듣기 시작": Action button, Back Tap, Siri)
+
+    /// Start listening right away, without the wake word – for noisy places where "AI 클로드" is not heard.
+    func listenFromShortcut() {
+        Task {
+            // Right after launch the connection and audio are not ready yet
+            var tries = 0
+            while !canTalk || state == .disconnected, tries < Self.shortcutReadyTries {
+                try? await Task.sleep(nanoseconds: Self.shortcutReadyStep)
+                tries += 1
+            }
+            guard canTalk else {
+                notice = usesKorean ? "연결되지 않았어요 – 설정에서 API 키를 확인하세요" : "Not connected – check the API key in Settings"
+                return
+            }
+            wakeFromPowerSave()
+            speechManager.stopSpeaking()
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            startListening(noSpeechTimeout: gestureListenTimeout)
+        }
+    }
+
     // MARK: - Glasses gestures
 
     /// Like Meta AI: double tap → listen immediately (no wake word, even in the middle of an answer),
@@ -830,6 +865,7 @@ final class SessionViewModel: ObservableObject {
     /// Spoken countdown before a photo: “삼, 이, 일, 찰칵” – the glasses camera warms up meanwhile
     private func countdown(_ seconds: Int) async {
         guard seconds > 0 else { return }
+        await waitForSpeechQuiet() // do not count down over a sentence that is still being spoken
         if activeFrameSource == .rayBan { rayBanManager.prepareCapture() }
         let korean = usesKorean
         for number in stride(from: min(seconds, CaptureTiming.maxDelay), through: 1, by: -1) {
@@ -892,6 +928,8 @@ final class SessionViewModel: ObservableObject {
 
     /// No PC: directly to the Claude API; phone actions and photos run locally
     private func sendDirect(text: String, image: Data?) async {
+        streamBuffer = ""
+        streamSpeaking = false
         do {
             let answer = try await directClient.ask(text, image: image, mode: modeManager.activeMode, config: directConfig,
                                                     memory: config.memoryEnabled ? memory.texts : nil) { [weak self] name, input in
@@ -901,17 +939,74 @@ final class SessionViewModel: ObservableObject {
             transcript.append(TranscriptMessage(role: .assistant, text: answer.text, toolCalls: answer.toolsUsed))
             finishProcessing()
             // A budget warning is spoken right after the answer
-            let spoken = [answer.text, pendingCostAlert].compactMap { $0 }.joined(separator: " ")
+            let alert = pendingCostAlert
             pendingCostAlert = nil
-            speak(spoken, audioPath: nil)
+            if streamSpeaking {
+                // The first sentences are already being spoken – add the rest and close the stream
+                if answer.streamed {
+                    flushAnswerBuffer()
+                } else {
+                    streamBuffer = ""
+                    speechManager.streamSay(answer.text)
+                }
+                if let alert { speechManager.streamSay(alert) }
+                streamSpeaking = false
+                speechManager.endStream()
+            } else {
+                // Nothing spoken yet (one short sentence or a fixed phrase) → speak it in one go
+                streamBuffer = ""
+                speak([answer.text, alert].compactMap { $0 }.joined(separator: " "), audioPath: nil)
+            }
         } catch {
             pendingCostAlert = nil
             errorMessage = error.localizedDescription
             finishProcessing()
+            streamBuffer = ""
+            if streamSpeaking {
+                streamSpeaking = false
+                speechManager.endStream()
+            }
+        }
+    }
+
+    // MARK: - Streaming answer (spoken sentence by sentence)
+
+    /// A piece of the answer arrived: speak every sentence that is complete, keep the unfinished rest
+    private func handleAnswerDelta(_ text: String) {
+        guard isProcessing, processingRoute == .direct else { return }
+        streamBuffer += text
+        for sentence in SentenceSplitter.takeSentences(from: &streamBuffer) { speakStreamed(sentence) }
+    }
+
+    private func speakStreamed(_ sentence: String) {
+        if !streamSpeaking {
+            streamSpeaking = true
+            speechManager.stopListening()
+            state = .speaking
+            speechManager.beginStream()
+        }
+        speechManager.streamSay(sentence)
+    }
+
+    /// Speak what is left in the buffer even without a sentence end (end of the answer, or a tool starts)
+    private func flushAnswerBuffer() {
+        let rest = streamBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
+        streamBuffer = ""
+        guard !rest.isEmpty else { return }
+        speakStreamed(rest)
+    }
+
+    private func waitForSpeechQuiet() async {
+        var tries = 0
+        while streamSpeaking, !speechManager.isStreamQuiet, tries < Self.quietWaitTries {
+            try? await Task.sleep(nanoseconds: Self.quietWaitStep)
+            tries += 1
         }
     }
 
     private func executeDirectTool(name: String, input: [String: Any]) async -> DirectClaudeClient.ToolOutput {
+        // What Claude said before the tool ("찍을게요") is spoken now, not after the tool
+        if streamSpeaking || !streamBuffer.isEmpty { flushAnswerBuffer() }
         switch name {
         case "take_photo":
             let delay = (input["delay_seconds"] as? NSNumber)?.intValue ?? 0

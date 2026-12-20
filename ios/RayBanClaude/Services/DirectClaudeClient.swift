@@ -19,6 +19,8 @@ final class DirectClaudeClient {
     struct Answer {
         let text: String
         let toolsUsed: [String]
+        /// The text already went out piece by piece through `onTextDelta` (false for fixed phrases)
+        var streamed = false
     }
 
     struct Model: Identifiable {
@@ -57,6 +59,10 @@ final class DirectClaudeClient {
     var korean = false
     /// Called with every raw API response (and the requested model) – the cost guard reads `usage` from it
     var onUsage: ((_ response: [String: Any], _ requestedModel: String) -> Void)?
+    /// Called with every piece of answer text as it arrives (streaming) – the app speaks sentence by sentence
+    var onTextDelta: ((_ text: String) -> Void)?
+    /// The stream contained something this client could not rebuild exactly → start a fresh history next time
+    private var streamLossy = false
 
     func reset() {
         history.removeAll()
@@ -85,11 +91,16 @@ final class DirectClaudeClient {
             let answer = try await runLoop(apiKey: apiKey, config: config, memory: memory != nil, executeTool: executeTool)
             recap.append((question, answer.text))
             recap = Array(recap.suffix(3))
+            if streamLossy {
+                streamLossy = false
+                userTurns = maxUserTurns
+            }
             return answer
         } catch {
             // After an error, don't keep using a half history (e.g. without tool_result)
             history.removeAll()
             userTurns = maxUserTurns
+            streamLossy = false
             throw error
         }
     }
@@ -179,7 +190,8 @@ final class DirectClaudeClient {
                 continue // Server tool (web search) needs another round
             default:
                 let text = collected.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-                return Answer(text: text.isEmpty ? (korean ? "완료했어요." : "Done.") : text, toolsUsed: toolsUsed)
+                return Answer(text: text.isEmpty ? (korean ? "완료했어요." : "Done.") : text, toolsUsed: toolsUsed,
+                              streamed: onTextDelta != nil && !text.isEmpty)
             }
         }
         let text = collected.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -212,9 +224,11 @@ final class DirectClaudeClient {
             "output_config": ["effort": "low"],
             // Automatic prompt caching: the repeated history costs only a fraction
             "cache_control": ["type": "ephemeral"],
+            // Streaming: the first sentence is spoken while the rest is still being written
+            "stream": true,
         ]
         if usesFallback { body["fallbacks"] = "default" }
-        return try await post(body, apiKey: apiKey, usesFallback: usesFallback)
+        return try await postStream(body, apiKey: apiKey, usesFallback: usesFallback)
     }
 
     /// One self-contained question outside the conversation (meeting aide, summaries): no tools, no history.
@@ -236,7 +250,7 @@ final class DirectClaudeClient {
             .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func post(_ body: [String: Any], apiKey: String, usesFallback: Bool) async throws -> [String: Any] {
+    private func makeRequest(_ body: [String: Any], apiKey: String, usesFallback: Bool) throws -> URLRequest {
         guard let endpoint else { throw DirectError.badResponse(0) }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
@@ -246,6 +260,60 @@ final class DirectClaudeClient {
         request.setValue(apiVersion, forHTTPHeaderField: "anthropic-version")
         if usesFallback { request.setValue(fallbackBeta, forHTTPHeaderField: "anthropic-beta") }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return request
+    }
+
+    /// Like `post`, but reads the answer as server-sent events. Text pieces go to `onTextDelta` at once;
+    /// the return value is the same message object the non-streaming API would have returned.
+    private func postStream(_ body: [String: Any], apiKey: String, usesFallback: Bool) async throws -> [String: Any] {
+        var request = try makeRequest(body, apiKey: apiKey, usesFallback: usesFallback)
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
+        do {
+            (bytes, response) = try await URLSession.shared.bytes(for: request)
+        } catch {
+            throw DirectError.offline
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            // API error text only goes to the log – the user gets an understandable message
+            var raw = ""
+            do {
+                for try await line in bytes.lines {
+                    raw += line
+                    if raw.count > errorLogLimit { break }
+                }
+            } catch {}
+            print("[Direct] HTTP \(status): \(raw.prefix(errorLogLimit))")
+            throw DirectError.from(status: status)
+        }
+
+        var assembler = StreamAssembler()
+        do {
+            for try await line in bytes.lines {
+                guard line.hasPrefix(Self.sseDataPrefix) else { continue } // "event:" lines and pings carry nothing we need
+                let payload = line.dropFirst(Self.sseDataPrefix.count).trimmingCharacters(in: .whitespaces)
+                guard let data = payload.data(using: .utf8),
+                      let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+                if let text = try assembler.consume(event), !text.isEmpty { onTextDelta?(text) }
+            }
+        } catch let error as DirectError {
+            throw error
+        } catch {
+            throw DirectError.offline
+        }
+        guard let message = assembler.finish() else { throw DirectError.badResponse(status) }
+        if assembler.lossy { streamLossy = true }
+        return message
+    }
+
+    private static let sseDataPrefix = "data:"
+    private let errorLogLimit = 300
+
+    private func post(_ body: [String: Any], apiKey: String, usesFallback: Bool) async throws -> [String: Any] {
+        let request = try makeRequest(body, apiKey: apiKey, usesFallback: usesFallback)
 
         let data: Data
         let response: URLResponse
@@ -411,6 +479,98 @@ final class DirectClaudeClient {
             tools.append(["type": "web_search_20260209", "name": "web_search", "max_uses": 3])
         }
         return tools
+    }
+}
+
+/// Rebuilds the complete API message from the streaming events (message_start, content_block_*, message_delta).
+/// The blocks must come out exactly as the API sent them – they go back into the history unchanged.
+private struct StreamAssembler {
+    private var message: [String: Any] = [:]
+    private var blocks: [Int: [String: Any]] = [:]
+    private var order: [Int] = []
+    /// Tool input arrives as pieces of JSON text and is parsed when the block ends
+    private var partialJSON: [Int: String] = [:]
+    private var finished = false
+    /// An unknown kind of piece arrived – the rebuilt message may be incomplete
+    private(set) var lossy = false
+
+    /// - Returns: newly arrived answer text, if this event carried any
+    mutating func consume(_ event: [String: Any]) throws -> String? {
+        let index = (event["index"] as? NSNumber)?.intValue
+        switch event["type"] as? String ?? "" {
+        case "message_start":
+            message = event["message"] as? [String: Any] ?? [:]
+        case "content_block_start":
+            guard let index, let block = event["content_block"] as? [String: Any] else { return nil }
+            blocks[index] = block
+            order.append(index)
+            if block["type"] as? String == "text", let text = block["text"] as? String, !text.isEmpty { return text }
+        case "content_block_delta":
+            guard let index, var block = blocks[index], let delta = event["delta"] as? [String: Any] else { return nil }
+            var spoken: String?
+            switch delta["type"] as? String ?? "" {
+            case "text_delta":
+                let text = delta["text"] as? String ?? ""
+                block["text"] = (block["text"] as? String ?? "") + text
+                spoken = text
+            case "input_json_delta":
+                partialJSON[index, default: ""] += delta["partial_json"] as? String ?? ""
+            case "thinking_delta":
+                block["thinking"] = (block["thinking"] as? String ?? "") + (delta["thinking"] as? String ?? "")
+            case "signature_delta":
+                block["signature"] = (block["signature"] as? String ?? "") + (delta["signature"] as? String ?? "")
+            case "citations_delta":
+                if let citation = delta["citation"] {
+                    var citations = block["citations"] as? [Any] ?? []
+                    citations.append(citation)
+                    block["citations"] = citations
+                }
+            default:
+                lossy = true
+            }
+            blocks[index] = block
+            return spoken
+        case "content_block_stop":
+            guard let index, let raw = partialJSON[index], var block = blocks[index] else { return nil }
+            partialJSON[index] = nil
+            if raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                block["input"] = [String: Any]()
+            } else if let data = raw.data(using: .utf8), let input = try? JSONSerialization.jsonObject(with: data) {
+                block["input"] = input
+            } else {
+                block["input"] = [String: Any]()
+                lossy = true
+            }
+            blocks[index] = block
+        case "message_delta":
+            if let delta = event["delta"] as? [String: Any] {
+                for (key, value) in delta where !(value is NSNull) { message[key] = value }
+            }
+            if let usage = event["usage"] as? [String: Any] {
+                var merged = message["usage"] as? [String: Any] ?? [:]
+                for (key, value) in usage where !(value is NSNull) { merged[key] = value }
+                message["usage"] = merged
+            }
+        case "message_stop":
+            finished = true
+        case "error":
+            switch (event["error"] as? [String: Any])?["type"] as? String ?? "" {
+            case "overloaded_error": throw DirectError.overloaded
+            case "rate_limit_error": throw DirectError.rateLimited
+            default: throw DirectError.badResponse(0)
+            }
+        default:
+            break // ping
+        }
+        return nil
+    }
+
+    /// The complete message, or nil if the stream broke off before the end
+    func finish() -> [String: Any]? {
+        guard finished || message["stop_reason"] is String else { return nil }
+        var result = message
+        result["content"] = order.compactMap { blocks[$0] }
+        return result
     }
 }
 

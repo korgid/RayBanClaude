@@ -540,6 +540,114 @@ final class SpeechManager: NSObject, ObservableObject {
         AudioDataPlayer.shared.stop()
         if appleSynthesizer.isSpeaking { appleSynthesizer.stopSpeaking(at: .immediate) }
         isSpeaking = false
+        speakToken += 1
+        streamOpen = false
+        streamQueue.removeAll()
+        streamBusy = false
+        streamAppleOnly = false
+        streamRetryScheduled = false
+        activeUtterances.removeAll()
+    }
+
+    // MARK: Streaming speech (the answer is spoken sentence by sentence while it is still arriving)
+
+    /// More sentences may still come – the speech only counts as finished after `endStream()`
+    private var streamOpen = false
+    private var streamQueue: [String] = []
+    /// ElevenLabs: one sentence is being fetched or played
+    private var streamBusy = false
+    /// ElevenLabs failed once → the rest of this answer uses the iPhone voice (no two voices at once)
+    private var streamAppleOnly = false
+    private var streamRetryScheduled = false
+    /// Utterances of the iPhone voice that are queued or playing
+    private var activeUtterances = Set<ObjectIdentifier>()
+    /// Changes with every stop – late callbacks of an old answer are ignored
+    private var speakToken = 0
+    private let streamRetryDelay: UInt64 = 150_000_000
+
+    /// Nothing queued and nothing playing right now
+    var isStreamQuiet: Bool { streamQueue.isEmpty && !streamBusy && activeUtterances.isEmpty }
+
+    /// Start a spoken answer whose sentences arrive one after the other
+    func beginStream() {
+        stopSpeaking()
+        isSpeaking = true
+        streamOpen = true
+    }
+
+    func streamSay(_ sentence: String) {
+        guard isSpeaking, streamOpen else { return }
+        let text = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        streamQueue.append(text)
+        pumpStream()
+    }
+
+    /// No more sentences will come – when the queue is spoken, the usual "finished" callback fires
+    func endStream() {
+        guard streamOpen else { return }
+        streamOpen = false
+        pumpStream()
+    }
+
+    private func pumpStream() {
+        guard isSpeaking else { return }
+        // "Working on it." (other synthesizer) is still being said → wait instead of talking over it
+        if briefSynthesizer.isSpeaking {
+            guard !streamRetryScheduled else { return }
+            streamRetryScheduled = true
+            let token = speakToken
+            let delay = streamRetryDelay
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: delay)
+                guard let self, self.speakToken == token else { return }
+                self.streamRetryScheduled = false
+                self.pumpStream()
+            }
+            return
+        }
+        if let client = elevenLabsClient, !streamAppleOnly {
+            guard !streamBusy else { return }
+            guard !streamQueue.isEmpty else { finishStreamIfDone(); return }
+            let text = streamQueue.removeFirst()
+            streamBusy = true
+            let token = speakToken
+            let voiceId = elevenLabsVoiceId
+            Task { [weak self] in
+                do {
+                    let audio = try await client.synthesize(text: text, voiceId: voiceId)
+                    guard let self, self.speakToken == token, self.isSpeaking else { return }
+                    AudioDataPlayer.shared.play(data: audio) { [weak self] in
+                        guard let self, self.speakToken == token else { return }
+                        self.streamBusy = false
+                        self.pumpStream()
+                    }
+                } catch {
+                    guard let self, self.speakToken == token, self.isSpeaking else { return }
+                    self.streamBusy = false
+                    self.streamAppleOnly = true
+                    self.speakWithApple(text)
+                    self.pumpStream()
+                }
+            }
+        } else {
+            while !streamQueue.isEmpty { speakWithApple(streamQueue.removeFirst()) }
+            finishStreamIfDone()
+        }
+    }
+
+    private func finishStreamIfDone() {
+        if !streamOpen, isStreamQuiet { finishSpeaking() }
+    }
+
+    /// One utterance of the iPhone voice ended (stale ones from a stopped answer are not in the set)
+    fileprivate func utteranceFinished(_ id: ObjectIdentifier) {
+        guard activeUtterances.remove(id) != nil, activeUtterances.isEmpty else { return }
+        if streamOpen || !streamQueue.isEmpty || streamBusy {
+            pumpStream()
+        } else {
+            finishSpeaking()
+        }
     }
 
     private func finishSpeaking() {
@@ -553,6 +661,7 @@ final class SpeechManager: NSObject, ObservableObject {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.chosenVoice(id: appleVoiceId, code: languageCode)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        activeUtterances.insert(ObjectIdentifier(utterance))
         appleSynthesizer.speak(utterance)
     }
 
@@ -573,7 +682,8 @@ final class SpeechManager: NSObject, ObservableObject {
 
 extension SpeechManager: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.finishSpeaking() }
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in self.utteranceFinished(id) }
     }
 }
 

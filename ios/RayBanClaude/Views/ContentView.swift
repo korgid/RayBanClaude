@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var textInput = ""
     @State private var hasRequestedPermissions = false
     @State private var showQuickActions = false
+    private let appearanceClock = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     var body: some View {
         layeredContent
@@ -29,10 +30,19 @@ struct ContentView: View {
             .onAppear {
                 // Default: the iPhone may lock – the app keeps listening through the glasses (pocket mode)
                 UIApplication.shared.isIdleTimerDisabled = viewModel.config.keepScreenOn
+                AppearanceController.apply(viewModel.config)
                 if DemoMode.showSettings { showSettings = true }
             }
             .onChange(of: viewModel.config.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
-            .onChange(of: scenePhase) { _, phase in viewModel.scenePhaseChanged(phase) }
+            .onChange(of: scenePhase) { _, phase in
+                viewModel.scenePhaseChanged(phase)
+                if phase == .active { AppearanceController.apply(viewModel.config) }
+            }
+            // Light or dark: at once when the setting changes, and every half minute for "by time of day"
+            .onChange(of: viewModel.config.appearanceMode) { _, _ in AppearanceController.apply(viewModel.config) }
+            .onChange(of: viewModel.config.lightFromMinutes) { _, _ in AppearanceController.apply(viewModel.config) }
+            .onChange(of: viewModel.config.darkFromMinutes) { _, _ in AppearanceController.apply(viewModel.config) }
+            .onReceive(appearanceClock) { _ in AppearanceController.apply(viewModel.config) }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
             .task { await requestPermissionsAndConnect() }
     }
@@ -551,7 +561,6 @@ struct ContentView: View {
         // Room for the reactor rings around the microphone button
         .padding(.vertical, 18)
         .hudPanel(border: .hudLineStrong)
-        .overlay(HUDCorners(length: 10).stroke(Color.hudCyan.opacity(0.8), lineWidth: 1.5))
         .padding(.horizontal, 12)
     }
 
@@ -844,7 +853,6 @@ struct RayBanLayer: View {
                 }
                 .padding(.horizontal, 28)
                 .padding(.vertical, 32)
-                .overlay(HUDCorners(length: 18).stroke(Color.hudCyan.opacity(0.7), lineWidth: 2))
                 .padding(.horizontal, 32)
                 .accessibilityElement(children: .combine)
             }

@@ -21,6 +21,7 @@ struct SettingsView: View {
             List {
                 Group {
                     directSection
+                    appearanceSection
                     memorySection
                     meetingSection
                     modesSection
@@ -181,6 +182,38 @@ struct SettingsView: View {
         } footer: {
             Text("질문마다 API 요금이 들어요. Opus 5.5는 보통 1–3센트, Fable 5.2는 그 2배쯤, Sonnet은 절반, Haiku는 일부 수준이에요. 웹 검색은 1회에 약 1센트예요. API 키는 이 iPhone의 키체인에만 저장돼요.")
         }
+    }
+
+    // MARK: - Light and dark
+
+    private var appearanceSection: some View {
+        Section {
+            Picker(tr("Appearance", "화면 모드"), selection: $viewModel.config.appearanceMode) {
+                ForEach(AppearanceMode.allCases) { Text($0.label).tag($0) }
+            }
+            if viewModel.config.appearanceMode == .schedule {
+                DatePicker(tr("Light from", "밝은 화면 시작"), selection: minuteOfDay(\.lightFromMinutes), displayedComponents: .hourAndMinute)
+                DatePicker(tr("Dark from", "어두운 화면 시작"), selection: minuteOfDay(\.darkFromMinutes), displayedComponents: .hourAndMinute)
+            }
+        } header: {
+            HUDLabel(tr("Appearance", "화면"))
+        } footer: {
+            Text(tr("\"Same as iPhone\" follows the iPhone's light or dark mode, including its own schedule. \"By time of day\" switches at the two times set here, whatever the iPhone shows.", "“아이폰 설정 따르기”는 아이폰의 라이트·다크 모드(자동 전환 포함)를 그대로 따라요. “시간에 따라 전환”은 아이폰 설정과 상관없이 여기서 정한 두 시각에 바뀌어요."))
+        }
+    }
+
+    /// A minute of the day (0 ..< 1440) from the settings as the time of a date picker
+    private func minuteOfDay(_ keyPath: WritableKeyPath<ClaudeConfig, Int>) -> Binding<Date> {
+        Binding(
+            get: {
+                let minutes = viewModel.config[keyPath: keyPath]
+                return Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
+            },
+            set: { date in
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                viewModel.config[keyPath: keyPath] = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+            }
+        )
     }
 
     // MARK: - Meeting briefing

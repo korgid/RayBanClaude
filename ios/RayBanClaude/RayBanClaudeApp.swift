@@ -26,7 +26,6 @@ struct RayBanClaudeApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(viewModel: viewModel)
-                .preferredColorScheme(.dark)
                 .tint(.hudCyan)
                 // Pairing QR code (raybanclaude://pair?…) and callbacks from the Meta AI app
                 .onOpenURL { url in viewModel.handleIncomingURL(url) }

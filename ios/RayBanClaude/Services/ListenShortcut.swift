@@ -45,10 +45,10 @@ struct StartListeningIntent: AppIntent {
     }
 }
 
-/// "절전(끄기)": microphone and camera off until the app is woken again (same as four taps on the glasses).
+/// "절전(끄기)": microphone and camera off until the app is woken again.
 struct SleepIntent: AppIntent {
     static let title: LocalizedStringResource = "절전(끄기)"
-    static let description = IntentDescription("마이크와 카메라를 끄고 쉬어요. “듣기 시작”이나 안경 네 번 탭으로 다시 깨워요.")
+    static let description = IntentDescription("마이크와 카메라를 끄고 쉬어요. “듣기 시작”이나 앱의 마이크 버튼으로 다시 깨워요.")
     static let openAppWhenRun = false
 
     @MainActor

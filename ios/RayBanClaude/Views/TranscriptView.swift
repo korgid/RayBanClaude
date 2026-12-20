@@ -20,11 +20,10 @@ struct TranscriptView: View {
                 withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(lastId, anchor: .bottom) }
             }
         }
-        .background(Color.hudBackground.opacity(0.6))
+        .background(Color.hudBackground.opacity(0.9))
         .clipShape(RoundedRectangle(cornerRadius: HUDMetrics.radius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: HUDMetrics.radius, style: .continuous)
             .strokeBorder(Color.hudLine, lineWidth: HUDMetrics.hairline))
-        .overlay(HUDCorners(length: 12).stroke(Color.hudCyan.opacity(0.75), lineWidth: 1.5))
     }
 }
 
@@ -47,7 +46,7 @@ struct MessageBubble: View {
 
     private var isUser: Bool { message.role == .user }
 
-    /// You in gold, Claude in cyan
+    /// You in ochre, Claude in clay
     private var roleColor: Color { isUser ? .hudGold : .hudCyan }
 
     private var bubble: some View {
@@ -57,10 +56,8 @@ struct MessageBubble: View {
             VStack(alignment: isUser ? .trailing : .leading, spacing: 4) {
                 HStack(spacing: 4) {
                     Text(isUser ? tr("You", "나") : "Claude")
-                        .font(.hudMono(10, weight: .semibold))
-                        .tracking(1.2)
+                        .font(.hudMono(11, weight: .semibold))
                         .foregroundStyle(roleColor)
-                        .textCase(.uppercase)
                     if isUser && !message.delivered {
                         Image(systemName: "clock").font(.system(size: 8)).foregroundStyle(Color.hudMuted)
                             .accessibilityLabel(tr("sending", "보내는 중"))
@@ -90,12 +87,8 @@ struct MessageBubble: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(roleColor.opacity(isUser ? 0.1 : 0.07), in: shape)
-            // Glowing edge on the speaker's own side: Claude on the left, you on the right
-            .overlay(alignment: isUser ? .trailing : .leading) {
-                Rectangle().fill(roleColor).frame(width: 2).shadow(color: roleColor, radius: 3)
-            }
-            .overlay(shape.strokeBorder(roleColor.opacity(isUser ? 0.35 : 0.25), lineWidth: HUDMetrics.hairline))
+            // As in the Claude app: your words in a soft bubble, Claude's answer plain on the paper
+            .background(isUser ? Color.hudLine : Color.clear, in: shape)
             .clipShape(shape)
             if !isUser { Spacer(minLength: 60) }
         }

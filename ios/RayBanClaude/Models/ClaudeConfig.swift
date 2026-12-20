@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// How the app talks to Claude.
 enum ConnectionMode: String, Codable, CaseIterable, Identifiable {
@@ -20,6 +21,27 @@ enum ConnectionMode: String, Codable, CaseIterable, Identifiable {
     }
 
     var usesPC: Bool { self != .direct }
+}
+
+/// Light or dark interface.
+enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
+    /// Follow the iPhone (which can switch by time of day itself)
+    case system
+    /// Light during the day, dark at night – the times are set in the app
+    case schedule
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .system: return tr("Same as iPhone", "아이폰 설정 따르기")
+        case .schedule: return tr("By time of day", "시간에 따라 전환")
+        case .light: return tr("Always light", "항상 밝게")
+        case .dark: return tr("Always dark", "항상 어둡게")
+        }
+    }
 }
 
 struct ClaudeConfig: Codable, Equatable {
@@ -69,6 +91,13 @@ struct ClaudeConfig: Codable, Equatable {
     /// Cost guard: once the budget is used up, answer with the cheapest model for the rest of the month
     var costSaver: Bool = true
 
+    /// Light or dark interface
+    var appearanceMode: AppearanceMode = .system
+    /// "By time of day": the light interface starts at this minute of the day (07:00) …
+    var lightFromMinutes: Int = 7 * 60
+    /// … and the dark one at this minute (19:00)
+    var darkFromMinutes: Int = 19 * 60
+
     // Secrets are stored in the Keychain, not in UserDefaults
     var channelToken: String = ""
     var elevenLabsAPIKey: String = ""
@@ -97,9 +126,33 @@ struct ClaudeConfig: Codable, Equatable {
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, systemVoiceId, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, conversationMode, conversationTimeout, powerSave, monthlyBudgetUSD, costSaver, bargeIn
+        case appearanceMode, lightFromMinutes, darkFromMinutes
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
+
+    // MARK: - Light and dark
+
+    /// "By time of day": is the dark interface due at this minute of the day (0 ..< 1440)?
+    /// The dark span may run over midnight (19:00 → 07:00); equal times mean light all day.
+    static func isDark(atMinute minute: Int, lightFrom: Int, darkFrom: Int) -> Bool {
+        if lightFrom == darkFrom { return false }
+        if lightFrom < darkFrom { return !(lightFrom..<darkFrom).contains(minute) }
+        return (darkFrom..<lightFrom).contains(minute)
+    }
+
+    /// Interface style for the chosen mode; `.unspecified` follows the iPhone
+    func interfaceStyle(at date: Date) -> UIUserInterfaceStyle {
+        switch appearanceMode {
+        case .system: return .unspecified
+        case .light: return .light
+        case .dark: return .dark
+        case .schedule:
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+            let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+            return Self.isDark(atMinute: minute, lightFrom: lightFromMinutes, darkFrom: darkFromMinutes) ? .dark : .light
+        }
+    }
 
     // MARK: - URLs (never force-unwrapped – invalid input must not crash)
 
@@ -213,5 +266,8 @@ extension ClaudeConfig {
         powerSave = try c.decodeIfPresent(Bool.self, forKey: .powerSave) ?? defaults.powerSave
         monthlyBudgetUSD = try c.decodeIfPresent(Double.self, forKey: .monthlyBudgetUSD) ?? defaults.monthlyBudgetUSD
         costSaver = try c.decodeIfPresent(Bool.self, forKey: .costSaver) ?? defaults.costSaver
+        appearanceMode = (try? c.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode)) ?? defaults.appearanceMode
+        lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes
+        darkFromMinutes = try c.decodeIfPresent(Int.self, forKey: .darkFromMinutes) ?? defaults.darkFromMinutes
     }
 }

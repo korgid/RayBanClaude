@@ -129,6 +129,7 @@ final class SessionViewModel: ObservableObject {
         setupMeeting()
         // "듣기 시작" shortcut (Action button, Back Tap, Siri)
         ShortcutBridge.shared.attach { [weak self] in self?.listenFromShortcut() }
+        ShortcutBridge.shared.sleepHandler = { [weak self] in self?.sleepFromShortcut() }
         if DemoMode.isActive {
             loadDemo()
         } else {
@@ -758,6 +759,13 @@ final class SessionViewModel: ObservableObject {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             startListening(noSpeechTimeout: gestureListenTimeout)
         }
+    }
+
+    /// "절전(끄기)" shortcut: same as four taps on the glasses while awake
+    func sleepFromShortcut() {
+        guard !config.powerSave else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        togglePowerSave()
     }
 
     // MARK: - Glasses gestures

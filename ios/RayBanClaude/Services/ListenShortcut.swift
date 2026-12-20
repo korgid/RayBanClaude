@@ -22,6 +22,13 @@ final class ShortcutBridge {
             pending = true
         }
     }
+
+    /// Power save from a shortcut – only if the app is running (nothing to put to sleep otherwise)
+    var sleepHandler: (() -> Void)?
+
+    func requestSleep() {
+        sleepHandler?()
+    }
 }
 
 /// "듣기 시작": listen at once without the wake word. Appears in the Shortcuts app by itself, so it can be
@@ -38,6 +45,19 @@ struct StartListeningIntent: AppIntent {
     }
 }
 
+/// "절전(끄기)": microphone and camera off until the app is woken again (same as four taps on the glasses).
+struct SleepIntent: AppIntent {
+    static let title: LocalizedStringResource = "절전(끄기)"
+    static let description = IntentDescription("마이크와 카메라를 끄고 쉬어요. “듣기 시작”이나 안경 네 번 탭으로 다시 깨워요.")
+    static let openAppWhenRun = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        ShortcutBridge.shared.requestSleep()
+        return .result()
+    }
+}
+
 struct ClaudeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -49,6 +69,15 @@ struct ClaudeShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "듣기 시작",
             systemImageName: "mic.fill"
+        )
+        AppShortcut(
+            intent: SleepIntent(),
+            phrases: [
+                "\(.applicationName) 끄기",
+                "\(.applicationName) 절전",
+            ],
+            shortTitle: "절전(끄기)",
+            systemImageName: "moon.fill"
         )
     }
 }

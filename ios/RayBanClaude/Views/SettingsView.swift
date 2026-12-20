@@ -32,16 +32,16 @@ struct SettingsView: View {
                 .hudSection()
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Settings")
+            .navigationTitle(tr("Settings", "설정"))
             .hudList()
             .sheet(isPresented: $showRayBanInstructions) { RayBanInstructionsView() }
             .sheet(isPresented: $showAddCustomMode) { AddCustomModeView(modeManager: modeManager) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Done") { dismiss() }.fontWeight(.semibold)
+                    Button(tr("Done", "완료")) { dismiss() }.fontWeight(.semibold)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(viewModel.isConnected ? "Reconnect" : "Connect") {
+                    Button(viewModel.isConnected ? tr("Reconnect", "다시 연결") : tr("Connect", "연결")) {
                         Task { await viewModel.connect() }
                         dismiss()
                     }
@@ -63,7 +63,7 @@ struct SettingsView: View {
                     .foregroundStyle(statusColor)
                     .hudGlow(statusColor)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(viewModel.isConnected ? "Connected" : "Not connected")
+                    Text(viewModel.isConnected ? tr("Connected", "연결됨") : tr("Not connected", "연결 안 됨"))
                         .font(.hudDisplay(15))
                         .textCase(.uppercase)
                         .foregroundStyle(Color.hudInk)
@@ -73,26 +73,26 @@ struct SettingsView: View {
             }
             .padding(.vertical, 4)
 
-            Picker("Connection type", selection: $viewModel.config.connectionMode) {
+            Picker(tr("Connection type", "연결 방식"), selection: $viewModel.config.connectionMode) {
                 ForEach(ConnectionMode.allCases) { Text($0.label).tag($0) }
             }
 
             if viewModel.config.connectionMode.usesPC {
-                LabeledContent("PC address") {
+                LabeledContent(tr("PC address", "PC 주소")) {
                     TextField("192.168.178.20", text: $viewModel.config.gatewayHost)
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                 }
-                LabeledContent("Away (Tailscale)") {
-                    TextField("100.x.y.z – optional", text: $viewModel.config.remoteHost)
+                LabeledContent(tr("Away (Tailscale)", "외부 (Tailscale)")) {
+                    TextField(tr("100.x.y.z – optional", "100.x.y.z – 선택"), text: $viewModel.config.remoteHost)
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                 }
-                LabeledContent("Port") {
+                LabeledContent(tr("Port", "포트")) {
                     // Separate text state: the field used to jump straight back to 18790 when deleting
                     TextField("18790", text: $portText)
                         .multilineTextAlignment(.trailing)
@@ -101,8 +101,8 @@ struct SettingsView: View {
                             if let port = Int(text), (1024...65535).contains(port) { viewModel.config.gatewayPort = port }
                         }
                 }
-                LabeledContent("Token") {
-                    SecureField("from the dashboard", text: $viewModel.config.channelToken)
+                LabeledContent(tr("Token", "토큰")) {
+                    SecureField(tr("from the dashboard", "대시보드에서 확인"), text: $viewModel.config.channelToken)
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -112,7 +112,7 @@ struct SettingsView: View {
                     testConnection()
                 } label: {
                     HStack {
-                        Label("Test connection", systemImage: "bolt.horizontal.circle")
+                        Label(tr("Test connection", "연결 테스트"), systemImage: "bolt.horizontal.circle")
                         Spacer()
                         if isTesting {
                             ProgressView()
@@ -123,25 +123,25 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            HUDLabel("Connection")
+            HUDLabel(tr("Connection", "연결"))
         } footer: {
             Text(connectionFooter)
         }
     }
 
     private var connectionDetail: String {
-        guard viewModel.isConnected else { return "Scan the QR code or enter the details" }
-        return viewModel.viaTailscale ? "Away via Tailscale – runs on your Claude subscription" : "PC reachable, token valid"
+        guard viewModel.isConnected else { return tr("Scan the QR code or enter the details", "QR 코드를 스캔하거나 직접 입력하세요") }
+        return viewModel.viaTailscale ? tr("Away via Tailscale – runs on your Claude subscription", "외부에서 Tailscale로 연결 – Claude 구독으로 동작") : tr("PC reachable, token valid", "PC 연결 가능, 토큰 유효")
     }
 
     private var connectionFooter: String {
         switch viewModel.config.connectionMode {
         case .channel:
-            return "Easiest way: double-click start.cmd on the PC and scan the QR code in the dashboard with the iPhone camera. Free with your Claude subscription, all PC tools available. Away from home: install Tailscale (free) on the PC and iPhone and pair again – then the app reaches your PC at home over mobile data too, still on your subscription."
+            return tr("Easiest way: double-click start.cmd on the PC and scan the QR code in the dashboard with the iPhone camera. Free with your Claude subscription, all PC tools available. Away from home: install Tailscale (free) on the PC and iPhone and pair again – then the app reaches your PC at home over mobile data too, still on your subscription.", "가장 쉬운 방법: PC에서 start.cmd를 실행하고 대시보드의 QR 코드를 아이폰 카메라로 스캔하세요. Claude 구독으로 무료이고 PC 도구를 모두 쓸 수 있어요. 외부에서는 PC와 아이폰에 Tailscale(무료)을 설치하고 다시 연결하면 모바일 데이터로도 집 PC에 닿아요.")
         case .gateway:
-            return "Gateway mode: standalone server on the PC with an Anthropic API key (pay per request). The token is shown in the server window at startup."
+            return tr("Gateway mode: standalone server on the PC with an Anthropic API key (pay per request). The token is shown in the server window at startup.", "게이트웨이 방식: PC에서 Anthropic API 키로 동작하는 독립 서버예요(사용량만큼 과금). 토큰은 서버를 시작할 때 창에 표시돼요.")
         case .direct:
-            return "No PC: the iPhone asks Claude directly over the internet (mobile data works too). Needs an API key, see below."
+            return tr("No PC: the iPhone asks Claude directly over the internet (mobile data works too). Needs an API key, see below.", "PC 없이: 아이폰이 인터넷으로 Claude에게 직접 물어봐요(모바일 데이터도 가능). API 키가 필요해요(아래 참고).")
         }
     }
 
@@ -149,17 +149,17 @@ struct SettingsView: View {
 
     private var directSection: some View {
         Section {
-            LabeledContent("API key") {
+            LabeledContent(tr("API key", "API 키")) {
                 SecureField("sk-ant-…", text: $viewModel.config.anthropicAPIKey)
                     .multilineTextAlignment(.trailing)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
             if !viewModel.config.anthropicAPIKey.isEmpty && !viewModel.config.hasDirectKey {
-                Label("This does not look like an Anthropic API key (starts with sk-ant-)", systemImage: "exclamationmark.triangle")
+                Label(tr("This does not look like an Anthropic API key (starts with sk-ant-)", "Anthropic API 키 형식이 아니에요 (sk-ant-로 시작해요)"), systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(Color.hudWarn)
             }
-            Picker("Model", selection: $viewModel.config.directModel) {
+            Picker(tr("Model", "모델"), selection: $viewModel.config.directModel) {
                 ForEach(DirectClaudeClient.models) { model in
                     VStack(alignment: .leading) {
                         Text(model.name)
@@ -169,12 +169,12 @@ struct SettingsView: View {
                 }
             }
             if viewModel.config.connectionMode.usesPC {
-                Toggle("Automatic when the PC is unreachable", isOn: $viewModel.config.directFallback)
+                Toggle(tr("Automatic when the PC is unreachable", "PC에 연결되지 않으면 자동 전환"), isOn: $viewModel.config.directFallback)
             }
-            Toggle("Web search (weather, opening hours …)", isOn: $viewModel.config.webSearchEnabled)
+            Toggle(tr("Web search (weather, opening hours …)", "웹 검색 (날씨, 영업시간 등)"), isOn: $viewModel.config.webSearchEnabled)
             costGuardRows
             if let url = URL(string: "https://console.anthropic.com/settings/keys") {
-                Link(destination: url) { Label("Create an API key at Anthropic", systemImage: "key") }
+                Link(destination: url) { Label(tr("Create an API key at Anthropic", "Anthropic에서 API 키 만들기"), systemImage: "key") }
             }
         } header: {
             HUDLabel("Claude API")
@@ -240,15 +240,15 @@ struct SettingsView: View {
                 MemoryView(memory: viewModel.memory, enabled: $viewModel.config.memoryEnabled)
             } label: {
                 LabeledContent {
-                    Text(viewModel.config.memoryEnabled ? "\(viewModel.memory.items.count) entries" : "off")
+                    Text(viewModel.config.memoryEnabled ? tr("\(viewModel.memory.items.count) entries", "\(viewModel.memory.items.count)개") : tr("off", "꺼짐"))
                 } label: {
-                    Label("What Claude knows about you", systemImage: "brain.head.profile")
+                    Label(tr("What Claude knows about you", "Claude가 나에 대해 아는 것"), systemImage: "brain.head.profile")
                 }
             }
         } header: {
-            HUDLabel("Memory")
+            HUDLabel(tr("Memory", "기억"))
         } footer: {
-            Text("\"Hey Claude, remember …\" – Claude keeps it, with or without the PC. Knowledge from your Claude chats comes in by pasting or directly through the Claude desktop app on the PC (\"Transfer what you know about me to the glasses\").")
+            Text(tr("\"Hey Claude, remember …\" – Claude keeps it, with or without the PC. Knowledge from your Claude chats comes in by pasting or directly through the Claude desktop app on the PC (\"Transfer what you know about me to the glasses\").", "“AI 클로드, … 기억해 줘”라고 말하면 Claude가 기억해요. Claude 앱에서 나눈 대화 내용은 붙여 넣어서 가져올 수 있어요."))
         }
     }
 
@@ -275,12 +275,12 @@ struct SettingsView: View {
             Button {
                 showAddCustomMode = true
             } label: {
-                Label("Create custom mode", systemImage: "plus.circle.fill")
+                Label(tr("Create custom mode", "새 모드 만들기"), systemImage: "plus.circle.fill")
             }
         } header: {
-            HUDLabel("Expert modes")
+            HUDLabel(tr("Expert modes", "전문 모드"))
         } footer: {
-            Text("Modes give Claude expertise and an answer style. Active mode: \(modeManager.activeMode.title(korean: viewModel.usesKorean)). Swipe left to delete custom modes.")
+            Text(tr("Modes give Claude expertise and an answer style. Active mode: \(modeManager.activeMode.title(korean: viewModel.usesKorean)). Swipe left to delete custom modes.", "모드는 Claude에게 전문 분야와 답변 방식을 정해 줘요. 현재 모드: \(modeManager.activeMode.title(korean: viewModel.usesKorean)). 직접 만든 모드는 왼쪽으로 밀어 삭제해요."))
         }
     }
 
@@ -288,25 +288,25 @@ struct SettingsView: View {
 
     private var cameraSection: some View {
         Section {
-            Picker("Camera", selection: $viewModel.activeFrameSource) {
-                ForEach(FrameSourceType.allCases) { Label($0.rawValue, systemImage: $0.icon).tag($0) }
+            Picker(tr("Camera", "카메라"), selection: $viewModel.activeFrameSource) {
+                ForEach(FrameSourceType.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
             }
             .pickerStyle(.segmented)
 
-            LabeledContent("Status", value: viewModel.frameSourceStatus.label)
+            LabeledContent(tr("Status", "상태"), value: viewModel.frameSourceStatus.label)
 
             VStack(alignment: .leading) {
-                LabeledContent("Send image to Claude every", value: String(format: "%.1f s", viewModel.config.videoFrameInterval))
+                LabeledContent(tr("Send image to Claude every", "Claude에 영상을 보내는 간격"), value: String(format: "%.1f s", viewModel.config.videoFrameInterval))
                 Slider(value: $viewModel.config.videoFrameInterval, in: 0.5...5.0, step: 0.5)
             }
             VStack(alignment: .leading) {
-                LabeledContent("JPEG quality", value: "\(Int(viewModel.config.videoJPEGQuality * 100)) %")
+                LabeledContent(tr("JPEG quality", "JPEG 화질"), value: "\(Int(viewModel.config.videoJPEGQuality * 100)) %")
                 Slider(value: $viewModel.config.videoJPEGQuality, in: 0.3...1.0, step: 0.05)
             }
         } header: {
-            HUDLabel("Camera")
+            HUDLabel(tr("Camera", "카메라"))
         } footer: {
-            Text("With every question the current image goes to Claude. Higher quality helps with reading text but uses more data.")
+            Text(tr("With every question the current image goes to Claude. Higher quality helps with reading text but uses more data.", "질문할 때마다 현재 영상이 Claude에 전달돼요. 화질이 높으면 글자를 읽기 좋지만 데이터를 더 써요."))
         }
     }
 
@@ -327,41 +327,41 @@ struct SettingsView: View {
                     Label("\(battery) %", systemImage: batteryIcon(battery)).font(.caption)
                 }
             }
-            LabeledContent("Registration", value: rayBanManager.registrationLabel)
-            LabeledContent("Microphone & voice", value: AudioSessionManager.shared.currentRouteLabel)
+            LabeledContent(tr("Registration", "등록"), value: rayBanManager.registrationLabel)
+            LabeledContent(tr("Microphone & voice", "마이크·음성"), value: AudioSessionManager.shared.currentRouteLabel)
             if let open = rayBanManager.hingesOpen {
-                LabeledContent("Temples", value: open ? "open" : "closed")
+                LabeledContent(tr("Temples", "안경다리"), value: open ? tr("open", "펼침") : tr("closed", "접힘"))
             }
             if let hint = rayBanManager.updateHint {
                 Label(hint, systemImage: "arrow.down.circle").font(.caption).foregroundStyle(Color.hudWarn)
             }
-            Toggle("Gestures (experimental)", isOn: $viewModel.config.glassesGestures)
+            Toggle(tr("Gestures (experimental)", "제스처 (실험 기능)"), isOn: $viewModel.config.glassesGestures)
             if viewModel.config.glassesGestures, rayBanManager.isRegistered {
-                LabeledContent("Gestures", value: rayBanManager.gesturesActive ? "active" : "not active")
+                LabeledContent(tr("Gestures", "제스처"), value: rayBanManager.gesturesActive ? tr("active", "동작 중") : tr("not active", "꺼짐"))
                 if let hint = rayBanManager.gestureHint {
                     Label(hint, systemImage: "hand.tap").font(.caption).foregroundStyle(Color.hudWarn)
                 }
             }
             if rayBanManager.isRegistered {
-                Button("Unregister glasses", role: .destructive) {
+                Button(tr("Unregister glasses", "안경 등록 해제"), role: .destructive) {
                     Task { await rayBanManager.unregister() }
                 }
             } else {
                 Button {
                     Task { await viewModel.connectGlasses() }
                 } label: {
-                    Label("Connect glasses via Meta AI", systemImage: "link.circle.fill")
+                    Label(tr("Connect glasses via Meta AI", "Meta AI로 안경 연결"), systemImage: "link.circle.fill")
                 }
             }
             Button {
                 showRayBanInstructions = true
             } label: {
-                Label("Ray-Ban Meta Gen 2 guide", systemImage: "book.closed.fill")
+                Label(tr("Ray-Ban Meta Gen 2 guide", "Meta 안경 설정 안내"), systemImage: "book.closed.fill")
             }
         } header: {
-            HUDLabel("Ray-Ban Meta")
+            HUDLabel(tr("Ray-Ban Meta", "Meta 안경"))
         } footer: {
-            Text("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. Gestures (experimental, off by default, not yet tested on real glasses): double-tap the touchpad – Claude listens immediately; short press of the capture button – Claude describes what you see. For this the connection to the glasses stays open.")
+            Text(tr("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. Gestures (experimental, off by default, not yet tested on real glasses): double-tap the touchpad – Claude listens immediately; short press of the capture button – Claude describes what you see. For this the connection to the glasses stays open.", "한 번만 등록하면 돼요. 등록할 때 Meta AI 앱이 열려 확인을 받아요. 그 뒤로는 안경의 카메라·마이크·스피커를 먼저 쓰고, 아이폰은 보조로만 써요. 안경 카메라는 영상이 필요한 질문을 할 때만 켜져요. 제스처(실험 기능): 터치패드를 두 번 탭하면 Claude가 바로 듣고, 캡처 버튼을 짧게 누르면 보이는 장면을 설명해요. 이를 위해 안경과의 연결을 유지해요."))
         }
     }
 
@@ -382,7 +382,7 @@ struct SettingsView: View {
     private var voicePickerRow: some View {
         let korean = viewModel.usesKorean
         let voices = SpeechManager.installedVoices(for: viewModel.config.speechLanguage)
-        Picker(korean ? "목소리" : "Voice", selection: $viewModel.config.systemVoiceId) {
+        Picker(korean ? "목소리" : tr("Voice", "목소리"), selection: $viewModel.config.systemVoiceId) {
             Text(korean ? "자동 (가장 좋은 음성)" : "Automatic (best voice)").tag("")
             ForEach(voices, id: \.identifier) { voice in
                 Text("\(voice.name) · \(Self.qualityLabel(voice.quality, korean: korean))").tag(voice.identifier)
@@ -418,7 +418,7 @@ struct SettingsView: View {
             }
             voicePickerRow
             VStack(alignment: .leading) {
-                LabeledContent("Send after speech pause", value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
+                LabeledContent(tr("Send after speech pause", "말을 멈춘 뒤 보내기까지"), value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
                 Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...3.0, step: 0.25)
             }
             Toggle(viewModel.usesKorean ? "호출어 (헤이 클로드 / AI 클로드 / 클로드야)" : "Wake word \"Hey Claude\" / \"Claudi\"", isOn: $viewModel.config.wakeWordEnabled)
@@ -440,27 +440,27 @@ struct SettingsView: View {
                    isOn: Binding(get: { viewModel.config.powerSave }, set: { _ in viewModel.togglePowerSave() }))
 
             if viewModel.config.connectionMode != .channel {
-                LabeledContent("ElevenLabs key") {
-                    SecureField("optional", text: $viewModel.config.elevenLabsAPIKey)
+                LabeledContent(tr("ElevenLabs key", "ElevenLabs 키")) {
+                    SecureField(tr("optional", "선택"), text: $viewModel.config.elevenLabsAPIKey)
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
                 if !viewModel.config.elevenLabsAPIKey.isEmpty {
-                    Picker("Voice", selection: $viewModel.config.elevenLabsVoiceId) {
+                    Picker(tr("Voice", "목소리"), selection: $viewModel.config.elevenLabsVoiceId) {
                         ForEach(ElevenLabsVoice.allVoices) { Text("\($0.name) – \($0.description)").tag($0.id) }
                     }
                 }
             }
         } header: {
-            HUDLabel("Language & Voice")
+            HUDLabel(tr("Language & Voice", "언어·목소리"))
         } footer: {
             Text((viewModel.config.wakeWordEnabled
-                  ? "With the wake word the app listens hands-free – like Meta AI, even with the iPhone locked in your pocket (the orange microphone dot then appears at the top right). Say \"Hey Claude\" or \"Claudi\" and then your question. Recognition runs only on the iPhone. "
+                  ? tr("With the wake word the app listens hands-free – like Meta AI, even with the iPhone locked in your pocket (the orange microphone dot then appears at the top right). Say \"Hey Claude\" or \"Claudi\" and then your question. Recognition runs only on the iPhone. ", "호출어를 켜면 손을 쓰지 않고 부를 수 있어요. 아이폰이 잠겨 주머니에 있어도 돼요(이때 화면 오른쪽 위에 주황색 마이크 점이 보여요). “AI 클로드”라고 부른 뒤 질문하세요. 음성 인식은 아이폰 안에서만 이뤄져요. ")
                   : "")
                  + (viewModel.config.connectionMode == .channel
-                 ? "The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural."
-                 : "Without an ElevenLabs key the free iPhone voice is used."))
+                 ? tr("The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural.", "기본은 무료 아이폰 음성이에요. ElevenLabs 음성은 PC 대시보드에서 설정해요. iOS 설정 → 손쉬운 사용 → 음성 콘텐츠 → 음성에서 “프리미엄” 음성을 받으면 훨씬 자연스러워요.")
+                 : tr("Without an ElevenLabs key the free iPhone voice is used.", "ElevenLabs 키가 없으면 무료 아이폰 음성을 써요.")))
         }
     }
 
@@ -468,16 +468,16 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         Section {
-            LabeledContent("Version", value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–") (build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–"))")
+            LabeledContent(tr("Version", "버전"), value: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–") (build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–"))")
             LabeledContent(viewModel.usesKorean ? "재설치 기한" : "Reinstall by",
                            value: ReinstallReminder.status(korean: viewModel.usesKorean))
             if let url = URL(string: "https://github.com/MoinMornhart/RayBanClaude") {
-                Link(destination: url) { Label("Project on GitHub", systemImage: "chevron.left.forwardslash.chevron.right") }
+                Link(destination: url) { Label(tr("Project on GitHub", "GitHub 프로젝트"), systemImage: "chevron.left.forwardslash.chevron.right") }
             }
         } header: {
-            HUDLabel("About Meta Adventurer Claude")
+            HUDLabel(tr("About Meta Adventurer Claude", "Meta Adventurer Claude 정보"))
         } footer: {
-            Text("Open source (MIT), fork of visionclaude. Unofficial project – not affiliated with Meta, Ray-Ban/EssilorLuxottica or Anthropic.")
+            Text(tr("Open source (MIT), fork of visionclaude. Unofficial project – not affiliated with Meta, Ray-Ban/EssilorLuxottica or Anthropic.", "오픈 소스(MIT)이며 visionclaude에서 갈라져 나온 비공식 프로젝트예요. Meta, Ray-Ban/EssilorLuxottica, Anthropic과 관계가 없어요."))
         }
     }
 
@@ -487,7 +487,7 @@ struct SettingsView: View {
         Task {
             do {
                 try await viewModel.bridge.checkAuthorized()
-                testResult = (true, "OK – token valid")
+                testResult = (true, tr("OK – token valid", "정상 – 토큰 유효"))
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } catch {
                 testResult = (false, error.localizedDescription)
@@ -525,10 +525,10 @@ struct AddCustomModeView: View {
         NavigationStack {
             Form {
                 Group {
-                    Section(hud: "Name") {
-                        TextField("e.g. Chef, Gardener, Tutor", text: $name)
+                    Section(hud: tr("Name", "이름")) {
+                        TextField(tr("e.g. Chef, Gardener, Tutor", "예: 요리사, 정원사, 과외 선생님"), text: $name)
                     }
-                    Section(hud: "Icon") {
+                    Section(hud: tr("Icon", "아이콘")) {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 8) {
                             ForEach(iconOptions, id: \.self) { icon in
                                 let isSelected = selectedIcon == icon
@@ -545,7 +545,7 @@ struct AddCustomModeView: View {
                             }
                         }
                     }
-                    Section(hud: "Color") {
+                    Section(hud: tr("Color", "색상")) {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 8) {
                             ForEach(colorOptions, id: \.self) { hex in
                                 Button { selectedColor = hex } label: {
@@ -563,25 +563,25 @@ struct AddCustomModeView: View {
                             .frame(minHeight: 110)
                             .scrollContentBackground(.hidden)
                     } header: {
-                        HUDLabel("Instructions for Claude")
+                        HUDLabel(tr("Instructions for Claude", "Claude에게 줄 지시"))
                     } footer: {
-                        Text("Describe the field of expertise and answer style, e.g. \"You are a chef. Identify ingredients and suggest quick dishes.\"")
+                        Text(tr("Describe the field of expertise and answer style, e.g. \"You are a chef. Identify ingredients and suggest quick dishes.\"", "전문 분야와 답변 방식을 적어 주세요. 예: “너는 요리사야. 재료를 알아보고 빠르게 만들 수 있는 요리를 제안해 줘.”"))
                     }
                     Section {
-                        TextField("What is this?, How do I cook this?", text: $quickActionsText)
+                        TextField(tr("What is this?, How do I cook this?", "이게 뭐야?, 이건 어떻게 요리해?"), text: $quickActionsText)
                     } header: {
-                        HUDLabel("Quick commands (comma-separated)")
+                        HUDLabel(tr("Quick commands (comma-separated)", "빠른 질문 (쉼표로 구분)"))
                     }
                 }
                 .hudSection()
             }
             .hudList()
-            .navigationTitle("New mode")
+            .navigationTitle(tr("New mode", "새 모드"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .topBarLeading) { Button(tr("Cancel", "취소")) { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save") { save() }
+                    Button(tr("Save", "저장")) { save() }
                         .fontWeight(.semibold)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty
                                   || systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -615,44 +615,44 @@ struct RayBanInstructionsView: View {
         NavigationStack {
             List {
                 Group {
-                    Section(hud: "Requirements") {
-                        Text("Ray-Ban Meta (Gen 2 or Gen 1), Oakley Meta or Meta Ray-Ban Display")
-                        Text("Meta AI app (version 290 or later) – glasses paired there")
-                        Text("Current glasses firmware (V128 or later) – the Meta AI app prompts for updates")
-                        linkRow("Get the Meta AI app", "https://apps.apple.com/app/meta-ai/id1662457680")
+                    Section(hud: tr("Requirements", "준비물")) {
+                        Text(tr("Ray-Ban Meta (Gen 2 or Gen 1), Oakley Meta or Meta Ray-Ban Display", "Ray-Ban Meta(2세대·1세대), Oakley Meta 또는 Meta Ray-Ban Display"))
+                        Text(tr("Meta AI app (version 290 or later) – glasses paired there", "Meta AI 앱(버전 290 이상) – 안경이 이 앱에 연결되어 있어야 해요"))
+                        Text(tr("Current glasses firmware (V128 or later) – the Meta AI app prompts for updates", "최신 안경 펌웨어(V128 이상) – Meta AI 앱이 업데이트를 안내해요"))
+                        linkRow(tr("Get the Meta AI app", "Meta AI 앱 받기"), "https://apps.apple.com/app/meta-ai/id1662457680")
                     }
-                    Section(hud: "1 · Turn on developer mode") {
-                        step(1, "Meta AI app → Settings → your glasses → Developer mode → on")
-                        step(2, "Restart the glasses: hold the button for 15 seconds, then press briefly")
-                        Text("Developer mode can switch itself off after firmware updates – if so, turn it on again.")
+                    Section(hud: tr("1 · Turn on developer mode", "1 · 개발자 모드 켜기")) {
+                        step(1, tr("Meta AI app → Settings → your glasses → Developer mode → on", "Meta AI 앱 → 설정 → 내 안경 → 개발자 모드 → 켬"))
+                        step(2, tr("Restart the glasses: hold the button for 15 seconds, then press briefly", "안경 다시 시작: 버튼을 15초간 누른 뒤 짧게 한 번 눌러요"))
+                        Text(tr("Developer mode can switch itself off after firmware updates – if so, turn it on again.", "펌웨어 업데이트 뒤에는 개발자 모드가 꺼질 수 있어요. 그러면 다시 켜 주세요."))
                             .font(.caption).foregroundStyle(Color.hudMuted)
                     }
-                    Section(hud: "2 · Connect in Meta Adventurer Claude") {
-                        step(3, "Settings → \"Connect glasses via Meta AI\"")
-                        step(4, "In the Meta AI app tap \"Allow\" – you will land back here")
-                        step(5, "Switch to \"Glasses\" at the bottom right and confirm the camera permission")
+                    Section(hud: tr("2 · Connect in Meta Adventurer Claude", "2 · Meta Adventurer Claude에서 연결")) {
+                        step(3, tr("Settings → \"Connect glasses via Meta AI\"", "설정 → “Meta AI로 안경 연결”"))
+                        step(4, tr("In the Meta AI app tap \"Allow\" – you will land back here", "Meta AI 앱에서 “허용”을 누르면 이 앱으로 돌아와요"))
+                        step(5, tr("Switch to \"Glasses\" at the bottom right and confirm the camera permission", "오른쪽 아래에서 “안경”으로 바꾸고 카메라 권한을 확인해요"))
                     }
-                    Section(hud: "Tips for Gen 2") {
-                        Text("Unfold the temples – the stream stops when they are closed (it restarts automatically when you open them).")
-                        Text("One tap on the touchpad pauses the connection, another resumes it.")
-                        Text("With gestures turned on (Settings → Ray-Ban Meta): double-tap the touchpad – Claude listens immediately, no \"Hey Claude\" needed. Short press of the capture button – photo, and Claude tells you what you see.")
-                        Text("While gestures are on, tap-and-hold ends the connection (the app reconnects after a few seconds), and swiping on the temple may not change the volume – adjust it on the iPhone or turn the gestures off.")
-                        Text("Claude can take a sharp photo with the glasses on its own, e.g. to read text.")
-                        Text("Below 10 % battery the glasses refuse the camera stream.")
+                    Section(hud: tr("Tips for Gen 2", "사용 팁")) {
+                        Text(tr("Unfold the temples – the stream stops when they are closed (it restarts automatically when you open them).", "안경다리를 펼쳐 주세요. 접으면 영상이 멈추고, 다시 펼치면 자동으로 이어져요."))
+                        Text(tr("One tap on the touchpad pauses the connection, another resumes it.", "터치패드를 한 번 탭하면 연결이 일시 정지되고, 다시 탭하면 이어져요."))
+                        Text(tr("With gestures turned on (Settings → Ray-Ban Meta): double-tap the touchpad – Claude listens immediately, no \"Hey Claude\" needed. Short press of the capture button – photo, and Claude tells you what you see.", "제스처를 켜면(설정 → Meta 안경): 터치패드를 두 번 탭하면 호출어 없이 Claude가 바로 들어요. 캡처 버튼을 짧게 누르면 사진을 찍고 보이는 장면을 알려 줘요."))
+                        Text(tr("While gestures are on, tap-and-hold ends the connection (the app reconnects after a few seconds), and swiping on the temple may not change the volume – adjust it on the iPhone or turn the gestures off.", "제스처가 켜져 있으면 길게 누를 때 연결이 끊기고(몇 초 뒤 다시 연결돼요), 안경다리를 쓸어도 음량이 바뀌지 않을 수 있어요. 음량은 아이폰에서 조절하거나 제스처를 꺼 주세요."))
+                        Text(tr("Claude can take a sharp photo with the glasses on its own, e.g. to read text.", "글자를 읽어야 할 때처럼 필요하면 Claude가 스스로 안경으로 선명한 사진을 찍어요."))
+                        Text(tr("Below 10 % battery the glasses refuse the camera stream.", "배터리가 10% 아래면 안경이 카메라 영상을 보내지 않아요."))
                     }
-                    Section(hud: "Problems?") {
-                        Text("No glasses found: switched on, temples open, connected in the Meta AI app?")
-                        Text("\"Device not available\": switch the glasses off and on, then connect again.")
-                        linkRow("Meta Wearables docs", "https://wearables.developer.meta.com/docs/develop/")
+                    Section(hud: tr("Problems?", "문제가 있나요?")) {
+                        Text(tr("No glasses found: switched on, temples open, connected in the Meta AI app?", "안경을 찾지 못할 때: 전원이 켜져 있는지, 안경다리가 펼쳐져 있는지, Meta AI 앱에 연결되어 있는지 확인하세요."))
+                        Text(tr("\"Device not available\": switch the glasses off and on, then connect again.", "“Device not available”이 뜰 때: 안경을 껐다 켠 뒤 다시 연결하세요."))
+                        linkRow(tr("Meta Wearables docs", "Meta Wearables 문서"), "https://wearables.developer.meta.com/docs/develop/")
                     }
                 }
                 .hudSection()
             }
             .hudList()
-            .navigationTitle("Set up Ray-Ban Meta")
+            .navigationTitle(tr("Set up Ray-Ban Meta", "Meta 안경 설정"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) }
+                ToolbarItem(placement: .topBarTrailing) { Button(tr("Done", "완료")) { dismiss() }.fontWeight(.semibold) }
             }
         }
     }

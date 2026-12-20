@@ -7,10 +7,18 @@ enum FrameSourceType: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Full name for pickers and VoiceOver (the raw values stay English – they are only identifiers)
+    var title: String {
+        switch self {
+        case .iPhone: return tr("iPhone camera", "아이폰 카메라")
+        case .rayBan: return tr("Meta glasses", "Meta 안경")
+        }
+    }
+
     var shortLabel: String {
         switch self {
-        case .iPhone: return "iPhone"
-        case .rayBan: return "Glasses"
+        case .iPhone: return tr("iPhone", "아이폰")
+        case .rayBan: return tr("Glasses", "안경")
         }
     }
 
@@ -55,10 +63,10 @@ enum FrameSourceStatus: Equatable {
 
     var label: String {
         switch self {
-        case .disconnected: return "Disconnected"
-        case .connecting: return "Connecting …"
-        case .connected: return "Connected"
-        case .standby: return "Ready – camera only on demand"
+        case .disconnected: return tr("Disconnected", "연결 끊김")
+        case .connecting: return tr("Connecting …", "연결 중…")
+        case .connected: return tr("Connected", "연결됨")
+        case .standby: return tr("Ready – camera only on demand", "준비됨 – 카메라는 필요할 때만")
         case .error(let msg): return msg
         }
     }

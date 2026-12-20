@@ -78,7 +78,7 @@ final class AudioSessionManager {
     var currentRouteLabel: String {
         let route = AVAudioSession.sharedInstance().currentRoute
         guard let input = route.inputs.first else { return "–" }
-        if Self.isMetaGlasses(input) { return "Glasses (\(input.portName))" }
+        if Self.isMetaGlasses(input) { return tr("Glasses (\(input.portName))", "안경 (\(input.portName))") }
         return Self.isBluetooth(input) ? input.portName : "iPhone"
     }
 

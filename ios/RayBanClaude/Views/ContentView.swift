@@ -18,9 +18,9 @@ struct ContentView: View {
             .sheet(isPresented: $showSettings) {
                 SettingsView(viewModel: viewModel, costTracker: viewModel.costTracker, rayBanManager: viewModel.rayBanManager, modeManager: viewModel.modeManager)
             }
-            .alert("Pair with PC?", isPresented: pairingBinding) {
-                Button("Pair") { viewModel.confirmPairing() }
-                Button("Cancel", role: .cancel) { viewModel.pendingPairing = nil }
+            .alert(tr("Pair with PC?", "PC와 연결할까요?"), isPresented: pairingBinding) {
+                Button(tr("Pair", "연결")) { viewModel.confirmPairing() }
+                Button(tr("Cancel", "취소"), role: .cancel) { viewModel.pendingPairing = nil }
             } message: {
                 Text(pairingMessage)
             }
@@ -165,7 +165,7 @@ struct ContentView: View {
     private var pairingMessage: String {
         let host = viewModel.pendingPairing?.host ?? ""
         let port = viewModel.pendingPairing.map { String($0.port) } ?? ""
-        return "Meta Adventurer Claude will connect to \(host):\(port). Only confirm if you just scanned the QR code in your own dashboard."
+        return tr("Meta Adventurer Claude will connect to \(host):\(port). Only confirm if you just scanned the QR code in your own dashboard.", "Meta Adventurer Claude가 \(host):\(port)에 연결해요. 본인 대시보드의 QR 코드를 방금 스캔한 경우에만 확인하세요.")
     }
 
     private func hideNoticeLater(_ notice: String?) {
@@ -181,7 +181,7 @@ struct ContentView: View {
         if await viewModel.speechManager.requestAuthorization() {
             await viewModel.connect()
         } else {
-            viewModel.errorMessage = "Microphone/speech recognition not allowed – enable it in iOS Settings"
+            viewModel.errorMessage = tr("Microphone/speech recognition not allowed – enable it in iOS Settings", "마이크·음성 인식이 허용되지 않았어요 – iOS 설정에서 허용해 주세요")
         }
     }
 
@@ -247,7 +247,7 @@ struct ContentView: View {
             .shadow(color: isActive ? mode.swiftColor.opacity(0.6) : .clear, radius: 8)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Mode \(mode.title(korean: viewModel.usesKorean))\(isActive ? ", active" : "")")
+        .accessibilityLabel(tr("Mode ", "모드 ") + mode.title(korean: viewModel.usesKorean) + (isActive ? tr(", active", ", 사용 중") : ""))
     }
 
     private var quickActionBar: some View {
@@ -315,7 +315,7 @@ struct ContentView: View {
                 stateIcon
                     .font(.system(size: 11, weight: .medium))
                     .hudGlow(stateColor, radius: 4)
-                Text(viewModel.state.rawValue)
+                Text(viewModel.config.powerSave ? tr("Power save", "절전 중") : viewModel.state.label)
                     .font(.hudMono(11, weight: .semibold))
                     .textCase(.uppercase)
                     .tracking(0.8)
@@ -340,7 +340,7 @@ struct ContentView: View {
                     .frame(width: 36, height: 36)
                     .hudPanel(border: .hudLineStrong)
             }
-            .accessibilityLabel("Settings")
+            .accessibilityLabel(tr("Settings", "설정"))
         }
         .foregroundStyle(Color.hudInk)
     }
@@ -402,7 +402,7 @@ struct ContentView: View {
                     .frame(width: 30, height: 30)
                     .hudPanel(border: Color.hudOK.opacity(0.5))
             }
-            .accessibilityLabel("Copy code")
+            .accessibilityLabel(tr("Copy code", "코드 복사"))
             Button { viewModel.sendCodeToChat(code) } label: {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 14, weight: .bold))
@@ -411,7 +411,7 @@ struct ContentView: View {
                     .background(Color.hudOK, in: RoundedRectangle(cornerRadius: HUDMetrics.radius))
                     .hudGlow(.hudOK)
             }
-            .accessibilityLabel("Send code to Claude")
+            .accessibilityLabel(tr("Send code to Claude", "코드를 Claude에게 보내기"))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -457,7 +457,7 @@ struct ContentView: View {
                     .frame(width: 22, height: 22)
                     .hudPanel(border: Color.hudBad.opacity(0.6))
             }
-            .accessibilityLabel("Dismiss message")
+            .accessibilityLabel(tr("Dismiss message", "메시지 닫기"))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -473,8 +473,8 @@ struct ContentView: View {
                 .foregroundStyle(Color.hudCyan)
                 .hudGlow(radius: 4)
                 .accessibilityHidden(true)
-            TextField("Message", text: $textInput,
-                      prompt: Text("Message …").foregroundStyle(Color.hudMuted), axis: .vertical)
+            TextField(tr("Message", "메시지"), text: $textInput,
+                      prompt: Text(tr("Message …", "메시지 입력…")).foregroundStyle(Color.hudMuted), axis: .vertical)
                 .lineLimit(1...4)
                 .textFieldStyle(.plain)
                 .foregroundStyle(Color.hudInk)
@@ -489,7 +489,7 @@ struct ContentView: View {
                         .background(Color.hudCyan, in: RoundedRectangle(cornerRadius: HUDMetrics.radius))
                         .hudGlow()
                 }
-                .accessibilityLabel("Send")
+                .accessibilityLabel(tr("Send", "보내기"))
             }
         }
         .padding(.horizontal, 12)
@@ -512,12 +512,12 @@ struct ContentView: View {
             } label: {
                 VStack(spacing: 4) {
                     Image(systemName: "arrow.counterclockwise").font(.system(size: 18, weight: .medium))
-                    Text("New").font(.hudMono(10, weight: .semibold)).textCase(.uppercase).tracking(1)
+                    Text(tr("New", "새 대화")).font(.hudMono(10, weight: .semibold)).textCase(.uppercase).tracking(1)
                 }
                 .foregroundStyle(Color.hudMuted)
                 .frame(maxWidth: .infinity)
             }
-            .accessibilityLabel("Reset conversation")
+            .accessibilityLabel(tr("Reset conversation", "대화 새로 시작"))
 
             micButton
 
@@ -538,7 +538,7 @@ struct ContentView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .accessibilityLabel("Switch camera, currently \(viewModel.activeFrameSource.rawValue)")
+            .accessibilityLabel(tr("Switch camera, currently ", "카메라 전환, 현재 ") + viewModel.activeFrameSource.title)
         }
         .padding(.horizontal, 24)
         // Room for the reactor rings around the microphone button
@@ -658,11 +658,11 @@ struct ContentView: View {
 
     private var micAccessibilityLabel: String {
         switch viewModel.state {
-        case .listening: return "Stop listening"
-        case .speaking: return "Interrupt speech"
-        case .disconnected: return "Connect"
-        case .standby: return "Speak – or just say \"Hey Claude\""
-        default: return "Speak"
+        case .listening: return tr("Stop listening", "듣기 중지")
+        case .speaking: return tr("Interrupt speech", "말하기 중단")
+        case .disconnected: return tr("Connect", "연결")
+        case .standby: return tr("Speak – or just say \"Hey Claude\"", "말하기 – 또는 “AI 클로드”라고 부르세요")
+        default: return tr("Speak", "말하기")
         }
     }
 
@@ -684,17 +684,17 @@ struct ContentView: View {
 
     private var routeLabel: String {
         switch viewModel.route {
-        case .pc: return viewModel.viaTailscale ? "PC · away" : "PC"
-        case .direct: return "Direct"
-        case .none: return "Offline"
+        case .pc: return viewModel.viaTailscale ? tr("PC · away", "PC · 외부") : "PC"
+        case .direct: return tr("Direct", "직접 연결")
+        case .none: return tr("Offline", "오프라인")
         }
     }
 
     private var routeAccessibility: String {
         switch viewModel.route {
-        case .pc: return viewModel.viaTailscale ? "Connected to the PC via Tailscale while away" : "Connected to the PC"
-        case .direct: return "No PC, connected directly to Claude"
-        case .none: return "Not connected"
+        case .pc: return viewModel.viaTailscale ? tr("Connected to the PC via Tailscale while away", "외부에서 Tailscale로 PC에 연결됨") : tr("Connected to the PC", "PC에 연결됨")
+        case .direct: return tr("No PC, connected directly to Claude", "PC 없이 Claude에 직접 연결됨")
+        case .none: return tr("Not connected", "연결 안 됨")
         }
     }
 
@@ -721,7 +721,7 @@ struct PermissionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Claude wants to run \(request.toolName)", systemImage: "lock.shield.fill")
+            Label(tr("Claude wants to run \(request.toolName)", "Claude가 \(request.toolName) 실행을 요청해요"), systemImage: "lock.shield.fill")
                 .font(.hudDisplay(13))
                 .textCase(.uppercase)
                 .foregroundStyle(Color.hudGold)
@@ -741,15 +741,15 @@ struct PermissionCard: View {
             }
             HStack {
                 Button(role: .destructive) { answer(false) } label: {
-                    Label("Deny", systemImage: "xmark").frame(maxWidth: .infinity)
+                    Label(tr("Deny", "거부"), systemImage: "xmark").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(HUDButtonStyle(color: .hudBad))
                 Button { answer(true) } label: {
-                    Label("Allow", systemImage: "checkmark").frame(maxWidth: .infinity)
+                    Label(tr("Allow", "허용"), systemImage: "checkmark").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(HUDButtonStyle(color: .hudOK, filled: true))
             }
-            Text("Or just say \"Yes\" or \"No\".").font(.hudMono(10)).foregroundStyle(Color.hudMuted)
+            Text(tr("Or just say \"Yes\" or \"No\".", "“네” 또는 “아니요”라고 말해도 돼요.")).font(.hudMono(10)).foregroundStyle(Color.hudMuted)
         }
         .padding(14)
         .hudPanel(border: Color.hudGold.opacity(0.7), glow: Color.hudGold.opacity(0.3), accent: .hudGold, tint: .hudGold)
@@ -820,16 +820,16 @@ struct RayBanLayer: View {
                 VStack(spacing: 18) {
                     lens
                     if status == .standby && isConnected {
-                        HUDLabel("Camera off")
-                        Text("The glasses only take a photo on demand – when you show or ask something (\"What is that?\").")
+                        HUDLabel(tr("Camera off", "카메라 꺼짐"))
+                        Text(tr("The glasses only take a photo on demand – when you show or ask something (\"What is that?\").", "안경은 필요할 때만 사진을 찍어요 – 무언가를 보여 주거나 물어볼 때요(“이게 뭐야?”)."))
                             .font(.subheadline)
                             .foregroundStyle(Color.hudMuted)
                             .multilineTextAlignment(.center)
                     } else if status.isConnected {
                         ProgressView().tint(.hudCyan)
-                        HUDLabel("Receiving image from the glasses …")
+                        HUDLabel(tr("Receiving image from the glasses …", "안경에서 영상을 받는 중…"))
                     } else {
-                        Text(isConnected ? status.label : "Connect to the PC first")
+                        Text(isConnected ? status.label : tr("Connect to the PC first", "먼저 연결해 주세요"))
                             .font(.hudMono(13))
                             .foregroundStyle(Color.hudMuted)
                             .multilineTextAlignment(.center)
@@ -872,7 +872,7 @@ struct BatteryBadge: View {
             Text("\(battery) %")
                 .font(.hudMono(11, weight: .medium))
                 .foregroundStyle(battery < 15 ? Color.hudBad : Color.hudInk)
-                .accessibilityLabel("Glasses battery \(battery) percent")
+                .accessibilityLabel(tr("Glasses battery \(battery) percent", "안경 배터리 \(battery)퍼센트"))
         }
     }
 }
@@ -924,7 +924,7 @@ struct TimersBar: View {
                         .hudPanel(border: Color.hudGold.opacity(0.7), glow: Color.hudGold.opacity(0.25), tint: .hudGold)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(timer.isAlarm ? "Alarm" : "Timer") \(timer.label), tap to delete")
+                    .accessibilityLabel((timer.isAlarm ? tr("Alarm", "알람") : tr("Timer", "타이머")) + " \(timer.label), " + tr("tap to delete", "탭하면 삭제"))
                 }
             }
             .padding(.horizontal, 16)
@@ -974,11 +974,11 @@ struct ActionConfirmationCard: View {
                 .buttonStyle(HUDButtonStyle(color: .hudOK, filled: true))
             }
             Button(role: .cancel, action: onCancel) {
-                Text("Cancel").frame(maxWidth: .infinity)
+                Text(tr("Cancel", "취소")).frame(maxWidth: .infinity)
             }
             .buttonStyle(HUDButtonStyle(color: .hudMuted))
             if confirmation.options.count == 1 {
-                Text("Or just say \"Yes\" or \"No\".").font(.hudMono(10)).foregroundStyle(Color.hudMuted)
+                Text(tr("Or just say \"Yes\" or \"No\".", "“네” 또는 “아니요”라고 말해도 돼요.")).font(.hudMono(10)).foregroundStyle(Color.hudMuted)
             }
         }
         .padding(14)

@@ -593,12 +593,12 @@ enum DirectError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingKey: return "The Anthropic API key is missing for direct mode (Settings → Without PC)"
-        case .invalidKey: return "Invalid API key – check it in Settings"
-        case .rateLimited: return "Too many requests – wait a moment"
-        case .overloaded: return "Claude is currently overloaded – try again in a moment"
-        case .offline: return "No internet connection"
-        case .badResponse(let code): return "Claude API responded with error \(code)"
+        case .missingKey: return tr("The Anthropic API key is missing for direct mode (Settings → Without PC)", "Anthropic API 키가 없어요 (설정 → Claude API)")
+        case .invalidKey: return tr("Invalid API key – check it in Settings", "API 키가 올바르지 않아요 – 설정에서 확인하세요")
+        case .rateLimited: return tr("Too many requests – wait a moment", "요청이 너무 많아요 – 잠시 기다려 주세요")
+        case .overloaded: return tr("Claude is currently overloaded – try again in a moment", "지금 Claude에 요청이 몰려 있어요 – 잠시 뒤 다시 시도해 주세요")
+        case .offline: return tr("No internet connection", "인터넷에 연결되어 있지 않아요")
+        case .badResponse(let code): return tr("Claude API responded with error \(code)", "Claude API 오류 \(code)")
         }
     }
 }

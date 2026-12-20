@@ -106,14 +106,14 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         switch action.kind {
         case .timer:
             guard let seconds = action.durationSeconds, seconds > 0 else { return ActionResult(ok: false, message: "Duration missing") }
-            return await schedule(label: action.label ?? "Timer", fireDate: Date().addingTimeInterval(TimeInterval(seconds)),
+            return await schedule(label: action.label ?? tr("Timer", "타이머"), fireDate: Date().addingTimeInterval(TimeInterval(seconds)),
                                   trigger: UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(seconds), repeats: false),
                                   isAlarm: false)
         case .alarm:
             guard let next = Self.nextOccurrence(of: action.time) else {
                 return ActionResult(ok: false, message: "Time not understood")
             }
-            return await schedule(label: action.label ?? "Alarm", fireDate: next.date,
+            return await schedule(label: action.label ?? tr("Alarm", "알람"), fireDate: next.date,
                                   trigger: UNCalendarNotificationTrigger(dateMatching: next.components, repeats: false),
                                   isAlarm: true)
         case .cancel_timer:
@@ -284,7 +284,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         if allowed {
             let content = UNMutableNotificationContent()
             content.title = isAlarm ? "⏰ \(label)" : "⏱ \(label)"
-            content.body = isAlarm ? "It is \(Self.timeFormatter.string(from: fireDate))." : "The timer has expired."
+            content.body = isAlarm ? tr("It is \(Self.timeFormatter.string(from: fireDate)).", "지금 \(Self.timeFormatter.string(from: fireDate))이에요.") : tr("The timer has expired.", "타이머가 끝났어요.")
             content.sound = .default
             content.interruptionLevel = .timeSensitive
             do {
@@ -368,9 +368,12 @@ final class PhoneActionHandler: NSObject, ObservableObject {
 
     // MARK: Call and message
 
+    /// "Call" / "Message" for the Korean confirmation title (the English verb also goes to Claude)
+    private static func koreanVerb(_ verb: String) -> String { verb == "Call" ? "전화" : "문자 전송" }
+
     private func prepareContactAction(_ action: PhoneAction, kind: ActionConfirmation.Kind, verb: String) async -> ActionResult {
         if let number = action.number, !number.isEmpty {
-            confirmation = ActionConfirmation(kind: kind, title: "\(verb) \(number)?", options: [.init(label: number, value: number)])
+            confirmation = ActionConfirmation(kind: kind, title: tr("\(verb) \(number)?", "\(number)에 \(Self.koreanVerb(verb))할까요?"), options: [.init(label: number, value: number)])
             return ActionResult(ok: true, message: "Confirmation shown on the iPhone: \(verb) the given number")
         }
         guard let name = action.contact, !name.isEmpty else { return ActionResult(ok: false, message: "Contact missing") }
@@ -382,7 +385,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         let options = await Self.findNumbers(for: name, in: contactStore)
         guard !options.isEmpty else { return ActionResult(ok: false, message: "No contact “\(name)” with a phone number found") }
 
-        confirmation = ActionConfirmation(kind: kind, title: "\(verb) \(name)?", options: options)
+        confirmation = ActionConfirmation(kind: kind, title: tr("\(verb) \(name)?", "\(name)에게 \(Self.koreanVerb(verb))할까요?"), options: options)
         // Only names and number type go to Claude – no phone numbers
         let summary = options.count == 1 ? options[0].label : "\(options.count) numbers to choose from"
         return ActionResult(ok: true, message: "Confirmation shown on the iPhone: \(verb) \(summary)")
@@ -400,7 +403,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             return contacts.prefix(5).flatMap { contact -> [ActionConfirmation.Option] in
                 let display = CNContactFormatter.string(from: contact, style: .fullName) ?? contact.nickname
                 return contact.phoneNumbers.prefix(4).map { labeled in
-                    let kind = labeled.label.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) } ?? "Phone"
+                    let kind = labeled.label.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) } ?? tr("Phone", "전화")
                     return ActionConfirmation.Option(label: "\(display) (\(kind))", value: labeled.value.stringValue)
                 }
             }

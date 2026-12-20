@@ -83,8 +83,8 @@ enum LocationError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .denied: return "No access to location – allow it in iOS Settings for Meta Adventurer Claude"
-        case .unavailable: return "Location currently unavailable – briefly unlock the iPhone or try again later"
+        case .denied: return tr("No access to location – allow it in iOS Settings for Meta Adventurer Claude", "위치 접근 권한이 없어요 – iOS 설정에서 Meta Adventurer Claude에 허용해 주세요")
+        case .unavailable: return tr("Location currently unavailable – briefly unlock the iPhone or try again later", "지금은 위치를 알 수 없어요 – 아이폰을 잠깐 잠금 해제하거나 잠시 뒤 다시 시도해 주세요")
         }
     }
 }

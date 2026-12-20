@@ -32,7 +32,7 @@ enum WakeWord {
     static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi", "헤이 클로드", "클로드", "클로드야", "AI 클로드", "에이아이 클로드"]
 
     /// Display text in the app
-    static let displayName = "“AI 클로드”, “헤이 클로드” or “클로드야”"
+    static var displayName: String { tr("“AI 클로드”, “헤이 클로드” or “클로드야”", "“AI 클로드”, “헤이 클로드” 또는 “클로드야”") }
 
     static func normalize(_ word: String) -> String {
         word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US")).lowercased()

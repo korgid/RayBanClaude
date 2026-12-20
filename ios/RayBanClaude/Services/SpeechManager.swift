@@ -11,14 +11,14 @@ struct ElevenLabsVoice: Identifiable, Hashable {
 
     /// With the eleven_flash_v2_5 model, all voices also speak German.
     static let allVoices: [ElevenLabsVoice] = [
-        ElevenLabsVoice(id: "XB0fDUnXU5powFXDhCwa", name: "Charlotte", description: "Warm, female"),
-        ElevenLabsVoice(id: "21m00Tcm4TlvDq8ikWAM", name: "Rachel", description: "Calm, female"),
-        ElevenLabsVoice(id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah", description: "Soft, female"),
-        ElevenLabsVoice(id: "MF3mGyEYCl7XYWbV9V6O", name: "Elli", description: "Young, female"),
-        ElevenLabsVoice(id: "29vD33N1CtxCmqQRPOHJ", name: "Drew", description: "Balanced, male"),
-        ElevenLabsVoice(id: "2EiwWnXFnvU5JabPnv8n", name: "Clyde", description: "Deep, male"),
-        ElevenLabsVoice(id: "TxGEqnHWrfWFTfGW9XjX", name: "Josh", description: "Young, male"),
-        ElevenLabsVoice(id: "pNInz6obpgDQGcFmaJgB", name: "Adam", description: "Clear, male"),
+        ElevenLabsVoice(id: "XB0fDUnXU5powFXDhCwa", name: "Charlotte", description: tr("Warm, female", "따뜻한 여성")),
+        ElevenLabsVoice(id: "21m00Tcm4TlvDq8ikWAM", name: "Rachel", description: tr("Calm, female", "차분한 여성")),
+        ElevenLabsVoice(id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah", description: tr("Soft, female", "부드러운 여성")),
+        ElevenLabsVoice(id: "MF3mGyEYCl7XYWbV9V6O", name: "Elli", description: tr("Young, female", "젊은 여성")),
+        ElevenLabsVoice(id: "29vD33N1CtxCmqQRPOHJ", name: "Drew", description: tr("Balanced, male", "균형 잡힌 남성")),
+        ElevenLabsVoice(id: "2EiwWnXFnvU5JabPnv8n", name: "Clyde", description: tr("Deep, male", "낮은 남성")),
+        ElevenLabsVoice(id: "TxGEqnHWrfWFTfGW9XjX", name: "Josh", description: tr("Young, male", "젊은 남성")),
+        ElevenLabsVoice(id: "pNInz6obpgDQGcFmaJgB", name: "Adam", description: tr("Clear, male", "또렷한 남성")),
     ]
 
     static func voice(for id: String) -> ElevenLabsVoice {
@@ -714,9 +714,9 @@ enum SpeechError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .recognizerUnavailable(let code):
-            return "Speech recognition for \(code) is not available – check the language in Settings"
+            return tr("Speech recognition for \(code) is not available – check the language in Settings", "\(code) 음성 인식을 쓸 수 없어요 – 설정에서 언어를 확인하세요")
         case .inputNotReady:
-            return "Microphone not ready yet – please tap again"
+            return tr("Microphone not ready yet – please tap again", "마이크가 아직 준비되지 않았어요 – 다시 눌러 주세요")
         }
     }
 }

@@ -11,6 +11,18 @@ enum SessionState: String {
     case listening = "Listening"
     case thinking = "Thinking"
     case speaking = "Speaking"
+
+    /// Text shown in the app (the raw values stay English – they are only identifiers)
+    var label: String {
+        switch self {
+        case .disconnected: return tr("Disconnected", "연결 안 됨")
+        case .idle: return tr("Ready", "준비됨")
+        case .standby: return tr("Say \"Hey Claude\"", "“AI 클로드”라고 부르세요")
+        case .listening: return tr("Listening", "듣는 중")
+        case .thinking: return tr("Thinking", "생각하는 중")
+        case .speaking: return tr("Speaking", "말하는 중")
+        }
+    }
 }
 
 /// Which route a question is currently taking to Claude
@@ -295,6 +307,7 @@ final class SessionViewModel: ObservableObject {
     // MARK: - Setup
 
     private func applyConfig() {
+        AppText.korean = config.speechLanguage.hasPrefix("ko")
         bridge.updateConfig(config)
         speechManager.setLanguage(config.speechLanguage)
         speechManager.setVoice(id: config.systemVoiceId)
@@ -422,7 +435,7 @@ final class SessionViewModel: ObservableObject {
             errorMessage = nil
         case .failed(let message):
             if route == .direct {
-                notice = "PC unreachable – asking directly"
+                notice = tr("PC unreachable – asking directly", "PC에 연결되지 않아 직접 물어봐요")
             } else {
                 errorMessage = message
             }
@@ -522,7 +535,7 @@ final class SessionViewModel: ObservableObject {
         }
         phoneActions.onTimerFired = { [weak self] timer in
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
-            let text = timer.isAlarm ? "Alarm: \(timer.label)." : "Your timer \(timer.label) has finished."
+            let text = timer.isAlarm ? tr("Alarm: \(timer.label).", "알람: \(timer.label).") : tr("Your timer \(timer.label) has finished.", "\(timer.label) 타이머가 끝났어요.")
             self?.transcript.append(TranscriptMessage(role: .system, text: "⏱ \(text)"))
             self?.speak(text, audioPath: nil)
         }
@@ -587,7 +600,7 @@ final class SessionViewModel: ObservableObject {
             if config.baseURL != nil, !config.channelToken.isEmpty {
                 await bridge.connect()
             } else if !config.hasDirectKey {
-                errorMessage = "Not paired yet – scan the QR code in the PC dashboard or set up \"No PC\" in Settings"
+                errorMessage = tr("Not paired yet – scan the QR code in the PC dashboard or set up \"No PC\" in Settings", "아직 연결되지 않았어요 – 설정에서 API 키를 입력해 주세요")
             }
         }
         if route == .direct { activateDirect() }
@@ -630,7 +643,7 @@ final class SessionViewModel: ObservableObject {
             do {
                 _ = try await Wearables.shared.handleUrl(url)
             } catch {
-                errorMessage = "Meta AI callback failed: \(error.localizedDescription)"
+                errorMessage = tr("Meta AI callback failed: \(error.localizedDescription)", "Meta AI 연결 확인에 실패했어요: \(error.localizedDescription)")
             }
         }
     }
@@ -646,8 +659,8 @@ final class SessionViewModel: ObservableObject {
         updated.connectionMode = .channel
         config = updated
         notice = pairing.remote == nil
-            ? "Paired with \(pairing.host)"
-            : "Paired – via Wi-Fi at home, via Tailscale when away"
+            ? tr("Paired with \(pairing.host)", "\(pairing.host)와 연결됨")
+            : tr("Paired – via Wi-Fi at home, via Tailscale when away", "연결됨 – 집에서는 Wi-Fi, 외부에서는 Tailscale")
         Task { await connect() }
     }
 
@@ -687,7 +700,7 @@ final class SessionViewModel: ObservableObject {
 
     private func handleDetectedCode(_ code: DetectedCode) {
         if modeManager.activeMode.id == VisionMode.qrScanner.id {
-            Task { await sendText("I scanned a \(code.typeLabel) code: \(code.value). What is this?") }
+            Task { await sendText(tr("I scanned a \(code.typeLabel) code: \(code.value). What is this?", "\(code.typeLabel) 코드를 스캔했어: \(code.value). 이게 뭐야?")) }
             return
         }
         codeToast = code
@@ -698,13 +711,13 @@ final class SessionViewModel: ObservableObject {
 
     func sendCodeToChat(_ code: DetectedCode) {
         codeToast = nil
-        Task { await sendText("I scanned a \(code.typeLabel) code: \(code.value). What is this?") }
+        Task { await sendText(tr("I scanned a \(code.typeLabel) code: \(code.value). What is this?", "\(code.typeLabel) 코드를 스캔했어: \(code.value). 이게 뭐야?")) }
     }
 
     func copyCodeToClipboard(_ code: DetectedCode) {
         UIPasteboard.general.string = code.value
         codeToast = nil
-        notice = "Copied"
+        notice = tr("Copied", "복사했어요")
     }
 
     // MARK: - Speech
@@ -824,14 +837,14 @@ final class SessionViewModel: ObservableObject {
             return
         }
         guard !isProcessing else {
-            notice = "Claude is still answering – wait a moment"
+            notice = tr("Claude is still answering – wait a moment", "Claude가 아직 답하는 중이에요 – 잠시만요")
             goIdle()
             return
         }
         // This used to be "guard isConnected" – that completely blocked the no-PC (direct) route
         let currentRoute = route
         guard currentRoute != .none else {
-            errorMessage = "Not connected – pair with the PC or set up \"No PC\""
+            errorMessage = tr("Not connected – pair with the PC or set up \"No PC\"", "연결되지 않았어요 – 설정에서 API 키를 확인하세요")
             return
         }
 
@@ -896,8 +909,8 @@ final class SessionViewModel: ObservableObject {
         let photo = await takePhoto()
         if photo == nil {
             notice = activeFrameSource == .rayBan
-                ? "Glasses could not take a photo – asking without an image"
-                : "No camera image – asking without an image"
+                ? tr("Glasses could not take a photo – asking without an image", "안경으로 사진을 찍지 못해 사진 없이 물어봐요")
+                : tr("No camera image – asking without an image", "카메라 영상이 없어 사진 없이 물어봐요")
         }
         return photo
     }
@@ -907,7 +920,7 @@ final class SessionViewModel: ObservableObject {
     private func takePhoto() async -> Data? {
         var captured = await activeSource.capturePhoto()
         if captured == nil, activeFrameSource == .rayBan, let fallback = await iPhoneFallbackPhoto() {
-            notice = "Glasses not ready – photo with the iPhone camera"
+            notice = tr("Glasses not ready – photo with the iPhone camera", "안경이 준비되지 않아 아이폰 카메라로 찍어요")
             captured = fallback
         }
         guard let photo = captured else { return nil }
@@ -1060,13 +1073,13 @@ final class SessionViewModel: ObservableObject {
                 return DirectClaudeClient.ToolOutput(text: "Nothing saved (empty or memory off)", isError: true)
             }
             directClient.acknowledgeMemory(memory.texts)
-            transcript.append(TranscriptMessage(role: .system, text: "🧠 Remembered: \(saved)"))
+            transcript.append(TranscriptMessage(role: .system, text: tr("🧠 Remembered: \(saved)", "🧠 기억함: \(saved)")))
             return DirectClaudeClient.ToolOutput(text: "Remembered – \(memory.items.count) entries in memory.")
         case "forget":
             let removed = memory.forget(matching: input["fact"] as? String ?? "")
             guard !removed.isEmpty else { return DirectClaudeClient.ToolOutput(text: "Nothing is saved about that.") }
             directClient.acknowledgeMemory(memory.texts)
-            transcript.append(TranscriptMessage(role: .system, text: "🧠 Forgotten: \(removed.joined(separator: ", "))"))
+            transcript.append(TranscriptMessage(role: .system, text: tr("🧠 Forgotten: ", "🧠 잊음: ") + removed.joined(separator: ", ")))
             return DirectClaudeClient.ToolOutput(text: "Deleted: \(removed.joined(separator: " | "))")
         default:
             return DirectClaudeClient.ToolOutput(text: "Unknown tool \(name)", isError: true)
@@ -1209,7 +1222,7 @@ final class SessionViewModel: ObservableObject {
 
     func dismissAction() {
         phoneActions.dismissConfirmation()
-        transcript.append(TranscriptMessage(role: .system, text: "⛔ Cancelled"))
+        transcript.append(TranscriptMessage(role: .system, text: tr("⛔ Cancelled", "⛔ 취소함")))
     }
 
     // MARK: - Memory
@@ -1232,10 +1245,10 @@ final class SessionViewModel: ObservableObject {
         switch op {
         case "add":
             items.forEach { memory.add($0, notify: false) }
-            transcript.append(TranscriptMessage(role: .system, text: "🧠 Remembered: \(items.joined(separator: ", "))"))
+            transcript.append(TranscriptMessage(role: .system, text: tr("🧠 Remembered: ", "🧠 기억함: ") + items.joined(separator: ", ")))
         case "remove":
             memory.remove(texts: items, notify: false)
-            transcript.append(TranscriptMessage(role: .system, text: "🧠 Forgotten: \(items.joined(separator: ", "))"))
+            transcript.append(TranscriptMessage(role: .system, text: tr("🧠 Forgotten: ", "🧠 잊음: ") + items.joined(separator: ", ")))
         default:
             break
         }
@@ -1247,7 +1260,7 @@ final class SessionViewModel: ObservableObject {
         pendingPermission = request
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
         // Hands-free: read the question aloud, then answer with "yes"/"no"
-        let question = "Claude wants to run \(request.toolName). \(request.description). Allow?"
+        let question = tr("Claude wants to run \(request.toolName). \(request.description). Allow?", "Claude가 \(request.toolName) 실행을 요청해요. \(request.description). 허용할까요?")
         speak(question, audioPath: nil)
     }
 
@@ -1255,7 +1268,7 @@ final class SessionViewModel: ObservableObject {
         pendingPermission = nil
         do {
             try await bridge.sendPermission(requestId: request.id, allow: allow)
-            transcript.append(TranscriptMessage(role: .system, text: allow ? "✅ \(request.toolName) allowed" : "⛔ \(request.toolName) denied"))
+            transcript.append(TranscriptMessage(role: .system, text: allow ? tr("✅ \(request.toolName) allowed", "✅ \(request.toolName) 허용함") : tr("⛔ \(request.toolName) denied", "⛔ \(request.toolName) 거부함")))
         } catch {
             errorMessage = error.localizedDescription
         }

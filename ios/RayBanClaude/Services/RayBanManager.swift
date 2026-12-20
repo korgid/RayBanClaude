@@ -40,13 +40,13 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
 
     // MARK: Device status
 
-    @Published private(set) var glassesName: String = "Not connected"
+    @Published private(set) var glassesName: String = tr("Not connected", "연결 안 됨")
     @Published private(set) var deviceModel: String?
     @Published private(set) var batteryLevel: Int?
     @Published private(set) var hingesOpen: Bool?
     @Published private(set) var hasActiveDevice: Bool = false
     @Published private(set) var isRegistered: Bool = false
-    @Published private(set) var registrationLabel: String = "Not registered"
+    @Published private(set) var registrationLabel: String = tr("Not registered", "등록 안 됨")
     @Published private(set) var updateHint: String?
 
     // MARK: Gestures
@@ -148,7 +148,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     /// If a session ran this long, earlier failed attempts no longer count
     private let stableSessionDuration: TimeInterval = 60
 
-    private static let pausedMessage = "Paused – tap the glasses' touchpad to resume"
+    private static let pausedMessage = tr("Paused – tap the glasses' touchpad to resume", "일시 정지됨 – 안경 터치패드를 한 번 탭하면 이어져요")
 
     private var wearables: any WearablesInterface { Wearables.shared }
 
@@ -166,7 +166,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
 
     func startMonitoringRegistration() {
         guard WearablesSupport.isConfigured else {
-            registrationLabel = "Meta SDK not available"
+            registrationLabel = tr("Meta SDK not available", "Meta SDK를 쓸 수 없어요")
             return
         }
         updateRegistration(wearables.registrationState)
@@ -183,19 +183,19 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         switch state {
         case .registered:
             isRegistered = true
-            registrationLabel = "Registered"
+            registrationLabel = tr("Registered", "등록됨")
         case .registering:
             isRegistered = false
-            registrationLabel = "Registering …"
+            registrationLabel = tr("Registering …", "등록 중…")
         case .available:
             isRegistered = false
-            registrationLabel = "Not registered"
+            registrationLabel = tr("Not registered", "등록 안 됨")
         case .unavailable:
             isRegistered = false
-            registrationLabel = "Meta AI app missing"
+            registrationLabel = tr("Meta AI app missing", "Meta AI 앱이 없어요")
         @unknown default:
             isRegistered = false
-            registrationLabel = "Unknown"
+            registrationLabel = tr("Unknown", "알 수 없음")
         }
     }
 
@@ -205,7 +205,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             connectionStatus = .connecting
             try await wearables.startRegistration()
         } catch {
-            connectionStatus = .error("Registration failed: \(error.localizedDescription)")
+            connectionStatus = .error(tr("Registration failed: \(error.localizedDescription)", "등록에 실패했어요: \(error.localizedDescription)"))
         }
     }
 
@@ -214,7 +214,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         do {
             try await wearables.startUnregistration()
         } catch {
-            connectionStatus = .error("Unregistering failed: \(error.localizedDescription)")
+            connectionStatus = .error(tr("Unregistering failed: \(error.localizedDescription)", "등록 해제에 실패했어요: \(error.localizedDescription)"))
         }
     }
 
@@ -375,23 +375,23 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     /// SDK ready, glasses registered, camera permission granted? (Granting may open the Meta AI app once)
     private func ensureAccess() async -> Bool {
         guard WearablesSupport.isConfigured else {
-            connectionStatus = .error("Meta SDK not available – restart the app")
+            connectionStatus = .error(tr("Meta SDK not available – restart the app", "Meta SDK를 쓸 수 없어요 – 앱을 다시 시작해 주세요"))
             return false
         }
         guard wearables.registrationState == .registered else {
-            connectionStatus = .error("Connect the glasses first: Settings → “Connect glasses via Meta AI”")
+            connectionStatus = .error(tr("Connect the glasses first: Settings → “Connect glasses via Meta AI”", "먼저 안경을 연결하세요: 설정 → “Meta AI로 안경 연결”"))
             await register()
             return false
         }
         do {
             if try await wearables.checkPermissionStatus(.camera) != .granted {
                 guard try await wearables.requestPermission(.camera) == .granted else {
-                    connectionStatus = .error("Camera permission denied – allow it in the Meta AI app")
+                    connectionStatus = .error(tr("Camera permission denied – allow it in the Meta AI app", "카메라 권한이 거부됐어요 – Meta AI 앱에서 허용해 주세요"))
                     return false
                 }
             }
         } catch {
-            connectionStatus = .error("Camera permission not possible: \(error.localizedDescription)")
+            connectionStatus = .error(tr("Camera permission not possible: \(error.localizedDescription)", "카메라 권한을 받을 수 없어요: \(error.localizedDescription)"))
             return false
         }
         return true
@@ -459,7 +459,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             // Named device, not AutoDeviceSelector: that one fills in asynchronously and is still
             // empty right after the tap, which fails with noEligibleDevice (see Meta's BirdSpotter sample)
             guard let identifier = await pairedDeviceIdentifier() else {
-                connectionStatus = .error("No paired glasses found. Connect them in the Meta AI app, then \"Connect glasses via Meta AI\".")
+                connectionStatus = .error(tr("No paired glasses found. Connect them in the Meta AI app, then \"Connect glasses via Meta AI\".", "연결된 안경을 찾지 못했어요. Meta AI 앱에서 연결한 뒤 “Meta AI로 안경 연결”을 눌러 주세요."))
                 return nil
             }
             session = try wearables.createSession(deviceSelector: SpecificDeviceSelector(device: identifier))
@@ -481,7 +481,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         }
         guard await waitUntilStarted(session), deviceSession === session else {
             if deviceSession === session {
-                teardown(status: .error("Glasses not responding. Switched on, temples open, within Bluetooth range?"))
+                teardown(status: .error(tr("Glasses not responding. Switched on, temples open, within Bluetooth range?", "안경이 응답하지 않아요. 전원, 안경다리 펼침, 블루투스 거리를 확인하세요.")))
             }
             return nil
         }
@@ -515,7 +515,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         let cam: Camera
         do {
             guard let created = try session.addCamera(config: streamConfig) else {
-                failCamera("Glasses camera not available")
+                failCamera(tr("Glasses camera not available", "안경 카메라를 쓸 수 없어요"))
                 return
             }
             cam = created
@@ -793,7 +793,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         }
         guard let attached else {
             // Session is running, but the glasses offer no gestures – a fact, not an error
-            gestureHint = "These glasses report no gestures"
+            gestureHint = tr("These glasses report no gestures", "이 안경은 제스처를 지원하지 않아요")
             return
         }
         inputs = attached
@@ -820,7 +820,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     private func retryInputs(on session: DeviceSession) {
         guard !inputsBlocked, inputsAttachTask == nil else { return }
         guard inputsRetries < maxInputsRetries else {
-            gestureHint = "Glasses gestures are not responding – switch the glasses off and on"
+            gestureHint = tr("Glasses gestures are not responding – switch the glasses off and on", "안경 제스처가 응답하지 않아요 – 안경을 껐다 켜 주세요")
             return
         }
         inputsRetries += 1
@@ -865,11 +865,11 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         case .permissionDenied:
             inputsBlocked = true
             gesturesActive = false
-            gestureHint = "Gestures not enabled – is developer mode on in the Meta AI app?"
+            gestureHint = tr("Gestures not enabled – is developer mode on in the Meta AI app?", "제스처가 허용되지 않았어요 – Meta AI 앱에서 개발자 모드가 켜져 있나요?")
         case .capabilityUnavailable:
             inputsBlocked = true
             gesturesActive = false
-            gestureHint = "These glasses offer no gestures to apps"
+            gestureHint = tr("These glasses offer no gestures to apps", "이 안경은 앱에 제스처를 제공하지 않아요")
         default:
             // Reattaching handles everything else (errors leave the capability attached)
             if let session = deviceSession { retryInputs(on: session) }
@@ -936,8 +936,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         deviceModel = Self.modelName(device.deviceType())
         apply(DeviceState(linkState: device.linkState, batteryLevel: device.batteryLevel, hingeState: device.hingeState))
         switch device.compatibility() {
-        case .deviceUpdateRequired: updateHint = "Glasses update required: open the Meta AI app and update the firmware."
-        case .sdkUpdateRequired: updateHint = "This app version is too old for the glasses firmware – please update Meta Adventurer Claude."
+        case .deviceUpdateRequired: updateHint = tr("Glasses update required: open the Meta AI app and update the firmware.", "안경 업데이트가 필요해요: Meta AI 앱을 열어 펌웨어를 업데이트하세요.")
+        case .sdkUpdateRequired: updateHint = tr("This app version is too old for the glasses firmware – please update Meta Adventurer Claude.", "이 앱 버전이 안경 펌웨어보다 오래됐어요 – Meta Adventurer Claude를 새로 설치해 주세요.")
         default: updateHint = nil
         }
         device.addDeviceStateListener { [weak self] state in
@@ -967,8 +967,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         case .metaRayBanDisplay: return "Meta Ray-Ban Display"
         case .oakleyMetaHSTN: return "Oakley Meta HSTN"
         case .oakleyMetaVanguard: return "Oakley Meta Vanguard"
-        case .metaGlasses: return "Meta glasses"
-        default: return "Unknown glasses"
+        case .metaGlasses: return tr("Meta glasses", "Meta 안경")
+        default: return tr("Unknown glasses", "알 수 없는 안경")
         }
     }
 
@@ -981,31 +981,31 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
 
     private func describe(_ error: DeviceSessionError) -> String {
         switch error {
-        case .noEligibleDevice: return "No glasses found. Switch them on, open the temples, connected in the Meta AI app?"
-        case .sessionAlreadyExists: return "The glasses are already in use by another app."
-        case .thermalCritical, .thermalEmergency: return "Glasses too warm – let them cool down briefly."
-        case .batteryCritical: return "Glasses battery almost empty – please charge."
-        case .peakPowerShutdown: return "Glasses shut down due to a power spike – wait a moment."
-        case .datAppOnTheGlassesUpdateRequired: return "Update needed on the glasses – the Meta AI app will open."
-        case .insufficientSDKVersion: return "This app version is too old for the glasses – please update Meta Adventurer Claude."
-        case .dwaUnavailable, .dwaOutOfStuRange: return "Glasses software reports a problem – open the Meta AI app and update the glasses."
-        default: return "Glasses session failed: \(error.localizedDescription)"
+        case .noEligibleDevice: return tr("No glasses found. Switch them on, open the temples, connected in the Meta AI app?", "안경을 찾지 못했어요. 전원을 켜고 안경다리를 펼친 뒤 Meta AI 앱 연결을 확인하세요.")
+        case .sessionAlreadyExists: return tr("The glasses are already in use by another app.", "다른 앱이 이미 안경을 쓰고 있어요.")
+        case .thermalCritical, .thermalEmergency: return tr("Glasses too warm – let them cool down briefly.", "안경이 너무 뜨거워요 – 잠시 식혀 주세요.")
+        case .batteryCritical: return tr("Glasses battery almost empty – please charge.", "안경 배터리가 거의 없어요 – 충전해 주세요.")
+        case .peakPowerShutdown: return tr("Glasses shut down due to a power spike – wait a moment.", "전력 급증으로 안경이 꺼졌어요 – 잠시 기다려 주세요.")
+        case .datAppOnTheGlassesUpdateRequired: return tr("Update needed on the glasses – the Meta AI app will open.", "안경에 업데이트가 필요해요 – Meta AI 앱이 열려요.")
+        case .insufficientSDKVersion: return tr("This app version is too old for the glasses – please update Meta Adventurer Claude.", "이 앱 버전이 안경보다 오래됐어요 – Meta Adventurer Claude를 새로 설치해 주세요.")
+        case .dwaUnavailable, .dwaOutOfStuRange: return tr("Glasses software reports a problem – open the Meta AI app and update the glasses.", "안경 소프트웨어에 문제가 있어요 – Meta AI 앱을 열어 안경을 업데이트하세요.")
+        default: return tr("Glasses session failed: \(error.localizedDescription)", "안경 연결에 실패했어요: \(error.localizedDescription)")
         }
     }
 
     private func describe(_ error: StreamError) -> String {
         switch error {
-        case .deviceNotFound: return "Glasses not found. Switch them on and open the temples."
-        case .deviceNotConnected: return "Glasses disconnected – check Bluetooth."
-        case .permissionDenied: return "Camera permission missing – allow it in the Meta AI app."
-        case .hingesClosed: return "Temples closed – open them to continue."
-        case .thermalHot: return "Glasses too warm – stream paused."
-        case .batteryLow: return "Glasses battery low – please charge."
-        case .peakPowerLimit: return "Power limit reached – wait a moment."
-        case .timeout: return "Timed out – try again."
-        case .videoStreamingError, .audioStreamingError: return "Video stream interrupted – reconnect."
-        case .internalError: return "Internal SDK error – restart the app."
-        default: return "Glasses error: \(error.localizedDescription)"
+        case .deviceNotFound: return tr("Glasses not found. Switch them on and open the temples.", "안경을 찾지 못했어요. 전원을 켜고 안경다리를 펼쳐 주세요.")
+        case .deviceNotConnected: return tr("Glasses disconnected – check Bluetooth.", "안경 연결이 끊겼어요 – 블루투스를 확인하세요.")
+        case .permissionDenied: return tr("Camera permission missing – allow it in the Meta AI app.", "카메라 권한이 없어요 – Meta AI 앱에서 허용해 주세요.")
+        case .hingesClosed: return tr("Temples closed – open them to continue.", "안경다리가 접혀 있어요 – 펼치면 이어져요.")
+        case .thermalHot: return tr("Glasses too warm – stream paused.", "안경이 너무 뜨거워 영상을 멈췄어요.")
+        case .batteryLow: return tr("Glasses battery low – please charge.", "안경 배터리가 부족해요 – 충전해 주세요.")
+        case .peakPowerLimit: return tr("Power limit reached – wait a moment.", "전력 한도에 도달했어요 – 잠시 기다려 주세요.")
+        case .timeout: return tr("Timed out – try again.", "시간이 초과됐어요 – 다시 시도해 주세요.")
+        case .videoStreamingError, .audioStreamingError: return tr("Video stream interrupted – reconnect.", "영상이 끊겼어요 – 다시 연결해 주세요.")
+        case .internalError: return tr("Internal SDK error – restart the app.", "SDK 내부 오류예요 – 앱을 다시 시작해 주세요.")
+        default: return tr("Glasses error: \(error.localizedDescription)", "안경 오류: \(error.localizedDescription)")
         }
     }
 }

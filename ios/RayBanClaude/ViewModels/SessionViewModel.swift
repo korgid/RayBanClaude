@@ -116,6 +116,21 @@ final class SessionViewModel: ObservableObject {
     private static let musicCheckInterval: TimeInterval = 2
     /// The question that is being answered right now – cancelled when the user cuts in
     private var directTask: Task<Void, Never>?
+    /// No response: when the API last gave a sign of life for the running question
+    private var lastActivity = Date()
+    private var receivedActivity = false
+    private var toolRunning = false
+    private var stallTask: Task<Void, Never>?
+    private var stallAsked = false
+    /// "응답이 없어요. 종료할까요?" was asked – the next thing the user says is the answer
+    private var stallAnswerPending = false
+    /// Nothing at all for this long → ask; once the answer is flowing, a longer quiet stretch (web search) is normal
+    private static let stallSeconds: TimeInterval = 10
+    private static let stallSecondsMidAnswer: TimeInterval = 25
+    private static let stallCheckStep: UInt64 = 1_000_000_000
+    private static let stallAnswerTimeout: TimeInterval = 8
+    private static let stallSleepDelay: UInt64 = 1_800_000_000
+    private static let stallStopWords = ["종료", "그만", "절전", "꺼", "stop", "quit"]
     /// After cutting in, wait at most this often (× 100 ms) until the old answer has been dropped
     private static let cancelWaitTries = 20
     /// Before a countdown, wait at most this often (× 100 ms) for the sentence being spoken
@@ -148,6 +163,10 @@ final class SessionViewModel: ObservableObject {
         memory.onChange = { [weak self] in self?.syncMemory() }
         directClient.onUsage = { [weak self] response, model in self?.recordUsage(response, model: model) }
         directClient.onTextDelta = { [weak self] text in self?.handleAnswerDelta(text) }
+        directClient.onActivity = { [weak self] in
+            self?.lastActivity = Date()
+            self?.receivedActivity = true
+        }
         setupMeeting()
         // "듣기 시작" shortcut (Action button, Back Tap, Siri)
         ShortcutBridge.shared.attach { [weak self] in self?.listenFromShortcut() }
@@ -512,6 +531,11 @@ final class SessionViewModel: ObservableObject {
         }
         speechManager.onSpeechFinished = { [weak self] in
             guard let self, self.state == .speaking else { return }
+            // "종료할까요?" was just asked → listen for the answer
+            if self.stallAnswerPending {
+                self.startListening(noSpeechTimeout: Self.stallAnswerTimeout)
+                return
+            }
             // During a meeting: straight back to transcribing, no follow-up question
             if self.meeting.isActive {
                 self.goIdle()
@@ -536,6 +560,7 @@ final class SessionViewModel: ObservableObject {
         }
         // Listening ended without a command (silence, error) → back to standby
         speechManager.onListeningStopped = { [weak self] _ in
+            self?.stallAnswerPending = false // no answer to "종료할까요?" → keep waiting
             guard let self, self.state == .listening else { return }
             self.goIdle()
         }
@@ -783,11 +808,50 @@ final class SessionViewModel: ObservableObject {
         rayBanManager.gesturesEnabled = config.glassesGestures && !playing
     }
 
+    // MARK: - No response (ask after 10 seconds; "응" ends the request and puts the app to sleep)
+
+    private func armStallWatch() {
+        stallTask?.cancel()
+        stallAsked = false
+        stallAnswerPending = false
+        receivedActivity = false
+        toolRunning = false
+        lastActivity = Date()
+        stallTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: Self.stallCheckStep)
+                guard let self, !Task.isCancelled, self.isProcessing else { return }
+                guard !self.stallAsked, !self.toolRunning, !self.streamSpeaking else { continue }
+                let limit = self.receivedActivity ? Self.stallSecondsMidAnswer : Self.stallSeconds
+                if Date().timeIntervalSince(self.lastActivity) >= limit { self.askAboutStall() }
+            }
+        }
+    }
+
+    private func askAboutStall() {
+        stallAsked = true
+        stallAnswerPending = true
+        Chime.shared.stopWorkingBeep()
+        speak(tr("No response. Shall I stop?", "응답이 없어요. 종료할까요?"), audioPath: nil)
+    }
+
+    /// "종료": drop the hanging request and rest in power save – the app stays open, nothing needs restarting;
+    /// microphone and camera are off, which is the lightest state for the iPhone
+    private func stopAfterStall() async {
+        directTask?.cancel()
+        transcript.append(TranscriptMessage(role: .system, text: tr("⏹ No response – stopped (power save)", "⏹ 응답이 없어 종료했어요 (절전)")))
+        speechManager.sayBriefly(tr("Stopped. Resting now.", "종료하고 절전으로 쉴게요."))
+        try? await Task.sleep(nanoseconds: Self.stallSleepDelay) // let the sentence finish before the audio goes off
+        if !config.powerSave { togglePowerSave() }
+    }
+
     // MARK: - Cutting in
 
     private func handleBargeIn(_ heard: String) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        directTask?.cancel() // the rest of an answer that is still being written is not needed any more
+        // The rest of an answer that is still being written is not needed any more – except when the user is
+        // just answering "종료할까요?" (then "아니" must keep the request alive)
+        if !stallAnswerPending { directTask?.cancel() }
         do {
             // Words already heard start the new command; after a bare "잠깐" the app waits for the question
             try speechManager.startListening(mode: .command, noSpeechTimeout: heard.isEmpty ? followUpTimeout : nil, prefix: heard)
@@ -882,6 +946,18 @@ final class SessionViewModel: ObservableObject {
             goIdle()
             return
         }
+        // Answer to "응답이 없어요. 종료할까요?"
+        if stallAnswerPending {
+            stallAnswerPending = false
+            let wantsStop = Self.interpretYesNo(text) == true || Self.stallStopWords.contains { text.lowercased().contains($0) }
+            if wantsStop {
+                await stopAfterStall()
+            } else {
+                speechManager.sayBriefly(tr("Okay, still waiting.", "네, 계속 기다릴게요."))
+                goIdle()
+            }
+            return
+        }
         // Cut in a moment ago: the old answer is being dropped – give it a moment
         if isProcessing, directTask?.isCancelled == true {
             var tries = 0
@@ -912,10 +988,9 @@ final class SessionViewModel: ObservableObject {
         goIdle() // while Claude is thinking, the app keeps responding to "Hey Claude"
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
         let needsImage = VisionIntent.needsImage(text)
-        // Let the user know the app is working (silence otherwise looks like it froze)
-        speechManager.sayBriefly(needsImage
-            ? (usesKorean ? "사진을 확인하고 분석을 시작합니다." : "Taking a photo and analyzing.")
-            : (usesKorean ? "분석을 시작합니다." : "Working on it."))
+        // Let the user know the app is working (silence otherwise looks like it froze):
+        // a short beep repeats like a ringing tone until the answer starts
+        Chime.shared.startWorkingBeep()
         // “in 3 seconds” / “3초 뒤에” → count down aloud first
         let delay = needsImage ? CaptureTiming.delay(in: text) : nil
         if let delay { await countdown(delay) }
@@ -942,6 +1017,7 @@ final class SessionViewModel: ObservableObject {
     /// Spoken countdown before a photo: “삼, 이, 일, 찰칵” – the glasses camera warms up meanwhile
     private func countdown(_ seconds: Int) async {
         guard seconds > 0 else { return }
+        Chime.shared.stopWorkingBeep()
         await waitForSpeechQuiet() // do not count down over a sentence that is still being spoken
         if activeFrameSource == .rayBan { rayBanManager.prepareCapture() }
         let korean = usesKorean
@@ -1007,6 +1083,7 @@ final class SessionViewModel: ObservableObject {
     private func sendDirect(text: String, image: Data?) async {
         streamBuffer = ""
         streamSpeaking = false
+        armStallWatch()
         do {
             let answer = try await directClient.ask(text, image: image, mode: modeManager.activeMode, config: directConfig,
                                                     memory: config.memoryEnabled ? memory.texts : nil) { [weak self] name, input in
@@ -1014,6 +1091,7 @@ final class SessionViewModel: ObservableObject {
                     ?? DirectClaudeClient.ToolOutput(text: "App not available", isError: true)
             }
             transcript.append(TranscriptMessage(role: .assistant, text: answer.text, toolCalls: answer.toolsUsed))
+            stallAnswerPending = false
             finishProcessing()
             // A budget warning is spoken right after the answer
             let alert = pendingCostAlert
@@ -1065,6 +1143,8 @@ final class SessionViewModel: ObservableObject {
     private func speakStreamed(_ sentence: String) {
         if !streamSpeaking {
             streamSpeaking = true
+            stallAnswerPending = false
+            Chime.shared.stopWorkingBeep()
             speechManager.stopListening()
             state = .speaking
             speechManager.beginStream()
@@ -1091,6 +1171,11 @@ final class SessionViewModel: ObservableObject {
     private func executeDirectTool(name: String, input: [String: Any]) async -> DirectClaudeClient.ToolOutput {
         // What Claude said before the tool ("찍을게요") is spoken now, not after the tool
         if streamSpeaking || !streamBuffer.isEmpty { flushAnswerBuffer() }
+        toolRunning = true
+        defer {
+            toolRunning = false
+            lastActivity = Date()
+        }
         switch name {
         case "take_photo":
             let delay = (input["delay_seconds"] as? NSNumber)?.intValue ?? 0
@@ -1211,6 +1296,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func speak(_ text: String, audioPath: String?, audioData: Data? = nil) {
+        Chime.shared.stopWorkingBeep()
         speechManager.stopListening()
         state = .speaking
         if let audioData {
@@ -1226,6 +1312,9 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func finishProcessing() {
+        Chime.shared.stopWorkingBeep()
+        stallTask?.cancel()
+        stallTask = nil
         watchdog?.cancel()
         watchdog = nil
         isProcessing = false

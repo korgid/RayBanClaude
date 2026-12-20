@@ -29,7 +29,8 @@ enum WakeWord {
     ]
 
     /// Helps the speech recognizer spell these words correctly
-    static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi", "헤이 클로드", "클로드", "클로드야", "AI 클로드", "에이아이 클로드"]
+    static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi", "헤이 클로드", "클로드", "클로드야", "AI 클로드", "에이아이 클로드",
+                                    "댓와일러", "한국댓와일러", "Datwyler"]
 
     /// Display text in the app
     static var displayName: String { tr("“AI 클로드”, “헤이 클로드” or “클로드야”", "“AI 클로드”, “헤이 클로드” 또는 “클로드야”") }
@@ -72,6 +73,43 @@ final class Chime {
     private let wav = Chime.makeWAV()
     private let shutterWav = Chime.makeShutterWAV()
 
+    // Working beep: a short "띠" repeated like a ringing tone until the answer starts
+    private let beepWav = Chime.makeWAV(tones: [(1175, 0.1)])
+    private var beepPlayer: AVAudioPlayer?
+    private var beepTimer: Timer?
+    private var beepCount = 0
+    private let beepInterval: TimeInterval = 0.7
+    /// Stops by itself after about 20 seconds – a hanging request must not beep forever
+    private let beepMaxCount = 28
+
+    func startWorkingBeep() {
+        stopWorkingBeep()
+        beepCount = 0
+        playBeep()
+        beepTimer = Timer.scheduledTimer(withTimeInterval: beepInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.playBeep() }
+        }
+    }
+
+    func stopWorkingBeep() {
+        beepTimer?.invalidate()
+        beepTimer = nil
+        beepPlayer?.stop()
+        beepPlayer = nil
+    }
+
+    private func playBeep() {
+        guard beepTimer != nil || beepCount == 0 else { return }
+        beepCount += 1
+        guard beepCount <= beepMaxCount else {
+            stopWorkingBeep()
+            return
+        }
+        beepPlayer = try? AVAudioPlayer(data: beepWav)
+        beepPlayer?.volume = 0.5
+        beepPlayer?.play()
+    }
+
     func play() {
         playData(wav, volume: 0.7)
     }
@@ -93,9 +131,8 @@ final class Chime {
     }
 
     /// 16-bit mono WAV with two short sine tones (G5, D6) and soft edges
-    private static func makeWAV() -> Data {
+    private static func makeWAV(tones: [(frequency: Double, seconds: Double)] = [(784, 0.09), (1175, 0.13)]) -> Data {
         let sampleRate = 44_100.0
-        let tones: [(frequency: Double, seconds: Double)] = [(784, 0.09), (1175, 0.13)]
         var samples: [Int16] = []
         for tone in tones {
             let count = Int(sampleRate * tone.seconds)

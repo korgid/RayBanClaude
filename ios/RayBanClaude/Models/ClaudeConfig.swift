@@ -156,12 +156,20 @@ struct ClaudeConfig: Codable, Equatable {
         KeychainStore.set(anthropicAPIKey, for: .anthropicAPIKey)
     }
 
+    private static let sonnetDefaultKey = "sonnetDefaultApplied"
+
     static func load() -> ClaudeConfig {
         var config = UserDefaults.standard.data(forKey: storageKey)
             .flatMap { try? JSONDecoder().decode(ClaudeConfig.self, from: $0) } ?? ClaudeConfig()
         config.channelToken = KeychainStore.get(.channelToken)
         config.elevenLabsAPIKey = KeychainStore.get(.elevenLabsAPIKey)
         config.anthropicAPIKey = KeychainStore.get(.anthropicAPIKey)
+        // One time: Sonnet became the default model – also for installations that still had the old default stored
+        if !UserDefaults.standard.bool(forKey: sonnetDefaultKey) {
+            config.directModel = DirectClaudeClient.defaultModel
+            config.save()
+            UserDefaults.standard.set(true, forKey: sonnetDefaultKey)
+        }
         return config
     }
 }

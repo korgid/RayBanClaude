@@ -419,7 +419,7 @@ struct SettingsView: View {
             voicePickerRow
             VStack(alignment: .leading) {
                 LabeledContent(tr("Send after speech pause", "말을 멈춘 뒤 보내기까지"), value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
-                Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...3.0, step: 0.25)
+                Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...4.0, step: 0.25)
             }
             Toggle(viewModel.usesKorean ? "호출어 (헤이 클로드 / AI 클로드 / 클로드야)" : "Wake word \"Hey Claude\" / \"Claudi\"", isOn: $viewModel.config.wakeWordEnabled)
             Toggle(viewModel.usesKorean ? "답변 후에도 잠깐 더 듣기" : "Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)

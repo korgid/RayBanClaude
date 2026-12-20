@@ -479,7 +479,14 @@ struct ContentView: View {
                 .textFieldStyle(.plain)
                 .foregroundStyle(Color.hudInk)
                 .tint(.hudCyan)
+                .submitLabel(.send)
                 .onSubmit(sendTextInput)
+                // Multi-line field: Return would only add a line break – send instead
+                .onChange(of: textInput) { _, newValue in
+                    guard newValue.contains("\n") else { return }
+                    textInput = newValue.replacingOccurrences(of: "\n", with: "")
+                    sendTextInput()
+                }
             if !textInput.isEmpty {
                 Button(action: sendTextInput) {
                     Image(systemName: "arrow.up")

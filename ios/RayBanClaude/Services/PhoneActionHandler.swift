@@ -129,11 +129,17 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             }
             let travel = TravelMode(rawValue: action.travelMode ?? "") ?? .car
             pendingTravelMode = travel
+            // App in front: open KakaoMap with the route right away – no question first
+            if UIApplication.shared.applicationState == .active {
+                await openRoute(to: destination, travel: travel)
+                return ActionResult(ok: true, message: "KakaoMap is now open with the \(travel.rawValue) route to \(destination) (or its search results if the place was not found exactly). Say so briefly; guidance starts with one tap on 안내시작 in KakaoMap.")
+            }
+            // iPhone locked or app in the background: iOS does not let the app open KakaoMap – a card waits instead
             confirmation = ActionConfirmation(
                 kind: .navigate,
                 title: korean ? "“\(destination)”까지 \(travel.koreanName) 길 안내를 시작할까요?" : "Start route to “\(destination)” (\(travel.rawValue))?",
                 options: [.init(label: korean ? "카카오맵으로 길 안내" : "Start route", value: destination)])
-            return ActionResult(ok: true, message: "Confirmation shown on the iPhone: \(travel.rawValue) route to \(destination) in KakaoMap. The user confirms by tapping or saying yes.")
+            return ActionResult(ok: true, message: "The iPhone is locked or the app is in the background, so KakaoMap cannot be opened from here. A card is ready on the iPhone for the \(travel.rawValue) route to \(destination): it opens when the user unlocks the iPhone and taps it or says yes.")
         case .reminder:
             guard let text = action.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
                 return ActionResult(ok: false, message: "What should I remind you of?")

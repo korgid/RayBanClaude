@@ -14,6 +14,8 @@ final class CostTracker: ObservableObject {
     }
 
     private static let prices: [(prefix: String, price: Price)] = [
+        // Fable 5.2: $8 in / $40 out; cache write = 1.25 × input (5-minute cache)
+        ("claude-fable", Price(input: 8, cacheWrite: 10, cacheRead: 0.20, output: 40)),
         ("claude-opus", Price(input: 4, cacheWrite: 5, cacheRead: 0.20, output: 20)),
         ("claude-sonnet", Price(input: 2, cacheWrite: 2.5, cacheRead: 0.10, output: 10)),
         ("claude-haiku", Price(input: 0.10, cacheWrite: 0.125, cacheRead: 0.01, output: 0.50)),
@@ -111,7 +113,7 @@ final class CostTracker: ObservableObject {
     }
 
     private static func cost(usage: [String: Any], model: String) -> Double {
-        let price = prices.first { model.hasPrefix($0.prefix) }?.price ?? prices[0].price // unknown → most expensive
+        let price = prices.first { model.hasPrefix($0.prefix) }?.price ?? prices[0].price // unknown → most expensive (Fable)
         func tokens(_ key: String) -> Double { (usage[key] as? NSNumber)?.doubleValue ?? 0 }
         let tokenCost = (tokens("input_tokens") * price.input
             + tokens("cache_creation_input_tokens") * price.cacheWrite

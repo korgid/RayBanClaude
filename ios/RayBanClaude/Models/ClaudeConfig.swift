@@ -27,7 +27,8 @@ struct ClaudeConfig: Codable, Equatable {
     /// PC address for when you are away (Tailscale) – the app tries it when the home Wi-Fi is not available
     var remoteHost: String = ""
     var gatewayPort: Int = ClaudeConfig.defaultPort
-    var connectionMode: ConnectionMode = .channel
+    /// This build has no PC: the iPhone always talks to the Claude API directly.
+    var connectionMode: ConnectionMode = .direct
     var videoFrameInterval: TimeInterval = 1.0
     var videoJPEGQuality: Double = 0.85
     var speechPauseThreshold: TimeInterval = 1.5
@@ -43,7 +44,7 @@ struct ClaudeConfig: Codable, Equatable {
     /// No PC: model for the direct Claude API
     var directModel: String = DirectClaudeClient.defaultModel
     /// PC unreachable → automatically ask directly (only with an API key)
-    var directFallback: Bool = true
+    var directFallback: Bool = false
     /// Web search in direct mode (weather, opening hours …; costs extra per search)
     var webSearchEnabled: Bool = true
     /// Memory: Claude remembers what you tell it about yourself (stored only on this iPhone)
@@ -170,7 +171,8 @@ extension ClaudeConfig {
         gatewayHost = try c.decodeIfPresent(String.self, forKey: .gatewayHost) ?? defaults.gatewayHost
         remoteHost = try c.decodeIfPresent(String.self, forKey: .remoteHost) ?? defaults.remoteHost
         gatewayPort = try c.decodeIfPresent(Int.self, forKey: .gatewayPort) ?? defaults.gatewayPort
-        connectionMode = try c.decodeIfPresent(ConnectionMode.self, forKey: .connectionMode) ?? defaults.connectionMode
+        // PC modes were removed – settings saved by older builds (channel/gateway) are moved to direct mode
+        connectionMode = .direct
         videoFrameInterval = try c.decodeIfPresent(TimeInterval.self, forKey: .videoFrameInterval) ?? defaults.videoFrameInterval
         videoJPEGQuality = try c.decodeIfPresent(Double.self, forKey: .videoJPEGQuality) ?? defaults.videoJPEGQuality
         speechPauseThreshold = try c.decodeIfPresent(TimeInterval.self, forKey: .speechPauseThreshold) ?? defaults.speechPauseThreshold

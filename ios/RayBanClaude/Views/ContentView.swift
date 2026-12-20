@@ -347,16 +347,16 @@ struct ContentView: View {
 
     private var pairingHint: some View {
         HStack(spacing: 12) {
-            Image(systemName: "qrcode.viewfinder")
+            Image(systemName: "key.viewfinder")
                 .font(.system(size: 26))
                 .foregroundStyle(Color.hudCyan)
                 .hudGlow()
             VStack(alignment: .leading, spacing: 4) {
-                Text("Pair with your PC")
+                Text("API 키를 넣어 주세요")
                     .font(.hudDisplay(14))
                     .textCase(.uppercase)
                     .foregroundStyle(Color.hudInk)
-                Text("Start Claude on the PC, open the dashboard (localhost:18790) and scan the QR code with the iPhone camera.")
+                Text("설정 → Claude API에 Anthropic API 키(sk-ant-로 시작)를 넣으면 바로 쓸 수 있어요.")
                     .font(.caption)
                     .foregroundStyle(Color.hudMuted)
             }

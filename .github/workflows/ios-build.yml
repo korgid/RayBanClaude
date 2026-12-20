@@ -67,23 +67,25 @@ jobs:
         working-directory: ios
         run: grep -E -B2 -A6 "error:" build.log | head -300 || tail -200 build.log
 
+      - name: Build timestamp (KST) for the file name
+        id: stamp
+        run: echo "ts=$(TZ=Asia/Seoul date +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+
       - name: Package IPA
         working-directory: ios
+        env:
+          IPA_NAME: MetaAdventurerClaude_${{ steps.stamp.outputs.ts }}.ipa
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/RayBanClaude.app Payload/
-          zip -qry RayBanClaude.ipa Payload
-          ls -lh RayBanClaude.ipa
-
-      - name: Build timestamp (KST) for the artifact name
-        id: stamp
-        run: echo "ts=$(TZ=Asia/Seoul date +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+          zip -qry "$IPA_NAME" Payload
+          ls -lh "$IPA_NAME"
 
       - name: Upload IPA
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: MetaAdventurerClaude-${{ steps.stamp.outputs.ts }}
-          path: ios/RayBanClaude.ipa
+          name: MetaAdventurerClaude_${{ steps.stamp.outputs.ts }}
+          path: ios/MetaAdventurerClaude_*.ipa
           retention-days: 30
 
   release:
@@ -96,12 +98,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: RayBanClaude-ipa
+          pattern: MetaAdventurerClaude_*
+          merge-multiple: true
       - name: Create checksum
-        run: sha256sum RayBanClaude.ipa | tee RayBanClaude.ipa.sha256
+        run: for f in MetaAdventurerClaude_*.ipa; do sha256sum "$f" | tee "$f.sha256"; done
 
       - name: Attach to release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" RayBanClaude.ipa RayBanClaude.ipa.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" MetaAdventurerClaude_*.ipa MetaAdventurerClaude_*.ipa.sha256 --clobber --repo "$GITHUB_REPOSITORY"

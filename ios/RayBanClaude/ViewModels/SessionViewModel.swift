@@ -600,14 +600,15 @@ final class SessionViewModel: ObservableObject {
 
     /// Links into the app: pairing (`raybanclaude://pair?…`) or callback from the Meta AI app.
     func handleIncomingURL(_ url: URL) {
-        if let pairing = PairingRequest(url: url) {
-            pendingPairing = pairing
+        // PC pairing was removed from this build – pairing links are ignored
+        if PairingRequest(url: url) != nil {
+            notice = usesKorean ? "PC 연결은 이 앱에서 쓰지 않아요." : "PC pairing is not used in this app."
             return
         }
         guard URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
             .contains(where: { $0.name == "metaWearablesAction" }) == true else {
             if url.host == PairingRequest.urlHost {
-                errorMessage = "Invalid pairing code – generate a new one in the dashboard"
+                notice = usesKorean ? "PC 연결은 이 앱에서 쓰지 않아요." : "PC pairing is not used in this app."
             }
             return
         }

@@ -28,9 +28,10 @@ final class DirectClaudeClient {
     }
 
     static let models: [Model] = [
-        Model(id: "claude-opus-5-5", name: "Claude Opus 5.5", hint: "Default – smartest, about 1–3 cents per question"),
-        Model(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", hint: "faster, about half the price"),
-        Model(id: "claude-haiku-5-5", name: "Claude Haiku 5.5", hint: "fastest and cheapest"),
+        Model(id: "claude-opus-5-5", name: "Claude Opus 5.5", hint: "기본값 · 똑똑하고 빠름, 질문당 약 1–3센트"),
+        Model(id: "claude-fable-5-2", name: "Claude Fable 5.2", hint: "가장 강력 · Opus의 약 2배 비용"),
+        Model(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", hint: "더 빠름 · Opus의 절반 가격"),
+        Model(id: "claude-haiku-5-5", name: "Claude Haiku 5.5", hint: "가장 빠르고 저렴"),
     ]
     nonisolated static let defaultModel = "claude-opus-5-5"
 

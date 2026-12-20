@@ -20,7 +20,6 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 Group {
-                    connectionSection
                     directSection
                     memorySection
                     meetingSection
@@ -178,9 +177,9 @@ struct SettingsView: View {
                 Link(destination: url) { Label("Create an API key at Anthropic", systemImage: "key") }
             }
         } header: {
-            HUDLabel("No PC (on the go)")
+            HUDLabel("Claude API")
         } footer: {
-            Text("Costs per question – with Claude Opus 5.5 usually 1–3 cents, Sonnet about half, Haiku a fraction; each web search about 1 cent. Your Claude subscription does not apply here – on the go it only works through your subscription with Tailscale (see above). PC tools (email, files) are not available without the PC – timers, calls, navigation and photos are. The key is stored only in this iPhone's Keychain.")
+            Text("질문마다 API 요금이 들어요. Opus 5.5는 보통 1–3센트, Fable 5.2는 그 2배쯤, Sonnet은 절반, Haiku는 일부 수준이에요. 웹 검색은 1회에 약 1센트예요. API 키는 이 iPhone의 키체인에만 저장돼요.")
         }
     }
 

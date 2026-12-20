@@ -17,36 +17,31 @@
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>de</string>
+	<string>ko</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Meta Adventurer Claude needs the camera so Claude can see what you show it, and to detect QR codes.</string>
+	<string>Claude가 보여 주신 장면을 볼 수 있도록 카메라를 사용해요.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Meta Adventurer Claude needs the microphone so you can talk to Claude by voice.</string>
+	<string>음성으로 Claude와 대화할 수 있도록 마이크를 사용해요.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Meta Adventurer Claude converts your speech to text on the iPhone.</string>
+	<string>말씀하신 내용을 이 iPhone 안에서 글자로 바꿔요.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>For “Remind me tomorrow at 9 to …”, Meta Adventurer Claude creates entries in your Reminders app.</string>
+	<string>“내일 9시에 ○○ 알려 줘”처럼 말하면 미리 알림 앱에 항목을 만들어요.</string>
 	<key>NSRemindersUsageDescription</key>
-	<string>For “Remind me tomorrow at 9 to …”, Meta Adventurer Claude creates entries in your Reminders app.</string>
+	<string>“내일 9시에 ○○ 알려 줘”처럼 말하면 미리 알림 앱에 항목을 만들어요.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>For “Take a photo”, Meta Adventurer Claude saves the glasses' photo to your photo library.</string>
+	<string>“사진 찍어 줘”라고 하면 안경으로 찍은 사진을 사진 보관함에 저장해요.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>For “Where am I?” and “Remember where I parked”, Meta Adventurer Claude requests your location once – only on demand.</string>
+	<string>“여기가 어디야?”, “주차 위치 기억해 줘”라고 할 때만 위치를 한 번 확인해요.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>For “Call Mom” to work, Meta Adventurer Claude looks up the name in your contacts – on the iPhone only; numbers are never sent to Claude.</string>
+	<string>“엄마한테 전화해 줘”처럼 말하면 이 iPhone의 연락처에서 이름을 찾아요. 전화번호는 Claude로 보내지 않아요.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Meta Adventurer Claude connects to your PC on the local Wi-Fi and to your Meta glasses.</string>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_http._tcp</string>
-		<string>_bonjour._tcp</string>
-	</array>
+	<string>Meta 안경과 연결하는 데 사용해요.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Meta Adventurer Claude uses Bluetooth to connect to the Meta glasses (camera, microphone, speaker).</string>
+	<string>Meta 안경(카메라·마이크·스피커)과 블루투스로 연결해요.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -81,13 +76,6 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
-	</dict>
 	<key>MWDAT</key>
 	<dict>
 		<key>AppLinkURLScheme</key>

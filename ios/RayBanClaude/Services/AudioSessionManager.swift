@@ -26,7 +26,9 @@ final class AudioSessionManager {
             try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
         }
         try session.setActive(true)
+        sessionActive = true
         routeToBluetoothMicIfAvailable()
+        recheckRouteSoon()
     }
 
     /// Order for microphone and speaker: Ray-Ban Meta → other Bluetooth headset → iPhone.
@@ -37,7 +39,8 @@ final class AudioSessionManager {
         let current = session.currentRoute.inputs.first
 
         // 1. The glasses always take priority – also over car, AirPods & co.
-        if let glasses = inputs.first(where: Self.isMetaGlasses) {
+        if let glasses = inputs.first(where: isGlasses) {
+            rememberGlasses(glasses)
             if current?.uid != glasses.uid { setPreferred(glasses, in: session) }
             return
         }
@@ -48,6 +51,58 @@ final class AudioSessionManager {
             return
         }
         print("[Audio] No glasses and no Bluetooth microphone – using the iPhone")
+    }
+
+    // MARK: - Recognizing the glasses (name, name from the Meta app, remembered port)
+
+    private static let glassesUIDKey = "RayBanClaudeGlassesPortUID"
+    private static let glassesHintKey = "RayBanClaudeGlassesNameHint"
+    private static let settleDelay: TimeInterval = 0.6
+    private var sessionActive = false
+
+    /// Name of the glasses as the Meta SDK reports it – kept, because the SDK session is only open for photos
+    var glassesNameHint: String? {
+        get { UserDefaults.standard.string(forKey: Self.glassesHintKey) }
+        set {
+            guard let name = newValue?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return }
+            UserDefaults.standard.set(name, forKey: Self.glassesHintKey)
+        }
+    }
+
+    private func isGlasses(_ port: AVAudioSessionPortDescription) -> Bool {
+        guard Self.isBluetooth(port) else { return false }
+        if Self.isMetaGlasses(port) { return true }
+        if port.uid == UserDefaults.standard.string(forKey: Self.glassesUIDKey) { return true }
+        guard let hint = glassesNameHint?.lowercased() else { return false }
+        let name = port.portName.lowercased()
+        return name.contains(hint) || hint.contains(name)
+    }
+
+    /// Once recognized, the glasses are found again by their port even if the name is changed later
+    private func rememberGlasses(_ port: AVAudioSessionPortDescription) {
+        guard UserDefaults.standard.string(forKey: Self.glassesUIDKey) != port.uid else { return }
+        UserDefaults.standard.set(port.uid, forKey: Self.glassesUIDKey)
+    }
+
+    /// The car often grabs the route a moment after activation – look once more when things have settled
+    private func recheckRouteSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay) { [weak self] in
+            guard let self, self.sessionActive else { return }
+            self.routeToBluetoothMicIfAvailable()
+        }
+    }
+
+    /// Bluetooth is around but the sound is not on the glasses → one line saying where it is instead
+    func foreignRouteNote() -> String? {
+        let session = AVAudioSession.sharedInstance()
+        let route = session.currentRoute
+        if route.inputs.contains(where: isGlasses) { return nil }
+        let outputs = route.outputs.map(\.portName).joined(separator: ", ")
+        let around = (session.availableInputs ?? []).filter { $0.portType != .builtInMic }.map(\.portName)
+        let foreign = route.outputs.contains { $0.portType != .builtInSpeaker && $0.portType != .builtInReceiver }
+        guard foreign || !around.isEmpty else { return nil }
+        let list = around.isEmpty ? "–" : around.joined(separator: ", ")
+        return tr("Sound is on \(outputs), not on the glasses (available: \(list))", "소리가 안경이 아니라 \(outputs)(으)로 나가요 (연결된 기기: \(list))")
     }
 
     private func setPreferred(_ input: AVAudioSessionPortDescription, in session: AVAudioSession) {
@@ -67,7 +122,7 @@ final class AudioSessionManager {
     static func isMetaGlasses(_ port: AVAudioSessionPortDescription) -> Bool {
         guard isBluetooth(port) else { return false }
         let name = port.portName.lowercased()
-        return ["ray-ban", "rayban", "ray ban", "meta", "oakley"].contains { name.contains($0) }
+        return ["ray-ban", "rayban", "ray ban", "meta", "oakley", "wayfarer", "headliner", "skyler", "hstn", "vanguard", "adventurer"].contains { name.contains($0) }
     }
 
     var isBluetoothInputActive: Bool {
@@ -78,11 +133,12 @@ final class AudioSessionManager {
     var currentRouteLabel: String {
         let route = AVAudioSession.sharedInstance().currentRoute
         guard let input = route.inputs.first else { return "–" }
-        if Self.isMetaGlasses(input) { return tr("Glasses (\(input.portName))", "안경 (\(input.portName))") }
+        if isGlasses(input) { return tr("Glasses (\(input.portName))", "안경 (\(input.portName))") }
         return Self.isBluetooth(input) ? input.portName : "iPhone"
     }
 
     func deactivate() {
+        sessionActive = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -100,6 +156,8 @@ final class AudioSessionManager {
     @objc private func handleRouteChange(notification: Notification) {
         guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
+        // Between conversations the app holds nothing – then routes are none of its business
+        guard sessionActive else { return }
         // Glasses (back) or route changed externally → take the glasses back
         if reason == .newDeviceAvailable || reason == .override || reason == .routeConfigurationChange {
             routeToBluetoothMicIfAvailable()

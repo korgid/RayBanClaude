@@ -621,6 +621,39 @@ final class SessionViewModel: ObservableObject {
         speechManager.onListeningStopped = { [weak self] _ in
             self?.stallAnswerPending = false // no answer to "종료할까요?" → keep waiting
             guard let self, self.state == .listening else { return }
+            self.endConversation()
+        }
+    }
+
+    /// Words that end the conversation by voice ("종료", "그만") – compared without spaces and punctuation
+    private static let endWords: Set<String> = ["종료", "종료해", "종료해줘", "종료할게", "대화종료", "끝", "끝내", "끝내줘",
+                                                "그만", "그만해", "그만해줘", "꺼줘", "이제됐어", "stop", "quit", "goodbye", "bye"]
+    private static let endAnnounceStep: UInt64 = 150_000_000
+    private static let endAnnounceTries = 30
+
+    private static func isEndCommand(_ text: String) -> Bool {
+        let compact = String(String.UnicodeScalarView(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
+        return endWords.contains(compact)
+    }
+
+    /// The conversation is over (silence after an answer, or "종료"): say so first, then let go of
+    /// microphone, audio and glasses. The app itself stays open in the background, holding nothing.
+    private func endConversation() {
+        guard !isProcessing, !meeting.isActive, !speechManager.isSpeaking else { goIdle(); return }
+        speechManager.stopListening()
+        state = canTalk ? .idle : .disconnected
+        let line = tr("Ending the conversation.", "대화를 종료할게요.")
+        transcript.append(TranscriptMessage(role: .system, text: "⏹ \(line)"))
+        speechManager.sayBriefly(line)
+        Task { [weak self] in
+            var tries = 0
+            repeat {
+                try? await Task.sleep(nanoseconds: Self.endAnnounceStep)
+                tries += 1
+            } while self?.speechManager.isBriefSpeaking == true && tries < Self.endAnnounceTries
+            // Called again in the meantime? Then the new conversation keeps everything.
+            guard let self, self.state == .idle || self.state == .disconnected,
+                  !self.speechManager.isListening, !self.speechManager.isSpeaking, !self.isProcessing else { return }
             self.goIdle()
         }
     }
@@ -865,11 +898,21 @@ final class SessionViewModel: ObservableObject {
             try speechManager.startListening(mode: .command, noSpeechTimeout: noSpeechTimeout)
             state = .listening
             errorMessage = nil
+            noteRouteIfNotGlasses()
         } catch {
             errorMessage = error.localizedDescription
             goIdle()
         }
     }
+
+    /// Sound is not on the glasses although Bluetooth is around (car, earbuds): leave one line in the
+    /// transcript per route, so it can be seen afterwards where the sound went.
+    private func noteRouteIfNotGlasses() {
+        guard let note = AudioSessionManager.shared.foreignRouteNote(), note != lastRouteNote else { return }
+        lastRouteNote = note
+        transcript.append(TranscriptMessage(role: .system, text: "🔈 \(note)"))
+    }
+    private var lastRouteNote: String?
 
     func interruptSpeaking() {
         speechManager.stopSpeaking()
@@ -1088,6 +1131,11 @@ final class SessionViewModel: ObservableObject {
         if let confirmation = phoneActions.confirmation, confirmation.options.count == 1, let yes = Self.interpretYesNo(text) {
             if yes { confirmAction(confirmation.options[0]) } else { dismissAction() }
             goIdle()
+            return
+        }
+        // "종료" / "그만" on its own ends the conversation – it is not a question for Claude
+        if !stallAnswerPending, !isProcessing, Self.isEndCommand(text) {
+            endConversation()
             return
         }
         // Answer to "응답이 없어요. 종료할까요?"

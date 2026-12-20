@@ -933,6 +933,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         guard let device else { return }
         hasActiveDevice = true
         glassesName = device.name.isEmpty ? device.nameOrId() : device.name
+        if !device.name.isEmpty { AudioSessionManager.shared.glassesNameHint = device.name }
         deviceModel = Self.modelName(device.deviceType())
         apply(DeviceState(linkState: device.linkState, batteryLevel: device.batteryLevel, hingeState: device.hingeState))
         switch device.compatibility() {

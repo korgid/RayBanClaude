@@ -74,13 +74,15 @@ final class Chime {
     private let shutterWav = Chime.makeShutterWAV()
 
     // Working beep: a short "띠" repeated like a ringing tone until the answer starts
-    private let beepWav = Chime.makeWAV(tones: [(1175, 0.1)])
+    private let beepWav = Chime.makeWAV(tones: [(880, 0.08)])
     private var beepPlayer: AVAudioPlayer?
     private var beepTimer: Timer?
     private var beepCount = 0
-    private let beepInterval: TimeInterval = 0.7
+    /// Quiet on purpose: it only says "still working" and must not startle (0.5 was too loud on the glasses)
+    private static let beepVolume: Float = 0.12
+    private let beepInterval: TimeInterval = 1.2
     /// Stops by itself after about 20 seconds – a hanging request must not beep forever
-    private let beepMaxCount = 28
+    private let beepMaxCount = 17
 
     func startWorkingBeep() {
         stopWorkingBeep()
@@ -106,7 +108,7 @@ final class Chime {
             return
         }
         beepPlayer = try? AVAudioPlayer(data: beepWav)
-        beepPlayer?.volume = 0.5
+        beepPlayer?.volume = Chime.beepVolume
         beepPlayer?.play()
     }
 

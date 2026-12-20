@@ -553,6 +553,9 @@ final class SpeechManager: NSObject, ObservableObject {
         briefSynthesizer.speak(utterance)
     }
 
+    /// A short notice ("대화를 종료할게요.") is still being said
+    var isBriefSpeaking: Bool { briefSynthesizer.isSpeaking }
+
     func stopSpeaking() {
         AudioDataPlayer.shared.stop()
         if appleSynthesizer.isSpeaking { appleSynthesizer.stopSpeaking(at: .immediate) }

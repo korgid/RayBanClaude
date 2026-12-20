@@ -180,7 +180,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel("Claude API")
         } footer: {
-            Text("질문마다 API 요금이 들어요. Opus 5.5는 보통 1–3센트, Fable 5.2는 그 2배쯤, Sonnet은 절반, Haiku는 일부 수준이에요. 웹 검색은 1회에 약 1센트예요. API 키는 이 iPhone의 키체인에만 저장돼요.")
+            Text("질문마다 API 요금이 들어요. Opus 5.5는 보통 1–3센트, Fable 5.2는 그 2배쯤, Sonnet은 절반, Haiku는 일부 수준이에요. 웹 검색은 1회에 약 1센트예요. API 키는 이 iPhone의 키체인에만 저장돼요. 요금은 10달러부터 5달러마다 알려 드려요. 한도는 매달 50달러에서 시작하고, 한도에 닿으면 계속 쓸지 물어본 뒤 “네”라고 하면 10달러씩 올려요. 80달러를 넘겨서는 쓸 수 없어요.")
         }
     }
 
@@ -256,13 +256,8 @@ struct SettingsView: View {
         LabeledContent(korean ? "오늘 사용" : "Today", value: CostTracker.usd(costTracker.dayUSD))
         LabeledContent(korean ? "이번 달 사용" : "This month",
                        value: "\(CostTracker.usd(costTracker.monthUSD)) · \(costTracker.monthAnswers)\(korean ? "회" : " answers")")
-        LabeledContent(korean ? "월 예산 (USD, 0 = 제한 없음)" : "Monthly budget (USD, 0 = none)") {
-            TextField("100", value: $viewModel.config.monthlyBudgetUSD, format: .number)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-        }
-        Toggle(korean ? "예산 소진 시 가장 저렴한 모델로 전환" : "Cheapest model once the budget is used up",
-               isOn: $viewModel.config.costSaver)
+        LabeledContent(korean ? "이번 달 한도" : "This month's limit",
+                       value: "\(CostTracker.usd(viewModel.config.monthlyBudgetUSD)) · " + (korean ? "최대 " : "max ") + CostTracker.usd(CostTracker.hardLimitUSD))
     }
 
     // MARK: - Memory

@@ -22,18 +22,22 @@ final class CostTracker: ObservableObject {
     ]
     private static let webSearchUSD = 10.0 / 1000
     private static let tokensPerUnit = 1_000_000.0
-    /// Announcements start at this share of the budget (percent) …
-    private static let firstAlertPercent = 50
-    /// … and repeat every time this many percent more are used (also beyond 100 %)
-    private static let alertStepPercent = 5
-    nonisolated static let fullBudgetPercent = 100
+    /// Announcements start at this amount (USD) …
+    private static let firstAlertUSD = 10
+    /// … and repeat every time this many dollars more are used
+    private static let alertStepUSD = 5
+    /// Monthly limit at the start of every month (USD)
+    nonisolated static let baseLimitUSD = 50.0
+    /// The user may raise the limit by this much at a time, by saying yes when asked …
+    nonisolated static let limitStepUSD = 10.0
+    /// … but never beyond this amount
+    nonisolated static let hardLimitUSD = 80.0
     nonisolated static let cheapestModel = "claude-haiku-5-5"
     private static let storageKey = "RayBanClaudeCosts"
 
-    /// The budget share that was just reached, rounded down to the 5 % step (50, 55, … 100, 105 …)
+    /// The amount that was just reached, rounded down to the 5-dollar step (10, 15, 20 …)
     struct Alert {
-        let percent: Int
-        var isOverBudget: Bool { percent >= CostTracker.fullBudgetPercent }
+        let usd: Int
     }
 
     private struct Stored: Codable {
@@ -42,7 +46,8 @@ final class CostTracker: ObservableObject {
         var day = ""
         var dayUSD = 0.0
         var monthAnswers = 0
-        /// Highest budget step (percent) already announced this month; 0 = none yet
+        /// Highest step (USD) already announced this month; 0 = none yet.
+        /// The name is from the earlier percent steps – kept so that stored totals still load.
         var warnedPercent = 0
     }
 
@@ -71,18 +76,23 @@ final class CostTracker: ObservableObject {
         stored.monthAnswers += 1
 
         var alert: Alert?
-        if budgetUSD > 0 {
-            // Several steps crossed by one answer → only the highest is announced
-            let percent = Int(stored.monthUSD / budgetUSD * Double(Self.fullBudgetPercent))
-            let step = percent / Self.alertStepPercent * Self.alertStepPercent
-            if step >= Self.firstAlertPercent, step > stored.warnedPercent {
-                stored.warnedPercent = step
-                alert = Alert(percent: step)
-            }
+        // Several steps crossed by one answer → only the highest is announced
+        let step = Self.alertStep(forUSD: stored.monthUSD)
+        if step >= Self.firstAlertUSD, step > stored.warnedPercent {
+            stored.warnedPercent = step
+            alert = Alert(usd: step)
         }
         save()
         return alert
     }
+
+    /// The 5-dollar step an amount has reached: 9.99 → 5, 10.0 → 10, 14.2 → 10, 15.0 → 15
+    static func alertStep(forUSD amount: Double) -> Int {
+        Int(amount) / alertStepUSD * alertStepUSD
+    }
+
+    /// Current month as "yyyy-MM" (the limit goes back to its base value in a new month)
+    static func currentMonth() -> String { monthFormatter.string(from: Date()) }
 
     func isOverBudget(_ budgetUSD: Double) -> Bool {
         rollOver()

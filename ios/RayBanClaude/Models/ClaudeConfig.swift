@@ -86,8 +86,9 @@ struct ClaudeConfig: Codable, Equatable {
     var powerSave: Bool = false
     /// How many seconds the open conversation keeps listening after an answer (then back to the wake word)
     var conversationTimeout: Double = 60
-    /// Cost guard (direct mode): monthly budget in USD; 0 = no limit. Default = the Max plan's monthly API credit.
-    var monthlyBudgetUSD: Double = 100
+    /// Cost guard: this month's limit in USD. Starts at 50 every month; the user can raise it by voice in
+    /// steps of 10 up to 80 (see CostTracker) – it is not edited in Settings.
+    var monthlyBudgetUSD: Double = CostTracker.baseLimitUSD
     /// Cost guard: once the budget is used up, answer with the cheapest model for the rest of the month
     var costSaver: Bool = true
 
@@ -211,6 +212,7 @@ struct ClaudeConfig: Codable, Equatable {
 
     private static let sonnetDefaultKey = "sonnetDefaultApplied"
     private static let onDemandDefaultKey = "onDemandDefaultApplied"
+    private static let budgetRuleKey = "budgetRule50Applied"
 
     static func load() -> ClaudeConfig {
         var config = UserDefaults.standard.data(forKey: storageKey)
@@ -232,6 +234,14 @@ struct ClaudeConfig: Codable, Equatable {
             config.save()
             UserDefaults.standard.set(true, forKey: onDemandDefaultKey)
         }
+        // One time: the monthly limit became 50 USD (raised by voice up to 80) – also for installations
+        // that still had the old budget stored
+        if !UserDefaults.standard.bool(forKey: budgetRuleKey) {
+            config.monthlyBudgetUSD = CostTracker.baseLimitUSD
+            config.save()
+            UserDefaults.standard.set(true, forKey: budgetRuleKey)
+        }
+        config.monthlyBudgetUSD = min(max(config.monthlyBudgetUSD, CostTracker.baseLimitUSD), CostTracker.hardLimitUSD)
         return config
     }
 }

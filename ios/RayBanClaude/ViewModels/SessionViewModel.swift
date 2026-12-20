@@ -91,6 +91,8 @@ final class SessionViewModel: ObservableObject {
     @Published private(set) var meetingActive = false
     /// Budget warning that is spoken after the current answer
     private var pendingCostAlert: String?
+    /// The question that waits while the app asks whether the monthly limit may be raised
+    private var heldQuestion: String?
     /// What Claude remembers about you – in demo mode only in memory
     let memory = MemoryStore(persistent: !DemoMode.isActive)
 
@@ -199,9 +201,10 @@ final class SessionViewModel: ObservableObject {
     private func setupMeeting() {
         meeting.ask = { [weak self] system, user, maxTokens in
             guard let self else { throw DirectError.missingKey }
-            let saving = self.config.costSaver && self.costTracker.isOverBudget(self.config.monthlyBudgetUSD)
+            // At the monthly limit the briefing stops asking the API (the limit is only raised by the user's "yes")
+            guard !self.costTracker.isOverBudget(self.config.monthlyBudgetUSD) else { throw DirectError.rateLimited }
             return try await self.directClient.complete(system: system, user: user,
-                                                        model: saving ? CostTracker.cheapestModel : MeetingBriefer.liveModel,
+                                                        model: MeetingBriefer.liveModel,
                                                         apiKey: self.config.anthropicAPIKey, maxTokens: maxTokens)
         }
         meeting.onWhisper = { [weak self] text in self?.whisper(text) }
@@ -292,25 +295,62 @@ final class SessionViewModel: ObservableObject {
 
     private func recordUsage(_ response: [String: Any], model: String) {
         guard let alert = costTracker.record(response: response, requestedModel: model, budgetUSD: config.monthlyBudgetUSD) else { return }
-        let budget = CostTracker.usd(config.monthlyBudgetUSD)
-        var text = usesKorean
-            ? "이번 달 예산 \(budget)의 \(alert.percent)%를 사용했어요."
-            : "You have used \(alert.percent)% of this month's \(budget) budget."
-        if alert.isOverBudget, config.costSaver {
-            text += usesKorean ? " 예산을 넘어서 가장 저렴한 모델로 답하고 있어요." : " The budget is used up, so I am answering with the cheapest model."
-        }
+        let limit = Int(config.monthlyBudgetUSD)
+        let text = usesKorean
+            ? "이번 달 API 요금이 \(alert.usd)달러를 넘었어요. 한도는 \(limit)달러예요."
+            : "This month's API costs have passed \(alert.usd) dollars. The limit is \(limit) dollars."
+        announceCost(text)
+    }
+
+    /// Shown at once and spoken right after the next answer
+    private func announceCost(_ text: String) {
         notice = "💰 \(text)"
         pendingCostAlert = text
         transcript.append(TranscriptMessage(role: .system, text: "💰 \(text)"))
     }
 
-    /// Budget used up and cost saver on → cheapest model for this question
-    private var directConfig: ClaudeConfig {
-        guard config.costSaver, costTracker.isOverBudget(config.monthlyBudgetUSD) else { return config }
-        var saving = config
-        saving.directModel = CostTracker.cheapestModel
-        return saving
+    /// The limit applies per month: a new month starts at the base limit again
+    private func refreshMonthlyLimit() {
+        let month = CostTracker.currentMonth()
+        guard UserDefaults.standard.string(forKey: Self.limitMonthKey) != month else { return }
+        UserDefaults.standard.set(month, forKey: Self.limitMonthKey)
+        if config.monthlyBudgetUSD != CostTracker.baseLimitUSD { config.monthlyBudgetUSD = CostTracker.baseLimitUSD }
     }
+
+    private static let limitMonthKey = "RayBanClaudeLimitMonth"
+
+    /// Limit reached? Then no question goes to the API: below the hard limit the app asks aloud whether to go on
+    /// (the question is kept and sent after a "yes"); at the hard limit it only says so. Returns true if it held the question back.
+    private func holdBackForLimit(_ question: String) -> Bool {
+        refreshMonthlyLimit()
+        let limit = config.monthlyBudgetUSD
+        guard costTracker.isOverBudget(limit) else { return false }
+        let text: String
+        if limit >= CostTracker.hardLimitUSD {
+            heldQuestion = nil
+            text = usesKorean
+                ? "이번 달 API 한도 \(Int(CostTracker.hardLimitUSD))달러에 걸렸어요. 더는 사용할 수 없고, 다음 달에 다시 쓸 수 있어요."
+                : "This month's API limit of \(Int(CostTracker.hardLimitUSD)) dollars is reached. Nothing more can be used until next month."
+        } else {
+            heldQuestion = question
+            text = usesKorean
+                ? "API 요금이 한도 \(Int(limit))달러를 초과할 수 있습니다. 사용할까요?"
+                : "The API costs may go over the limit of \(Int(limit)) dollars. Go on?"
+        }
+        transcript.append(TranscriptMessage(role: .system, text: "💰 \(text)"))
+        speak(text, audioPath: nil)
+        return true
+    }
+
+    /// "Yes" to the limit question: ten dollars more, never beyond the hard limit
+    private func raiseLimit() {
+        let raised = min(config.monthlyBudgetUSD + CostTracker.limitStepUSD, CostTracker.hardLimitUSD)
+        config.monthlyBudgetUSD = raised
+        announceCost(usesKorean ? "한도를 \(Int(raised))달러로 올렸어요." : "The limit is now \(Int(raised)) dollars.")
+    }
+
+    /// The model the user chose – at the limit nothing is sent at all (see holdBackForLimit)
+    private var directConfig: ClaudeConfig { config }
 
     private func refreshReinstallReminder() {
         let korean = usesKorean
@@ -1024,7 +1064,21 @@ final class SessionViewModel: ObservableObject {
         await handleUserSpeech(trimmed)
     }
 
-    private func handleUserSpeech(_ text: String) async {
+    private func handleUserSpeech(_ spoken: String) async {
+        var text = spoken
+        // Answer to "API 요금이 한도를 초과할 수 있습니다. 사용할까요?"
+        if let held = heldQuestion {
+            heldQuestion = nil
+            guard Self.interpretYesNo(spoken) == true else {
+                let reply = tr("Okay, the limit stays as it is.", "알겠어요. 한도를 올리지 않았어요.")
+                transcript.append(TranscriptMessage(role: .system, text: "💰 \(reply)"))
+                speechManager.sayBriefly(reply)
+                goIdle()
+                return
+            }
+            raiseLimit()
+            text = held
+        }
         // Open approval or follow-up question? Then "yes"/"no" is the answer to it.
         if let request = pendingPermission, let allow = Self.interpretYesNo(text) {
             await answerPermission(request, allow: allow)
@@ -1067,6 +1121,7 @@ final class SessionViewModel: ObservableObject {
             errorMessage = tr("Not connected – pair with the PC or set up \"No PC\"", "연결되지 않았어요 – 설정에서 API 키를 확인하세요")
             return
         }
+        if currentRoute == .direct, holdBackForLimit(text) { return }
 
         let id = "ios-\(UUID().uuidString.prefix(8))"
         let viaChannel = currentRoute == .pc && config.connectionMode == .channel

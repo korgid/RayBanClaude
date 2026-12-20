@@ -34,6 +34,8 @@ struct ClaudeConfig: Codable, Equatable {
     var elevenLabsVoiceId: String = "XB0fDUnXU5powFXDhCwa" // Charlotte (multilingual)
     /// Language for speech recognition and voice, e.g. "de-DE"
     var speechLanguage: String = ClaudeConfig.defaultLanguage
+    /// Chosen iPhone system voice identifier (empty = best installed voice for the language)
+    var systemVoiceId: String = ""
     /// Automatically listen again after Claude's reply (hands-free with the glasses)
     var autoListen: Bool = true
     /// Wake word "Hey Claude" / "Claudi" – the app waits hands-free for you
@@ -89,7 +91,7 @@ struct ClaudeConfig: Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
-        case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, autoListen, wakeWordEnabled
+        case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, systemVoiceId, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, conversationMode, conversationTimeout, powerSave, monthlyBudgetUSD, costSaver
     }
@@ -174,6 +176,7 @@ extension ClaudeConfig {
         speechPauseThreshold = try c.decodeIfPresent(TimeInterval.self, forKey: .speechPauseThreshold) ?? defaults.speechPauseThreshold
         elevenLabsVoiceId = try c.decodeIfPresent(String.self, forKey: .elevenLabsVoiceId) ?? defaults.elevenLabsVoiceId
         speechLanguage = try c.decodeIfPresent(String.self, forKey: .speechLanguage) ?? defaults.speechLanguage
+        systemVoiceId = try c.decodeIfPresent(String.self, forKey: .systemVoiceId) ?? defaults.systemVoiceId
         autoListen = try c.decodeIfPresent(Bool.self, forKey: .autoListen) ?? defaults.autoListen
         wakeWordEnabled = try c.decodeIfPresent(Bool.self, forKey: .wakeWordEnabled) ?? defaults.wakeWordEnabled
         directModel = try c.decodeIfPresent(String.self, forKey: .directModel) ?? defaults.directModel

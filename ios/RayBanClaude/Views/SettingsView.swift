@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 struct SettingsView: View {
     @ObservedObject var viewModel: SessionViewModel
@@ -377,11 +378,46 @@ struct SettingsView: View {
 
     // MARK: - Language
 
+    /// System-voice picker: lists the voices installed for the chosen language (Premium first) + a preview button
+    @ViewBuilder
+    private var voicePickerRow: some View {
+        let korean = viewModel.usesKorean
+        let voices = SpeechManager.installedVoices(for: viewModel.config.speechLanguage)
+        Picker(korean ? "목소리" : "Voice", selection: $viewModel.config.systemVoiceId) {
+            Text(korean ? "자동 (가장 좋은 음성)" : "Automatic (best voice)").tag("")
+            ForEach(voices, id: \.identifier) { voice in
+                Text("\(voice.name) · \(Self.qualityLabel(voice.quality, korean: korean))").tag(voice.identifier)
+            }
+        }
+        Button {
+            viewModel.speechManager.previewVoice(
+                id: viewModel.config.systemVoiceId,
+                text: korean ? "안녕하세요. 저는 당신의 비서 클로드예요." : "Hello, this is your assistant Claude.")
+        } label: {
+            Label(korean ? "선택한 목소리 들어보기" : "Preview this voice", systemImage: "play.circle")
+        }
+        if voices.allSatisfy({ $0.quality != .premium }) {
+            Text(korean
+                 ? "프리미엄 음성이 안 보이면: 설정 → 손쉬운 사용 → 음성 콘텐츠 → 음성 → 한국어에서 「유나(프리미엄)」을 받으세요. 받은 뒤 이 앱을 껐다 켜면 목록에 나와요."
+                 : "No premium voice yet? Install one in iOS Settings → Accessibility → Spoken Content → Voices, then reopen this app.")
+                .font(.caption).foregroundStyle(Color.hudMuted)
+        }
+    }
+
+    private static func qualityLabel(_ quality: AVSpeechSynthesisVoiceQuality, korean: Bool) -> String {
+        switch quality {
+        case .premium: return korean ? "프리미엄" : "Premium"
+        case .enhanced: return korean ? "고품질" : "Enhanced"
+        default: return korean ? "기본" : "Standard"
+        }
+    }
+
     private var voiceSection: some View {
         Section {
-            Picker("Language", selection: $viewModel.config.speechLanguage) {
+            Picker(viewModel.usesKorean ? "언어" : "Language", selection: $viewModel.config.speechLanguage) {
                 ForEach(ClaudeConfig.supportedLanguages, id: \.code) { Text($0.name).tag($0.code) }
             }
+            voicePickerRow
             VStack(alignment: .leading) {
                 LabeledContent("Send after speech pause", value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
                 Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...3.0, step: 0.25)

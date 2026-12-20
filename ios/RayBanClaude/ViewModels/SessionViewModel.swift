@@ -283,6 +283,7 @@ final class SessionViewModel: ObservableObject {
     private func applyConfig() {
         bridge.updateConfig(config)
         speechManager.setLanguage(config.speechLanguage)
+        speechManager.setVoice(id: config.systemVoiceId)
         speechManager.setPauseThreshold(config.speechPauseThreshold)
         speechManager.configureElevenLabs(apiKey: config.elevenLabsAPIKey, voiceId: config.elevenLabsVoiceId)
         // Power save: no wake-word listening, no camera (until the user taps to wake)

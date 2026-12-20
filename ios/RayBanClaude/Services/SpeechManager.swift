@@ -150,6 +150,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private let sink = RecognitionSink()
     private var tapInstalled = false
     private var languageCode: String = ClaudeConfig.defaultLanguage
+    /// Chosen system voice identifier (empty = pick the best one automatically)
+    private var appleVoiceId: String = ""
 
     private var elevenLabsClient: ElevenLabsTTSClient?
     private var elevenLabsVoiceId: String = ElevenLabsVoice.allVoices[0].id
@@ -192,6 +194,32 @@ final class SpeechManager: NSObject, ObservableObject {
     func setLanguage(_ code: String) {
         languageCode = code
         speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: code))
+    }
+
+    /// Set the exact system voice to use (from Settings); empty falls back to the best installed one
+    func setVoice(id: String) {
+        appleVoiceId = id
+    }
+
+    /// Installed voices for a language, best quality first – for the picker in Settings
+    static func installedVoices(for code: String) -> [AVSpeechSynthesisVoice] {
+        let prefix = String(code.prefix(2))
+        return AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.hasPrefix(prefix) }
+            .sorted { lhs, rhs in
+                if lhs.quality != rhs.quality { return lhs.quality.rawValue > rhs.quality.rawValue }
+                return lhs.name < rhs.name
+            }
+    }
+
+    /// Speak one sample line so the user can hear the chosen voice in Settings
+    func previewVoice(id: String, text: String) {
+        stopSpeaking()
+        try? AudioSessionManager.shared.configureForVoiceChat()
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = AVSpeechSynthesisVoice(identifier: id) ?? Self.chosenVoice(id: "", code: languageCode)
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        briefSynthesizer.speak(utterance)
     }
 
     func configureElevenLabs(apiKey: String, voiceId: String) {
@@ -503,7 +531,7 @@ final class SpeechManager: NSObject, ObservableObject {
     func sayBriefly(_ text: String) {
         try? AudioSessionManager.shared.configureForVoiceChat()
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = Self.bestVoice(for: languageCode)
+        utterance.voice = Self.chosenVoice(id: appleVoiceId, code: languageCode)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         briefSynthesizer.speak(utterance)
     }
@@ -523,16 +551,22 @@ final class SpeechManager: NSObject, ObservableObject {
     private func speakWithApple(_ text: String) {
         try? AudioSessionManager.shared.configureForVoiceChat()
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = Self.bestVoice(for: languageCode)
+        utterance.voice = Self.chosenVoice(id: appleVoiceId, code: languageCode)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         appleSynthesizer.speak(utterance)
     }
 
-    /// Best installed voice for the language (Premium > Enhanced > Standard)
-    private static func bestVoice(for code: String) -> AVSpeechSynthesisVoice? {
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == code }
+    /// The chosen voice if set and it matches the language; otherwise the best installed voice
+    /// (Premium > Enhanced > Standard). Falls back across region variants (e.g. any ko-… voice).
+    private static func chosenVoice(id: String, code: String) -> AVSpeechSynthesisVoice? {
+        let prefix = String(code.prefix(2))
+        if !id.isEmpty, let voice = AVSpeechSynthesisVoice(identifier: id), voice.language.hasPrefix(prefix) {
+            return voice
+        }
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(prefix) }
         return voices.first { $0.quality == .premium }
             ?? voices.first { $0.quality == .enhanced }
+            ?? voices.first
             ?? AVSpeechSynthesisVoice(language: code)
     }
 }

@@ -1310,7 +1310,8 @@ final class SessionViewModel: ObservableObject {
                 return DirectClaudeClient.ToolOutput(text: "Unknown mode – there are general, work and life", isError: true)
             }
             modeManager.setActiveMode(mode)
-            return DirectClaudeClient.ToolOutput(text: "The mode is now “\(mode.title(korean: usesKorean))”. From now on: \(mode.systemPrompt)")
+            // The mode's instructions go out with the next question by themselves (the mode has changed)
+            return DirectClaudeClient.ToolOutput(text: "The mode is now “\(mode.title(korean: usesKorean))”. Confirm in one short sentence.")
         case "usage_report":
             return DirectClaudeClient.ToolOutput(text: costTracker.summary(korean: usesKorean, budgetUSD: config.monthlyBudgetUSD))
         case "remember":

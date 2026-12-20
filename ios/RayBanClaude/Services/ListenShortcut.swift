@@ -65,6 +65,8 @@ struct ClaudeShortcuts: AppShortcutsProvider {
             phrases: [
                 "\(.applicationName) 듣기 시작",
                 "\(.applicationName) 듣기",
+                "\(.applicationName) 불러 줘",
+                "\(.applicationName) 들어 줘",
                 "Start listening with \(.applicationName)",
             ],
             shortTitle: "듣기 시작",

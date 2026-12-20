@@ -241,6 +241,8 @@ struct ClaudeConfig: Codable, Equatable {
             config.save()
             UserDefaults.standard.set(true, forKey: budgetRuleKey)
         }
+        // Always listening was removed: the app is only called by Back Tap or Siri (no clash with Meta's functions)
+        config.wakeWordEnabled = false
         config.monthlyBudgetUSD = min(max(config.monthlyBudgetUSD, CostTracker.baseLimitUSD), CostTracker.hardLimitUSD)
         return config
     }

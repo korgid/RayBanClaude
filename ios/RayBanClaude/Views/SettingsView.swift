@@ -442,8 +442,6 @@ struct SettingsView: View {
                 LabeledContent(tr("Send after speech pause", "말을 멈춘 뒤 보내기까지"), value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
                 Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...4.0, step: 0.25)
             }
-            Toggle(viewModel.usesKorean ? "상시 듣기 – 호출어 “AI 클로드” (음악·메타 기능과 충돌할 수 있음)" : "Always listening – wake word (can clash with music and Meta functions)",
-                   isOn: $viewModel.config.wakeWordEnabled)
             Toggle(viewModel.usesKorean ? "답변 후에도 잠깐 더 듣기" : "Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
             Toggle(viewModel.usesKorean ? "말하는 중에 끼어들기 (말을 걸면 멈추고 듣기)" : "Cut in while Claude speaks (your voice stops the answer)",
                    isOn: $viewModel.config.bargeIn)
@@ -457,9 +455,6 @@ struct SettingsView: View {
                         Slider(value: $viewModel.config.conversationTimeout, in: 10...60, step: 5)
                     }
                 }
-            }
-            if viewModel.config.wakeWordEnabled {
-                Toggle(viewModel.usesKorean ? "화면이 잠겨 있어도 계속 듣기" : "Keep listening when the iPhone is locked", isOn: $viewModel.config.listenWhenLocked)
             }
             Toggle(viewModel.usesKorean ? "앱이 열려 있는 동안 화면 끄지 않기" : "Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
             Toggle(viewModel.usesKorean ? "절전 모드 (깨울 때까지 마이크·카메라 끔)" : "Power save (mic & camera off until you wake it)",
@@ -481,9 +476,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Language & Voice", "언어·목소리"))
         } footer: {
-            Text((viewModel.config.wakeWordEnabled
-                  ? tr("Always listening: say the wake word and then your question – hands-free, even with the iPhone locked. The app then keeps the glasses' microphone, so music stops while it listens and Meta AI settings may be blocked. ", "상시 듣기: “AI 클로드”라고 부른 뒤 질문하세요. 아이폰이 잠겨 있어도 손을 쓰지 않고 부를 수 있어요. 대신 앱이 안경 마이크를 계속 잡고 있어서, 듣는 동안 음악이 멈추고 Meta AI 앱의 안경 설정이 막힐 수 있어요. ")
-                  : tr("Only when called: the app holds nothing until you call it with the microphone button or the “듣기 시작” shortcut (Back Tap). Music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "부를 때만 동작: 마이크 버튼이나 “듣기 시작” 단축어(뒷면 탭)로 부를 때까지 앱은 안경을 전혀 잡지 않아요. 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. "))
+            Text(tr("Two ways to call: Back Tap with the “듣기 시작” shortcut, or Siri (“시리야, 안경 클로드 불러 줘”). Until then the app holds nothing – music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "부르는 방법은 두 가지예요. 뒷면 탭에 연결한 “듣기 시작” 단축어, 또는 시리(“시리야, 안경 클로드 불러 줘”). 부를 때까지 앱은 안경을 전혀 잡지 않아서 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. ")
                  + (viewModel.config.connectionMode == .channel
                  ? tr("The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural.", "기본은 무료 아이폰 음성이에요. ElevenLabs 음성은 PC 대시보드에서 설정해요. iOS 설정 → 손쉬운 사용 → 음성 콘텐츠 → 음성에서 “프리미엄” 음성을 받으면 훨씬 자연스러워요.")
                  : tr("Without an ElevenLabs key the free iPhone voice is used.", "ElevenLabs 키가 없으면 무료 아이폰 음성을 써요.")))

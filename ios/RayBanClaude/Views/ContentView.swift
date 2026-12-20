@@ -315,7 +315,7 @@ struct ContentView: View {
                 stateIcon
                     .font(.system(size: 11, weight: .medium))
                     .hudGlow(stateColor, radius: 4)
-                Text(viewModel.config.powerSave ? tr("Power save", "절전 중") : viewModel.state.label)
+                Text(viewModel.config.powerSave ? tr("Power save", "절전 중") : (viewModel.musicYield ? tr("Music – resting", "음악 재생 중 · 쉬는 중") : viewModel.state.label))
                     .font(.hudMono(11, weight: .semibold))
                     .textCase(.uppercase)
                     .tracking(0.8)

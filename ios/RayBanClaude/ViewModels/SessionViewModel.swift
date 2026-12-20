@@ -112,6 +112,15 @@ final class SessionViewModel: ObservableObject {
     /// Another app is playing audio (music): the glasses' touchpad then belongs to Meta's own controls
     /// (play/pause, next track) – the app lets go of its gestures until the music stops
     @Published private(set) var musicPlaying = false
+    /// The app has stepped back for music: microphone and audio session released, so the glasses stay in music
+    /// mode and nothing interrupts the playback. The wake word does not work then – the shortcut ("듣기 시작")
+    /// or the microphone button calls the app; afterwards the music comes back.
+    @Published private(set) var musicYield = false
+    /// The app took the audio while music was around → give it back after the conversation
+    private var resumeMusicAfterTalk = false
+    /// Checks in a row without music while stepped back (a pause between two tracks must not end the rest)
+    private var quietChecks = 0
+    private static let musicQuietChecks = 3
     private var musicTimer: Timer?
     private static let musicCheckInterval: TimeInterval = 2
     /// The question that is being answered right now – cancelled when the user cuts in
@@ -351,7 +360,7 @@ final class SessionViewModel: ObservableObject {
         phoneActions.memory = config.memoryEnabled ? memory : nil
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
-        rayBanManager.gesturesEnabled = config.glassesGestures && !musicPlaying
+        updateGestures()
         if config.powerSave, !DemoMode.isActive { enterPowerSave() }
     }
 
@@ -447,15 +456,24 @@ final class SessionViewModel: ObservableObject {
 
         NotificationCenter.default.publisher(for: .audioInterruptionBegan)
             .sink { [weak self] _ in
-                self?.speechManager.stopListening()
-                self?.speechManager.stopSpeaking()
-                if self?.isConnected == true { self?.state = .idle }
+                guard let self else { return }
+                self.speechManager.stopListening()
+                self.speechManager.stopSpeaking()
+                // Another app took the audio (music, a call): step back until it is done – do not fight for it
+                if !self.meeting.isActive, !self.config.powerSave {
+                    self.enterMusicYield(deactivate: false)
+                } else if self.isConnected {
+                    self.state = .idle
+                }
             }
             .store(in: &cancellables)
 
         // After a call or similar, listen for the wake word again
         NotificationCenter.default.publisher(for: .audioInterruptionEnded)
-            .sink { [weak self] _ in self?.goIdle() }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if self.musicYield { self.leaveMusicYield() } else { self.goIdle() }
+            }
             .store(in: &cancellables)
     }
 
@@ -543,6 +561,11 @@ final class SessionViewModel: ObservableObject {
             }
             // canTalk instead of isConnected – otherwise there was never a follow-up without a PC (direct)
             guard self.config.autoListen && self.canTalk else { self.goIdle(); return }
+            // Music is waiting: only a short moment for a follow-up, then the music comes back
+            if self.resumeMusicAfterTalk {
+                self.startListening(noSpeechTimeout: self.followUpTimeout)
+                return
+            }
             if !self.config.wakeWordEnabled {
                 // No wake word at all: just keep listening
                 self.startListening(noSpeechTimeout: nil)
@@ -601,6 +624,17 @@ final class SessionViewModel: ObservableObject {
     /// Back to the resting state – with the wake word, the app listens for "Hey Claude" again.
     func goIdle() {
         guard !speechManager.isSpeaking else { return }
+        // Music around: no wake-word listening (the glasses' microphone would stop the music)
+        let musicAround = musicYield || resumeMusicAfterTalk || AVAudioSession.sharedInstance().isOtherAudioPlaying
+        if musicAround, !meeting.isActive, !config.powerSave {
+            if isProcessing {
+                // A question is on its way: stay as we are until the answer is spoken
+                state = .thinking
+            } else {
+                enterMusicYield(deactivate: true)
+            }
+            return
+        }
         if (canTalk && config.wakeWordEnabled) || meeting.isActive {
             speechManager.enterStandby()
         } else {
@@ -775,6 +809,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     func startListening(noSpeechTimeout: TimeInterval? = nil) {
+        takeAudio()
         do {
             try speechManager.startListening(mode: .command, noSpeechTimeout: noSpeechTimeout)
             state = .listening
@@ -803,9 +838,52 @@ final class SessionViewModel: ObservableObject {
 
     private func checkMusic() {
         let playing = AVAudioSession.sharedInstance().isOtherAudioPlaying
-        guard playing != musicPlaying else { return }
-        musicPlaying = playing
-        rayBanManager.gesturesEnabled = config.glassesGestures && !playing
+        if playing != musicPlaying {
+            musicPlaying = playing
+            updateGestures()
+        }
+        let resting = !isProcessing && !speechManager.isSpeaking && state != .listening
+            && !meeting.isActive && !config.powerSave
+        if playing {
+            quietChecks = 0
+            if !musicYield, resting { enterMusicYield(deactivate: true) }
+        } else if musicYield {
+            quietChecks += 1
+            if quietChecks >= Self.musicQuietChecks { leaveMusicYield() }
+        }
+    }
+
+    private func updateGestures() {
+        rayBanManager.gesturesEnabled = config.glassesGestures && !musicPlaying && !musicYield
+    }
+
+    /// Step back for the music. `deactivate` hands the audio back (music resumes, glasses return to music mode);
+    /// after an interruption iOS has already taken the audio away.
+    private func enterMusicYield(deactivate: Bool) {
+        resumeMusicAfterTalk = false
+        quietChecks = 0
+        let wasYielding = musicYield
+        musicYield = true
+        Chime.shared.stopWorkingBeep()
+        speechManager.stopListening()
+        speechManager.releaseMicrophone()
+        updateGestures()
+        if deactivate, !wasYielding { AudioSessionManager.shared.deactivate() }
+        state = canTalk ? .idle : .disconnected
+    }
+
+    /// The music has stopped: listen for the wake word again
+    private func leaveMusicYield() {
+        musicYield = false
+        quietChecks = 0
+        updateGestures()
+        goIdle()
+    }
+
+    /// The app is about to use the microphone or the speaker: remember whether music has to come back afterwards
+    private func takeAudio() {
+        if musicYield || AVAudioSession.sharedInstance().isOtherAudioPlaying { resumeMusicAfterTalk = true }
+        musicYield = false
     }
 
     // MARK: - No response (ask after 10 seconds; "응" ends the request and puts the app to sleep)
@@ -990,7 +1068,7 @@ final class SessionViewModel: ObservableObject {
         let needsImage = VisionIntent.needsImage(text)
         // Let the user know the app is working (silence otherwise looks like it froze):
         // a short beep repeats like a ringing tone until the answer starts
-        Chime.shared.startWorkingBeep()
+        if !musicYield { Chime.shared.startWorkingBeep() } // not over the user's music
         // “in 3 seconds” / “3초 뒤에” → count down aloud first
         let delay = needsImage ? CaptureTiming.delay(in: text) : nil
         if let delay { await countdown(delay) }
@@ -1143,6 +1221,7 @@ final class SessionViewModel: ObservableObject {
     private func speakStreamed(_ sentence: String) {
         if !streamSpeaking {
             streamSpeaking = true
+            takeAudio()
             stallAnswerPending = false
             Chime.shared.stopWorkingBeep()
             speechManager.stopListening()
@@ -1296,6 +1375,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func speak(_ text: String, audioPath: String?, audioData: Data? = nil) {
+        takeAudio()
         Chime.shared.stopWorkingBeep()
         speechManager.stopListening()
         state = .speaking

@@ -1305,6 +1305,12 @@ final class SessionViewModel: ObservableObject {
                     ? "Meeting briefing running for \(meeting.minutesRunning) minutes."
                     : "No meeting briefing is running.")
             }
+        case "set_mode":
+            guard let mode = VisionMode.builtInModes.first(where: { $0.id == input["mode"] as? String }) else {
+                return DirectClaudeClient.ToolOutput(text: "Unknown mode – there are general, work and life", isError: true)
+            }
+            modeManager.setActiveMode(mode)
+            return DirectClaudeClient.ToolOutput(text: "The mode is now “\(mode.title(korean: usesKorean))”. From now on: \(mode.systemPrompt)")
         case "usage_report":
             return DirectClaudeClient.ToolOutput(text: costTracker.summary(korean: usesKorean, budgetUSD: config.monthlyBudgetUSD))
         case "remember":

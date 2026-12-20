@@ -349,9 +349,50 @@ struct VisionMode: Identifiable, Codable, Equatable {
         quickActionsKo: ["개수 세어 줘", "품번 읽어 줘", "이 제품 뭐야?", "재고가 얼마나 남았어?"]
     )
 
-    static let builtInModes: [VisionMode] = [
-        general, coach, koreanEditor, ehsLaw, safetyInspector, msds, smallPrint, documentReader, translator, manual, cooking, shopping, menu, directions, tourGuide, encyclopedia, books, transcription, words, fashion, surroundings, electrician, mechanic, hvac, plumber, qrScanner, inventory,
+    // MARK: - The three modes of the selection bar
+    // The app is used through the glasses, hands off the iPhone: instead of 27 modes to tap, there are three,
+    // and Claude picks the fitting field of expertise from the question itself.
+
+    /// Fields of expertise behind "Work"
+    static let workFields: [VisionMode] = [
+        ehsLaw, safetyInspector, msds, coach, koreanEditor, documentReader, translator, manual,
+        electrician, hvac, plumber, inventory, qrScanner,
     ]
+
+    /// Fields of expertise behind "Life"
+    static let lifeFields: [VisionMode] = [
+        cooking, shopping, menu, directions, tourGuide, encyclopedia, books, transcription, words,
+        fashion, surroundings, smallPrint, mechanic,
+    ]
+
+    /// One mode that bundles several fields: Claude chooses the field per question
+    private static func bundle(id: String, name: String, nameKo: String, icon: String, color: String, setting: String,
+                               fields: [VisionMode], quickActions: [String], quickActionsKo: [String]) -> VisionMode {
+        let list = fields.map { "- \($0.name): \($0.systemPrompt)" }.joined(separator: "\n")
+        let prompt = "\(setting) You have several fields of expertise. For every question, choose the one field that fits "
+            + "the question and the image, and answer as that expert – silently, without naming the field or asking which one "
+            + "is wanted. If no field fits, answer as a helpful general assistant. The fields:\n\(list)"
+        return VisionMode(id: id, name: name, icon: icon, color: color, systemPrompt: prompt, quickActions: quickActions,
+                          isBuiltIn: true, nameKo: nameKo, quickActionsKo: quickActionsKo)
+    }
+
+    static let work = bundle(
+        id: "work", name: "Work", nameKo: "업무", icon: "briefcase.fill", color: "#3B82F6",
+        setting: "The user is at work: environment, health and safety (EHS), Korean law, reports and meetings.",
+        fields: workFields,
+        quickActions: ["Which law applies here?", "Any hazards?", "Read this label", "Check this sentence"],
+        quickActionsKo: ["여기에 적용되는 법이 뭐야?", "위험 요소 있어?", "이 라벨 읽어 줘", "이 문장 교정해 줘"]
+    )
+
+    static let life = bundle(
+        id: "life", name: "Life", nameKo: "생활", icon: "house.fill", color: "#22C55E",
+        setting: "The user is off work: everyday life, reading, shopping, eating out and getting around.",
+        fields: lifeFields,
+        quickActions: ["What is this?", "Read the menu", "What is this book about?", "Which way do I go?"],
+        quickActionsKo: ["이거 뭐야?", "메뉴판 읽어 줘", "이 책 어떤 내용이야?", "어느 쪽으로 가야 해?"]
+    )
+
+    static let builtInModes: [VisionMode] = [general, work, life]
 }
 
 extension Color {

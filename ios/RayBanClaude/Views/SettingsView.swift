@@ -423,6 +423,8 @@ struct SettingsView: View {
             }
             Toggle(viewModel.usesKorean ? "호출어 (헤이 클로드 / AI 클로드 / 클로드야)" : "Wake word \"Hey Claude\" / \"Claudi\"", isOn: $viewModel.config.wakeWordEnabled)
             Toggle(viewModel.usesKorean ? "답변 후에도 잠깐 더 듣기" : "Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
+            Toggle(viewModel.usesKorean ? "말하는 중에 끼어들기 (말을 걸면 멈추고 듣기)" : "Cut in while Claude speaks (your voice stops the answer)",
+                   isOn: $viewModel.config.bargeIn)
             if viewModel.config.wakeWordEnabled && viewModel.config.autoListen {
                 Toggle(viewModel.usesKorean ? "연속 대화 (한 번 부르면 이어서 질문 가능)" : "Conversation mode (ask follow-ups without the wake word)",
                        isOn: $viewModel.config.conversationMode)

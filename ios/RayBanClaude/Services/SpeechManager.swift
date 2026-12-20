@@ -131,6 +131,11 @@ final class SpeechManager: NSObject, ObservableObject {
     var onVoiceNote: ((String) -> Void)?
     /// Command listening ended without a command (error, timeout, nothing said)
     var onListeningStopped: ((String?) -> Void)?
+    /// The user spoke while the answer was being read out: speech has stopped. The parameter is what was
+    /// heard so far (empty after a bare "stop" word or the wake word alone)
+    var onBargeIn: ((String) -> Void)?
+    /// Listen for the user while an answer is spoken (Settings)
+    var bargeInEnabled = true
 
     /// Wake word active? Then it returns to standby after every command.
     var wakeWordEnabled = false
@@ -255,8 +260,10 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     /// - Parameter noSpeechTimeout: If no word comes within this time, listening ends (e.g. after an answer).
-    func startListening(mode: ListenMode = .command, noSpeechTimeout: TimeInterval? = nil) throws {
+    /// - Parameter prefix: Words already heard (after cutting in) – the command continues from them.
+    func startListening(mode: ListenMode = .command, noSpeechTimeout: TimeInterval? = nil, prefix: String = "") throws {
         if isSpeaking { stopSpeaking() }
+        stopBargeListening()
         stopListening()
 
         guard let recognizer = speechRecognizer, recognizer.isAvailable else {
@@ -280,8 +287,13 @@ final class SpeechManager: NSObject, ObservableObject {
         viaWakeWord = false
         transcribedText = ""
         listenMode = mode
+        commandPrefix = mode == .command ? prefix.trimmingCharacters(in: .whitespacesAndNewlines) : ""
 
-        if mode == .standby {
+        if !commandPrefix.isEmpty {
+            // The sentence has already begun – if nothing more follows, it is sent after the usual pause
+            transcribedText = commandPrefix
+            resetSilenceTimer()
+        } else if mode == .standby {
             let interval = request.requiresOnDeviceRecognition ? onDeviceStandbyRefreshInterval : standbyRefreshInterval
             standbyRefreshTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
                 Task { @MainActor in
@@ -313,7 +325,8 @@ final class SpeechManager: NSObject, ObservableObject {
         noSpeechTimer = nil
         standbyRefreshTimer?.invalidate()
         standbyRefreshTimer = nil
-        sink.set(nil) // recording continues but no longer goes to any recognition
+        if bargeRequest == nil { sink.set(nil) } // recording continues but no longer goes to any recognition
+        commandPrefix = ""
         recognitionRequest?.endAudio()
         recognitionRequest = nil
         recognitionTask?.cancel()
@@ -391,7 +404,8 @@ final class SpeechManager: NSObject, ObservableObject {
         case .command:
             noSpeechTimer?.invalidate()
             noSpeechTimer = nil
-            transcribedText = viaWakeWord ? (WakeWord.command(in: text) ?? text) : text
+            let heard = viaWakeWord ? (WakeWord.command(in: text) ?? text) : text
+            transcribedText = [commandPrefix, heard].filter { !$0.isEmpty }.joined(separator: " ")
             guard !transcribedText.isEmpty else { return }
             resetSilenceTimer()
             if isFinal { handlePause() }
@@ -485,6 +499,8 @@ final class SpeechManager: NSObject, ObservableObject {
     func speak(_ text: String) {
         stopSpeaking()
         isSpeaking = true
+        noteSpoken(text)
+        startBargeListening()
         if let client = elevenLabsClient {
             Task {
                 do {
@@ -529,6 +545,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// A word or two right now on the iPhone voice (countdown) – does not touch the speaking state
     func sayBriefly(_ text: String) {
+        briefReference = Self.compact(text)
         try? AudioSessionManager.shared.configureForVoiceChat()
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.chosenVoice(id: appleVoiceId, code: languageCode)
@@ -540,6 +557,8 @@ final class SpeechManager: NSObject, ObservableObject {
         AudioDataPlayer.shared.stop()
         if appleSynthesizer.isSpeaking { appleSynthesizer.stopSpeaking(at: .immediate) }
         isSpeaking = false
+        stopBargeListening()
+        spokenReference = ""
         speakToken += 1
         streamOpen = false
         streamQueue.removeAll()
@@ -547,6 +566,95 @@ final class SpeechManager: NSObject, ObservableObject {
         streamAppleOnly = false
         streamRetryScheduled = false
         activeUtterances.removeAll()
+    }
+
+    // MARK: Cutting in (the user speaks while the answer is read out)
+
+    /// Words already heard when the user cut in – the command starts with them
+    private var commandPrefix = ""
+    private var bargeRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var bargeTask: SFSpeechRecognitionTask?
+    private var bargeSession = 0
+    /// Everything being spoken in this answer, without spaces and punctuation – what the microphone picks up
+    /// from the app's own voice is recognized by it and ignored
+    private var spokenReference = ""
+    private var briefReference = ""
+    /// Own speech counts from this many new words and letters (a cough or one stray word does not)
+    private let bargeMinWords = 2
+    private let bargeMinLetters = 5
+    private let bargeMinWordLength = 2
+    /// One of these alone is enough to stop the answer
+    private static let stopWords: Set<String> = ["그만", "그만해", "잠깐", "잠깐만", "잠시만", "멈춰", "멈춰봐", "스톱", "됐어", "됐어요",
+                                                 "stop", "wait", "enough", "quiet"]
+
+    private static func compact(_ text: String) -> String {
+        var kept = String.UnicodeScalarView()
+        kept.append(contentsOf: text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        return String(kept)
+    }
+
+    private func noteSpoken(_ text: String) {
+        spokenReference += Self.compact(text)
+    }
+
+    private func startBargeListening() {
+        guard bargeInEnabled, !meetingMode, bargeRequest == nil, listenMode == nil else { return }
+        guard let recognizer = speechRecognizer, recognizer.isAvailable else { return }
+        do { try ensureEngineRunning() } catch { return }
+
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.contextualStrings = WakeWord.contextualStrings
+        if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+        bargeRequest = request
+        sink.set(request)
+        bargeSession += 1
+        let session = bargeSession
+        bargeTask = recognizer.recognitionTask(with: request) { [weak self] result, _ in
+            let text = result?.bestTranscription.formattedString
+            Task { @MainActor [weak self] in
+                guard let self, self.bargeSession == session, self.isSpeaking, let text else { return }
+                self.handleBargeTranscript(text)
+            }
+        }
+    }
+
+    private func stopBargeListening() {
+        guard bargeRequest != nil else { return }
+        bargeSession += 1
+        sink.set(nil)
+        bargeRequest?.endAudio()
+        bargeRequest = nil
+        bargeTask?.cancel()
+        bargeTask = nil
+    }
+
+    /// Decide whether what the microphone hears is the user – and not the app's own voice or a stray noise
+    private func handleBargeTranscript(_ text: String) {
+        // The wake word always works
+        if let command = WakeWord.command(in: text) {
+            cutIn(heard: command)
+            return
+        }
+        // Words that are not part of what the app itself is saying
+        let own = text.split(whereSeparator: { $0.isWhitespace }).map(String.init).filter { word in
+            let key = Self.compact(word)
+            return key.count >= bargeMinWordLength && !spokenReference.contains(key) && !briefReference.contains(key)
+        }
+        guard !own.isEmpty else { return }
+        if own.count <= bargeMinWords, own.contains(where: { Self.stopWords.contains(Self.compact($0)) }) {
+            cutIn(heard: "")
+            return
+        }
+        let letters = own.reduce(0) { $0 + Self.compact($1).count }
+        guard own.count >= bargeMinWords, letters >= bargeMinLetters else { return }
+        cutIn(heard: own.joined(separator: " "))
+    }
+
+    private func cutIn(heard: String) {
+        stopSpeaking()
+        Chime.shared.play()
+        onBargeIn?(heard)
     }
 
     // MARK: Streaming speech (the answer is spoken sentence by sentence while it is still arriving)
@@ -573,12 +681,14 @@ final class SpeechManager: NSObject, ObservableObject {
         stopSpeaking()
         isSpeaking = true
         streamOpen = true
+        startBargeListening()
     }
 
     func streamSay(_ sentence: String) {
         guard isSpeaking, streamOpen else { return }
         let text = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        noteSpoken(text)
         streamQueue.append(text)
         pumpStream()
     }
@@ -653,6 +763,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private func finishSpeaking() {
         guard isSpeaking else { return }
         isSpeaking = false
+        stopBargeListening()
+        spokenReference = ""
         onSpeechFinished?()
     }
 

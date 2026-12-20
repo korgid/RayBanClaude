@@ -58,6 +58,8 @@ struct ClaudeConfig: Codable, Equatable {
     var glassesGestures: Bool = false
     /// Keep the conversation open after an answer: ask follow-ups without saying "Hey Claude" again
     var conversationMode: Bool = true
+    /// Cut in while Claude is speaking: your voice stops the answer and the app listens
+    var bargeIn: Bool = true
     /// Power save: stop the microphone, camera and wake-word listening until the user taps to wake
     var powerSave: Bool = false
     /// How many seconds the open conversation keeps listening after an answer (then back to the wake word)
@@ -94,7 +96,7 @@ struct ClaudeConfig: Codable, Equatable {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, systemVoiceId, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
-        case glassesGestures, conversationMode, conversationTimeout, powerSave, monthlyBudgetUSD, costSaver
+        case glassesGestures, conversationMode, conversationTimeout, powerSave, monthlyBudgetUSD, costSaver, bargeIn
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
@@ -189,6 +191,7 @@ extension ClaudeConfig {
         keepScreenOn = try c.decodeIfPresent(Bool.self, forKey: .keepScreenOn) ?? defaults.keepScreenOn
         glassesGestures = try c.decodeIfPresent(Bool.self, forKey: .glassesGestures) ?? defaults.glassesGestures
         conversationMode = try c.decodeIfPresent(Bool.self, forKey: .conversationMode) ?? defaults.conversationMode
+        bargeIn = try c.decodeIfPresent(Bool.self, forKey: .bargeIn) ?? defaults.bargeIn
         conversationTimeout = try c.decodeIfPresent(Double.self, forKey: .conversationTimeout) ?? defaults.conversationTimeout
         powerSave = try c.decodeIfPresent(Bool.self, forKey: .powerSave) ?? defaults.powerSave
         monthlyBudgetUSD = try c.decodeIfPresent(Double.self, forKey: .monthlyBudgetUSD) ?? defaults.monthlyBudgetUSD

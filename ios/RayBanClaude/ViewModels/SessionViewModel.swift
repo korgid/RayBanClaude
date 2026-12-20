@@ -108,6 +108,10 @@ final class SessionViewModel: ObservableObject {
     private var streamBuffer = ""
     /// The current answer is already being spoken sentence by sentence
     private var streamSpeaking = false
+    /// The question that is being answered right now – cancelled when the user cuts in
+    private var directTask: Task<Void, Never>?
+    /// After cutting in, wait at most this often (× 100 ms) until the old answer has been dropped
+    private static let cancelWaitTries = 20
     /// Before a countdown, wait at most this often (× 100 ms) for the sentence being spoken
     private static let quietWaitTries = 80
     private static let quietWaitStep: UInt64 = 100_000_000
@@ -315,6 +319,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.configureElevenLabs(apiKey: config.elevenLabsAPIKey, voiceId: config.elevenLabsVoiceId)
         // Power save: no wake-word listening, no camera (until the user taps to wake)
         speechManager.wakeWordEnabled = config.wakeWordEnabled && !config.powerSave
+        speechManager.bargeInEnabled = config.bargeIn
         directClient.korean = config.speechLanguage.hasPrefix("ko")
         phoneActions.korean = config.speechLanguage.hasPrefix("ko")
         phoneActions.memory = config.memoryEnabled ? memory : nil
@@ -517,6 +522,10 @@ final class SessionViewModel: ObservableObject {
             } else {
                 self.startListening(noSpeechTimeout: self.followUpTimeout)
             }
+        }
+        // The user spoke into the answer: speech has stopped – drop the rest and listen
+        speechManager.onBargeIn = { [weak self] heard in
+            self?.handleBargeIn(heard)
         }
         // Listening ended without a command (silence, error) → back to standby
         speechManager.onListeningStopped = { [weak self] _ in
@@ -752,6 +761,21 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Cutting in
+
+    private func handleBargeIn(_ heard: String) {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        directTask?.cancel() // the rest of an answer that is still being written is not needed any more
+        do {
+            // Words already heard start the new command; after a bare "잠깐" the app waits for the question
+            try speechManager.startListening(mode: .command, noSpeechTimeout: heard.isEmpty ? followUpTimeout : nil, prefix: heard)
+            state = .listening
+            errorMessage = nil
+        } catch {
+            goIdle()
+        }
+    }
+
     // MARK: - Shortcut ("듣기 시작": Action button, Back Tap, Siri)
 
     /// Start listening right away, without the wake word – for noisy places where "AI 클로드" is not heard.
@@ -836,6 +860,14 @@ final class SessionViewModel: ObservableObject {
             goIdle()
             return
         }
+        // Cut in a moment ago: the old answer is being dropped – give it a moment
+        if isProcessing, directTask?.isCancelled == true {
+            var tries = 0
+            while isProcessing, tries < Self.cancelWaitTries {
+                try? await Task.sleep(nanoseconds: Self.quietWaitStep)
+                tries += 1
+            }
+        }
         guard !isProcessing else {
             notice = tr("Claude is still answering – wait a moment", "Claude가 아직 답하는 중이에요 – 잠시만요")
             goIdle()
@@ -869,7 +901,9 @@ final class SessionViewModel: ObservableObject {
 
         if currentRoute == .direct {
             let note = delay != nil && image != nil ? "\n(The app already counted down \(delay ?? 0) s and took the attached photo.)" : ""
-            await sendDirect(text: text + note, image: image)
+            let task = Task { await self.sendDirect(text: text + note, image: image) }
+            directTask = task
+            await task.value
         } else if viaChannel {
             do {
                 armWatchdog(replyTimeout: false)
@@ -962,6 +996,12 @@ final class SessionViewModel: ObservableObject {
             // A budget warning is spoken right after the answer
             let alert = pendingCostAlert
             pendingCostAlert = nil
+            if Task.isCancelled {
+                // The user cut in – nothing more is spoken
+                streamBuffer = ""
+                streamSpeaking = false
+                return
+            }
             if streamSpeaking {
                 // The first sentences are already being spoken – add the rest and close the stream
                 if answer.streamed {
@@ -980,7 +1020,8 @@ final class SessionViewModel: ObservableObject {
             }
         } catch {
             pendingCostAlert = nil
-            errorMessage = error.localizedDescription
+            // Cut in by the user: not an error
+            if !Task.isCancelled { errorMessage = error.localizedDescription }
             finishProcessing()
             streamBuffer = ""
             if streamSpeaking {

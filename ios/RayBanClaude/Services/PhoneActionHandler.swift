@@ -498,14 +498,19 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     /// otherwise (a wrong destination is worse than one more tap), its web page as the last resort.
     @discardableResult
     private func openRoute(to destination: String, travel: TravelMode) async -> RouteOutcome {
+        // KakaoMap's documented links carry the start (sp) and the search centre (p); without them the app
+        // may open with the bare map only. Start = where the iPhone is now.
+        let start = await locator.startPoint()
+        let from = start.map { "\($0.latitude),\($0.longitude)" }
         if let place = await coordinate(of: destination),
-           // Example: kakaomap://route?ep=37.4979,127.0276&by=FOOT (start = current position)
-           let url = URL(string: "kakaomap://route?ep=\(place.latitude),\(place.longitude)&by=\(travel.kakao)"),
+           // Example: kakaomap://route?sp=35.8562,128.4896&ep=37.4979,127.0276&by=FOOT
+           let url = URL(string: "kakaomap://route?\(from.map { "sp=\($0)&" } ?? "")ep=\(place.latitude),\(place.longitude)&by=\(travel.kakao)"),
            await UIApplication.shared.open(url) {
             return .route
         }
         var search = URLComponents(string: "kakaomap://search")
-        search?.queryItems = [URLQueryItem(name: "q", value: destination)]
+        // Example: kakaomap://search?q=한국댓와일러&p=35.8562,128.4896
+        search?.queryItems = [URLQueryItem(name: "q", value: destination)] + (from.map { [URLQueryItem(name: "p", value: $0)] } ?? [])
         if let url = search?.url, await UIApplication.shared.open(url) { return .search }
 
         var web = URLComponents(string: "https://map.kakao.com/")

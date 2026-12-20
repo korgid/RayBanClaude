@@ -39,6 +39,26 @@ final class LocationProvider: NSObject {
         return await Self.address(for: location)
     }
 
+    /// A position from the last minutes is good enough as the start of a route – no waiting for a new fix
+    private static let recentEnough: TimeInterval = 300
+
+    /// Where the route starts: the last known position when it is fresh, otherwise one new fix.
+    /// nil when the location is not allowed or cannot be found – the caller then goes on without it.
+    func startPoint() async -> CLLocationCoordinate2D? {
+        guard [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) else { return nil }
+        if let last = manager.location, abs(last.timestamp.timeIntervalSinceNow) < Self.recentEnough { return last.coordinate }
+        let location = try? await withCheckedThrowingContinuation { (continuation: CheckedContinuation<CLLocation, Error>) in
+            locationWaiter?.resume(throwing: LocationError.unavailable)
+            locationWaiter = continuation
+            manager.requestLocation()
+            Task { [weak self, timeout] in
+                try? await Task.sleep(nanoseconds: timeout)
+                self?.finish(.failure(LocationError.unavailable))
+            }
+        }
+        return location?.coordinate ?? manager.location?.coordinate
+    }
+
     private func finish(_ result: Result<CLLocation, Error>) {
         locationWaiter?.resume(with: result)
         locationWaiter = nil

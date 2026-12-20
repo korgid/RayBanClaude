@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import Combine
 import SwiftUI
 import UIKit
@@ -108,6 +109,11 @@ final class SessionViewModel: ObservableObject {
     private var streamBuffer = ""
     /// The current answer is already being spoken sentence by sentence
     private var streamSpeaking = false
+    /// Another app is playing audio (music): the glasses' touchpad then belongs to Meta's own controls
+    /// (play/pause, next track) – the app lets go of its gestures until the music stops
+    @Published private(set) var musicPlaying = false
+    private var musicTimer: Timer?
+    private static let musicCheckInterval: TimeInterval = 2
     /// The question that is being answered right now – cancelled when the user cuts in
     private var directTask: Task<Void, Never>?
     /// After cutting in, wait at most this often (× 100 ms) until the old answer has been dropped
@@ -150,6 +156,7 @@ final class SessionViewModel: ObservableObject {
             loadDemo()
         } else {
             rayBanManager.startMonitoringRegistration()
+            startMusicWatch()
             // The glasses take priority: if paired, they are the camera (iPhone only as a fallback)
             if rayBanManager.isRegistered { activeFrameSource = .rayBan }
             refreshReinstallReminder()
@@ -325,7 +332,7 @@ final class SessionViewModel: ObservableObject {
         phoneActions.memory = config.memoryEnabled ? memory : nil
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
-        rayBanManager.gesturesEnabled = config.glassesGestures
+        rayBanManager.gesturesEnabled = config.glassesGestures && !musicPlaying
         if config.powerSave, !DemoMode.isActive { enterPowerSave() }
     }
 
@@ -761,6 +768,21 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Music (touchpad goes back to Meta's controls while music plays)
+
+    private func startMusicWatch() {
+        musicTimer = Timer.scheduledTimer(withTimeInterval: Self.musicCheckInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkMusic() }
+        }
+    }
+
+    private func checkMusic() {
+        let playing = AVAudioSession.sharedInstance().isOtherAudioPlaying
+        guard playing != musicPlaying else { return }
+        musicPlaying = playing
+        rayBanManager.gesturesEnabled = config.glassesGestures && !playing
+    }
+
     // MARK: - Cutting in
 
     private func handleBargeIn(_ heard: String) {
@@ -810,7 +832,7 @@ final class SessionViewModel: ObservableObject {
     /// Like Meta AI: double tap → listen immediately (no wake word, even in the middle of an answer),
     /// capture button → photo and "What do you see?", back → cancel.
     private func handleGlassesGesture(_ gesture: GlassesGesture) {
-        guard activeFrameSource == .rayBan else { return }
+        guard activeFrameSource == .rayBan, !musicPlaying else { return }
         guard canTalk else {
             notice = usesKorean ? "연결되지 않았어요 – 설정에서 PC 없이 연결을 확인하세요" : "Not connected – set up \"No PC\""
             return

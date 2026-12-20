@@ -13,6 +13,8 @@ enum GlassesGesture: Equatable {
     case photo
     /// Back gesture: cancel the answer or listening (real glasses don't deliver it yet, according to Meta)
     case cancel
+    /// Four quick taps: toggle power save (wake the app, or put it to sleep)
+    case quadTap
 }
 
 /// Camera and gestures of the Ray-Ban Meta (Gen 1 and Gen 2) via the Meta Wearables DAT SDK 1.x.
@@ -874,21 +876,46 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         }
     }
 
+    /// Count rapid taps: four within `quadTapWindow` fire `.quadTap`; a lone double-tap falls back to `.listen`.
+    private func registerTap() {
+        tapCount += 1
+        tapResetTask?.cancel()
+        if tapCount >= 4 {
+            tapCount = 0
+            onGesture?(.quadTap)
+            return
+        }
+        let pending = tapCount
+        tapResetTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64((self?.quadTapWindow ?? 1.2) * 1_000_000_000))
+            guard let self, !Task.isCancelled, self.tapCount == pending else { return }
+            self.tapCount = 0
+            // No further taps came – treat it as the normal "listen" double tap
+            self.onGesture?(.listen)
+        }
+    }
+
     /// Translate a glasses gesture into the app's language. Everything is logged – how the real
     /// glasses split double press and swipe has not yet been measured on hardware.
+    /// Taps counted inside the quad-tap window
+    private var tapCount = 0
+    private var tapResetTask: Task<Void, Never>?
+    /// Four taps must arrive within this time to count as a quad tap
+    private let quadTapWindow: TimeInterval = 1.2
+
     private func handle(inputEvent event: InputEvent) {
         print("[Glasses] Gesture: \(event)")
         switch event {
         case .select:
-            // Double tap on the touchpad (single tap and hold stay with the system)
-            onGesture?(.listen)
+            // Double tap on the touchpad. Four quick taps = power-save toggle; a single double-tap = listen.
+            registerTap()
         case .capture(let pressType, _, _):
             // Short press only – hold and double press stay unused
             guard pressType == .shortPress else { return }
             onGesture?(.photo)
         case .button:
             // Action button (Oakley Meta Vanguard) like double tap
-            onGesture?(.listen)
+            registerTap()
         case .back:
             onGesture?(.cancel)
         case .nav, .drag:

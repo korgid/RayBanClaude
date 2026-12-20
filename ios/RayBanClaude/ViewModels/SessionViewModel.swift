@@ -315,7 +315,13 @@ final class SessionViewModel: ObservableObject {
         speechManager.stopSpeaking()
         speechManager.releaseMicrophone()
         cameraManager.stop()
-        rayBanManager.releaseCamera()
+        // Keep the glasses gesture session alive (lightweight, no camera stream) so four taps can wake the app;
+        // only release it when gestures are off or the glasses are not the active camera.
+        if config.glassesGestures, activeFrameSource == .rayBan {
+            rayBanManager.restoreGestureSession()
+        } else {
+            rayBanManager.releaseCamera()
+        }
         state = canTalk ? .idle : .disconnected
     }
 
@@ -725,11 +731,21 @@ final class SessionViewModel: ObservableObject {
     private func handleGlassesGesture(_ gesture: GlassesGesture) {
         guard activeFrameSource == .rayBan else { return }
         guard canTalk else {
-            notice = "Not connected – pair with the PC or set up \"No PC\""
+            notice = usesKorean ? "연결되지 않았어요 – 설정에서 PC 없이 연결을 확인하세요" : "Not connected – set up \"No PC\""
             return
         }
+        // Four taps toggle power save (wake / sleep) – works even while asleep
+        if gesture == .quadTap {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            togglePowerSave()
+            return
+        }
+        // While asleep, ignore every other gesture (four taps is the only way to wake with the glasses)
+        guard !config.powerSave else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         switch gesture {
+        case .quadTap:
+            break
         case .listen:
             startListening(noSpeechTimeout: gestureListenTimeout)
         case .photo:

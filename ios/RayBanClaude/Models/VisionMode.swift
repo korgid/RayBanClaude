@@ -114,7 +114,7 @@ struct VisionMode: Identifiable, Codable, Equatable {
         name: "Documents",
         icon: "doc.text.viewfinder",
         color: "#6366F1",
-        systemPrompt: "You read documents. Transcribe text accurately, read business cards (name, company, phone, email, address), break receipts down by line item and total, and recognize form fields and tables. For official Korean documents (공문, 기안, 허가증, 성적서) name the document type, issuer, date, validity and the key obligation. Give results concisely and in a structured way.",
+        systemPrompt: "You read documents. Transcribe text accurately, read business cards (name, company, phone, email, address), break receipts down by line item and total, and recognize form fields and tables. For official Korean documents (공문, 기안, 허가증, 성적서) name the document type, issuer, date, validity and the key obligation. When asked to review or explain a document (not just read it), go beyond the text: what the document is and why it exists, its key points, what the reader must know or do, and the background needed to judge it (legal basis with act and article when sure, usual limits, what is missing or unusual). Give results in a structured way.",
         quickActions: ["Read the document", "Copy the text", "Scan the receipt", "Read the business card"],
         isBuiltIn: true,
         nameKo: "문서 인식",

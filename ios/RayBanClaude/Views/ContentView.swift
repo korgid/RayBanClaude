@@ -429,15 +429,26 @@ struct ContentView: View {
     }
 
     private var meetingBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "waveform.badge.mic").foregroundStyle(Color.hudGold)
-            Text(viewModel.usesKorean ? "회의 브리핑 중 – 글로만 기록해요" : "Meeting briefing – text record only")
-                .font(.hudMono(11, weight: .medium))
-                .foregroundStyle(Color.hudInk)
-            Spacer()
-            Button(viewModel.usesKorean ? "끝내기" : "End") { viewModel.stopMeeting() }
-                .font(.hudMono(11, weight: .medium))
-                .foregroundStyle(Color.hudGold)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: "waveform.badge.mic").foregroundStyle(Color.hudGold)
+                Text(viewModel.usesKorean
+                     ? "회의 브리핑 중 · 받아쓴 말 \(viewModel.meetingHeardCount)개"
+                     : "Meeting briefing · \(viewModel.meetingHeardCount) pieces heard")
+                    .font(.hudMono(11, weight: .medium))
+                    .foregroundStyle(Color.hudInk)
+                Spacer()
+                Button(viewModel.usesKorean ? "끝내기" : "End") { viewModel.stopMeeting() }
+                    .font(.hudMono(11, weight: .medium))
+                    .foregroundStyle(Color.hudGold)
+            }
+            // The last words written down – proof that the app is really hearing the meeting
+            Text(viewModel.meetingLastHeard.isEmpty
+                 ? (viewModel.usesKorean ? "아직 들린 말이 없어요" : "Nothing heard yet")
+                 : viewModel.meetingLastHeard)
+                .font(.hudMono(11))
+                .foregroundStyle(Color.hudMuted)
+                .lineLimit(2)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

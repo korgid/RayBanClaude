@@ -30,6 +30,10 @@ struct PhoneAction: Identifiable {
     var destination: String?
     /// navigate: "car" (default), "walk" or "transit"
     var travelMode: String?
+    /// youtube: name of one of the user's registered playlists, as spoken
+    var playlist: String?
+    /// youtube playlist: start at a random video instead of the first
+    var shuffle: Bool?
 }
 
 struct RunningTimer: Identifiable, Equatable {
@@ -70,6 +74,8 @@ struct MessageDraft: Identifiable {
 struct ActionResult {
     let ok: Bool
     let message: String
+    /// Another app now plays sound (a YouTube playlist) – this app should step back right after confirming
+    var startedPlayback = false
 }
 
 // MARK: - Execution
@@ -158,6 +164,9 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         case .location:
             return await locate(label: action.label)
         case .youtube:
+            if action.playlist != nil || (action.text ?? "").isEmpty && (action.destination ?? "").isEmpty {
+                return await playPlaylist(named: action.playlist, shuffle: action.shuffle ?? false)
+            }
             return await openYouTube(query: action.text, link: action.destination)
         }
     }
@@ -191,6 +200,44 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         }
         let what = query.flatMap { $0.isEmpty ? nil : "“\($0)”" } ?? "the video"
         return ActionResult(ok: true, message: "YouTube opened with \(what)\(inApp ? "" : " (in Safari – the YouTube app is not installed)"). The sound plays through the glasses; tapping the video starts it.")
+    }
+
+    /// Starts one of the user's registered playlists in the YouTube app: from the first video, or from a random one.
+    /// Without a name (or with an unknown one) it answers with the registered names, so Claude can ask which.
+    private func playPlaylist(named name: String?, shuffle: Bool) async -> ActionResult {
+        let playlists = YouTubePlaylists.shared
+        guard !playlists.items.isEmpty else {
+            return ActionResult(ok: false, message: "No YouTube playlist is registered yet. The user adds them once under 설정 → 유튜브 재생목록 (name + share link); after that they start by voice.")
+        }
+        let known = playlists.names.joined(separator: ", ")
+        guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+            return ActionResult(ok: true, message: "Nothing was started. Ask the user which playlist to play. Registered playlists: \(known)")
+        }
+        guard let item = playlists.match(name) else {
+            return ActionResult(ok: false, message: "No registered playlist is called “\(name)”. Ask which one they mean. Registered playlists: \(known)")
+        }
+        guard UIApplication.shared.applicationState == .active else {
+            return ActionResult(ok: false, message: "YouTube can only be opened while the iPhone is unlocked with this app in front")
+        }
+        let videos = await playlists.videoIds(of: item)
+        let start = shuffle ? videos.randomElement() : videos.first
+        // Example: https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf (starts playing)
+        // Without a video (private playlist, no network): https://www.youtube.com/playlist?list=PL… (shows the list)
+        var target = URLComponents(string: start == nil ? "https://www.youtube.com/playlist" : "https://www.youtube.com/watch")
+        target?.queryItems = (start.map { [URLQueryItem(name: "v", value: $0)] } ?? []) + [URLQueryItem(name: "list", value: item.listId)]
+        guard let url = target?.url else { return ActionResult(ok: false, message: "YouTube could not be opened") }
+        let inApp = await UIApplication.shared.open(url, options: [.universalLinksOnly: true])
+        if !inApp {
+            guard await UIApplication.shared.open(url) else {
+                return ActionResult(ok: false, message: "YouTube could not be opened")
+            }
+        }
+        let place = inApp ? "the YouTube app" : "Safari (the YouTube app is not installed)"
+        guard start != nil else {
+            return ActionResult(ok: true, message: "The playlist “\(item.name)” is open in \(place), but it could not be started from here (the playlist is private or the network did not answer): one tap on the screen starts it. Setting the playlist to 일부 공개 in YouTube lets it start by voice.")
+        }
+        let how = shuffle ? "from a randomly chosen video (after it the playlist continues in its own order)" : "from its first video"
+        return ActionResult(ok: true, message: "The playlist “\(item.name)” is playing in \(place) \(how). The sound comes through the glasses; next/pause work on the glasses.", startedPlayback: true)
     }
 
     // MARK: Reminders (Reminders app)

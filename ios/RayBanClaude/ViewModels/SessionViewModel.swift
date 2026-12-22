@@ -92,6 +92,8 @@ final class SessionViewModel: ObservableObject {
     /// Shown in the meeting banner, so it is visible that the app really hears the meeting
     @Published private(set) var meetingHeardCount = 0
     @Published private(set) var meetingLastHeard = ""
+    /// A YouTube playlist started in this turn: after the short confirmation the app steps back completely
+    private var playbackStarted = false
     /// The "shown only, not spoken" note is written once per meeting
     private var meetingSpeakerWarned = false
     /// Pictures picked on the screen – they go out with the next question
@@ -639,6 +641,14 @@ final class SessionViewModel: ObservableObject {
             if self.stallAnswerPending {
                 self.startListening(noSpeechTimeout: Self.stallAnswerTimeout)
                 return
+            }
+            // A playlist was just started: hand the sound to YouTube at once – no follow-up window, no end notice
+            if self.playbackStarted {
+                self.playbackStarted = false
+                if !self.meeting.isActive {
+                    self.releaseEverything()
+                    return
+                }
             }
             // During a meeting: straight back to transcribing, no follow-up question
             if self.meeting.isActive {
@@ -1544,9 +1554,12 @@ final class SessionViewModel: ObservableObject {
                 number: input["number"] as? String,
                 text: input["text"] as? String,
                 destination: input["destination"] as? String,
-                travelMode: input["travel_mode"] as? String
+                travelMode: input["travel_mode"] as? String,
+                playlist: input["playlist"] as? String,
+                shuffle: (input["shuffle"] as? NSNumber)?.boolValue
             )
             let result = await phoneActions.handle(action)
+            if kind == .youtube, result.ok, action.playlist != nil { playbackStarted = result.startedPlayback }
             transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + result.message))
             return DirectClaudeClient.ToolOutput(text: result.message, isError: !result.ok)
         case "notebook":

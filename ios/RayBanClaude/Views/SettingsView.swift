@@ -24,6 +24,7 @@ struct SettingsView: View {
                     appearanceSection
                     memorySection
                     meetingSection
+                    youTubeSection
                     modesSection
                     cameraSection
                     rayBanSection
@@ -261,6 +262,24 @@ struct SettingsView: View {
     }
 
     // MARK: - Memory
+
+    private var youTubeSection: some View {
+        Section {
+            NavigationLink {
+                YouTubePlaylistsView(playlists: YouTubePlaylists.shared)
+            } label: {
+                LabeledContent {
+                    Text(tr("\(YouTubePlaylists.shared.items.count) playlists", "\(YouTubePlaylists.shared.items.count)개"))
+                } label: {
+                    Label(tr("YouTube playlists", "유튜브 재생목록"), systemImage: "play.rectangle")
+                }
+            }
+        } header: {
+            HUDLabel(tr("YouTube", "유튜브"))
+        } footer: {
+            Text(tr("Register a playlist once, then say \"play favourite instrumentals\".", "재생목록을 한 번 등록해 두면 “좋아하는 연주곡 틀어 줘”라고 말해서 재생해요."))
+        }
+    }
 
     private var memorySection: some View {
         Section {

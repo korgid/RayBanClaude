@@ -1,0 +1,19 @@
+name = "glasses-claude-bridge"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# From the Meta dashboard: WhatsApp → API Setup → "Phone number ID" of the test number
+PHONE_NUMBER_ID = ""
+# Your own WhatsApp number with country code, digits only (e.g. 821012345678) – only this number is answered
+ALLOWED_NUMBER = ""
+# The version shown in the sample request of the Meta dashboard (e.g. the "v…" part of graph.facebook.com/v…/…)
+GRAPH_VERSION = ""
+CLAUDE_MODEL = "claude-haiku-5-5"
+MAX_REPLY_CHARS = "130"
+
+# Secrets are never written here. Set them with:
+#   npx wrangler secret put ANTHROPIC_API_KEY
+#   npx wrangler secret put WHATSAPP_TOKEN
+#   npx wrangler secret put WHATSAPP_APP_SECRET
+#   npx wrangler secret put VERIFY_TOKEN

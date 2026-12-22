@@ -109,7 +109,7 @@ async function askClaude(env, question, image) {
     }),
   });
   if (!response.ok) {
-    console.log("anthropic status", response.status);
+    console.log("anthropic status", response.status, (await response.text()).slice(0, 300));
     return null;
   }
   const data = await response.json();
@@ -123,7 +123,8 @@ async function sendReply(env, to, text) {
     headers: { "content-type": "application/json", authorization: `Bearer ${env.WHATSAPP_TOKEN}` },
     body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body: text } }),
   });
-  if (!response.ok) console.log("whatsapp send status", response.status);
+  console.log("whatsapp send status", response.status);
+  if (!response.ok) console.log("whatsapp send error", (await response.text()).slice(0, 300));
 }
 
 const failureText = "지금은 답을 가져오지 못했어요. 잠시 뒤에 다시 물어봐 주세요.";
@@ -131,10 +132,18 @@ const photoQuestion = "이 사진에 무엇이 보이는지 한 문장으로 알
 
 async function handleMessage(env, message) {
   // Only the owner's own number is ever answered – nobody else can spend the API budget
-  if (digits(message.from) !== digits(env.ALLOWED_NUMBER)) return;
+  // Diagnostics never contain the number itself or the message text – only lengths and types
+  if (digits(message.from) !== digits(env.ALLOWED_NUMBER)) {
+    console.log("skipped: sender is not the allowed number", "sender digits", digits(message.from).length, "allowed digits", digits(env.ALLOWED_NUMBER).length, "same ending", digits(message.from).slice(-4) === digits(env.ALLOWED_NUMBER).slice(-4));
+    return;
+  }
   const isText = message.type === "text";
   const isImage = message.type === "image";
-  if (!isText && !isImage) return;
+  if (!isText && !isImage) {
+    console.log("skipped: message type", String(message.type));
+    return;
+  }
+  console.log("answering a message of type", message.type);
   const image = isImage ? await loadImage(env, message.image && message.image.id) : null;
   const question = isText ? (message.text && message.text.body) || "" : (message.image && message.image.caption) || photoQuestion;
   if (!question.trim() || (isImage && !image)) {
@@ -172,6 +181,8 @@ export default {
       return json({ ok: false }, 400);
     }
     const messages = (payload.entry || []).flatMap((entry) => entry.changes || []).flatMap((change) => (change.value && change.value.messages) || []);
+    const fields = (payload.entry || []).flatMap((entry) => entry.changes || []).map((change) => `${change.field}:${Object.keys(change.value || {}).join("+")}`);
+    console.log("webhook", fields.join(" | "), "messages", messages.length);
     // Answer Meta at once (it repeats a webhook that is slow); the work continues in the background
     ctx.waitUntil(Promise.all(messages.map((message) => handleMessage(env, message).catch((error) => console.log("handle failed", String(error))))));
     return json({ ok: true });

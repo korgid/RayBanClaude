@@ -10,7 +10,10 @@ ALLOWED_NUMBER = ""
 # The version shown in the sample request of the Meta dashboard (e.g. the "v…" part of graph.facebook.com/v…/…)
 GRAPH_VERSION = ""
 CLAUDE_MODEL = "claude-haiku-5-5"
+# Characters per message. The glasses read a short message aloud and only announce a long one – try 130, 200, 300
 MAX_REPLY_CHARS = "130"
+# A longer answer is sent as up to this many messages in a row (1 = a single message)
+MAX_PARTS = "1"
 
 # Secrets are never written here. Set them with:
 #   npx wrangler secret put ANTHROPIC_API_KEY

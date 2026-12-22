@@ -13,6 +13,8 @@ Experimental. It was checked against mocked WhatsApp and Claude endpoints only â
 ## Limits
 
 - One question, one short answer (about 130 characters â€“ longer messages are only announced, not read).
+  `MAX_REPLY_CHARS` and `MAX_PARTS` in `wrangler.toml` let you test how much the glasses really read:
+  raise the length of one message, or send a longer answer as several messages in a row.
 - The voice is Meta's, the wake word is always "Hey Meta".
 - Questions and photos pass through WhatsApp/Meta, this Worker and the Claude API.
 - Only the number in `ALLOWED_NUMBER` is answered.

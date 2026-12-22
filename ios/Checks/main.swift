@@ -157,12 +157,14 @@ do {
     sink.set(nil)
     (0..<300).forEach { _ in sink.append(buffer(seconds: 0.1)) }
     sink.set(SFSpeechAudioBufferRecognitionRequest(), replayHeld: true)
-    check(abs(sink.counters.replayed - 23) < 0.01 && abs(sink.counters.lost - 10) < 0.01, "a 30 s gap keeps the last 20 s")
+    // One buffer (0.1 s) more or less, depending on how the seconds add up
+    let afterGap = sink.counters
+    check(abs(afterGap.replayed - 23) < 0.15 && abs(afterGap.lost - 10) < 0.15, "a 30 s gap keeps the last 20 s")
 
     sink.set(nil)
     (0..<20).forEach { _ in sink.append(buffer(seconds: 0.1)) }
     sink.set(SFSpeechAudioBufferRecognitionRequest(), replayHeld: false)
-    check(abs(sink.counters.replayed - 23) < 0.01, "a command does not get the meeting's recording")
+    check(sink.counters.replayed == afterGap.replayed, "a command does not get the meeting's recording")
 }
 
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")

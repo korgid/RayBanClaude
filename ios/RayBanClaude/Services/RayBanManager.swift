@@ -121,13 +121,13 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     private let hfpSettleDelay: UInt64 = 2_000_000_000       // 2 s according to the Meta docs
     private let photoTimeout: UInt64 = 12_000_000_000         // 12 s
     /// How long the camera stays on after a photo (for quick follow-up questions), then it switches off
-    private let cameraKeepAlive: UInt64 = 15_000_000_000      // 15 s
+    private let cameraKeepAlive: UInt64 = 5_000_000_000       // 5 s – the light on the glasses goes out soon after the photo
     /// Wait at most this long for a running stream
     private let streamReadyTimeout: TimeInterval = 15
     /// Camera restart on the running session – then fall back: rebuild the session
     private let cameraRestartTimeout: TimeInterval = 8
     /// Let the exposure settle briefly after the camera starts
-    private let exposureSettleDelay: UInt64 = 400_000_000      // 0.4 s
+    private let exposureSettleDelay: UInt64 = 1_000_000_000    // 1 s – brightness and focus have settled
     /// A photo that is nearly black is retried this many times, after `blackRetryDelay`
     private let blackPhotoRetries = 2
     private let blackRetryDelay: UInt64 = 1_000_000_000        // 1 s
@@ -347,22 +347,76 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         }
     }
 
+    /// The last capture was only a video frame (the glasses delivered no photo) – too coarse for small text
+    private(set) var lastCaptureWasFrame = false
+    /// A second shot must not hold up the answer for long
+    private let secondShotTimeout: UInt64 = 4_000_000_000
+    private var photoGeneration = 0
+    private static let sharpnessProbeSize = 384
+
+    /// Two shots, the sharper one wins (a moving head blurs one of them easily). No photo at all → one more
+    /// try, and only then the video frame as the fallback.
     private func takePhoto() async -> Data? {
-        guard let stream = camera?.stream, stream.state == .streaming else { return latestFrame }
+        var still = await takeStill(timeout: photoTimeout)
+        if let first = still {
+            if let second = await takeStill(timeout: secondShotTimeout), Self.sharpness(second) > Self.sharpness(first) {
+                still = second
+            }
+        } else {
+            still = await takeStill(timeout: secondShotTimeout)
+        }
+        lastCaptureWasFrame = still == nil
+        return still ?? latestFrame
+    }
+
+    /// One photo from the glasses; nil if the camera is not streaming or nothing arrives in time
+    private func takeStill(timeout: UInt64) async -> Data? {
+        guard let stream = camera?.stream, stream.state == .streaming else { return nil }
         photoWaiter?.resume(returning: nil)
-        let photo: Data? = await withCheckedContinuation { continuation in
+        photoWaiter = nil
+        photoGeneration += 1
+        let generation = photoGeneration
+        return await withCheckedContinuation { continuation in
             photoWaiter = continuation
             if !stream.capturePhoto(format: .jpeg) {
                 resolvePhoto(nil)
                 return
             }
-            Task { [weak self, photoTimeout] in
-                try? await Task.sleep(nanoseconds: photoTimeout)
-                self?.resolvePhoto(nil)
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: timeout)
+                // Only this shot's own timer may give up – not the timer of an earlier shot
+                guard let self, self.photoGeneration == generation else { return }
+                self.resolvePhoto(nil)
             }
         }
-        // A photo from the glasses wins; the video frame is only the fallback
-        return photo ?? latestFrame
+    }
+
+    /// Mean squared brightness step between neighbouring pixels – higher means sharper
+    private static func sharpness(_ data: Data) -> Double {
+        guard let cgImage = UIImage(data: data)?.cgImage else { return 0 }
+        let side = sharpnessProbeSize
+        var pixels = [UInt8](repeating: 0, count: side * side)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(),
+                bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else { return false }
+            context.interpolationQuality = .low
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard drawn else { return 0 }
+        var total = 0.0
+        for y in 0..<(side - 1) {
+            for x in 0..<(side - 1) {
+                let here = Double(pixels[y * side + x])
+                let right = Double(pixels[y * side + x + 1]) - here
+                let below = Double(pixels[(y + 1) * side + x]) - here
+                total += right * right + below * below
+            }
+        }
+        return total / Double((side - 1) * (side - 1))
     }
 
     private func resolvePhoto(_ data: Data?) {

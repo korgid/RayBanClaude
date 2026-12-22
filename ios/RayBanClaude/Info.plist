@@ -50,6 +50,8 @@
 	<string>“내일 9시에 ○○ 알려 줘”처럼 말하면 미리 알림 앱에 항목을 만들어요.</string>
 	<key>NSRemindersUsageDescription</key>
 	<string>“내일 9시에 ○○ 알려 줘”처럼 말하면 미리 알림 앱에 항목을 만들어요.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>“사진첩 최근 사진 봐 줘”라고 하면 가장 최근 사진을 읽어 Claude에게 보여 줘요. 앱이 사진을 따로 보관하지 않아요.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>“사진 찍어 줘”라고 하면 안경으로 찍은 사진을 사진 보관함에 저장해요.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

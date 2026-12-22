@@ -1,11 +1,13 @@
 import SwiftUI
 import AVFoundation
+import PhotosUI
 
 struct ContentView: View {
     @ObservedObject var viewModel: SessionViewModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var showSettings = false
     @State private var textInput = ""
+    @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var hasRequestedPermissions = false
     @State private var showQuickActions = false
     private let appearanceClock = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
@@ -489,11 +491,40 @@ struct ContentView: View {
 
     private var textInputBar: some View {
         HStack(spacing: 8) {
-            Text("›")
-                .font(.hudMono(17, weight: .bold))
-                .foregroundStyle(Color.hudCyan)
-                .hudGlow(radius: 4)
-                .accessibilityHidden(true)
+            // Pictures from the photo library go out with the next question (typed or spoken)
+            PhotosPicker(selection: $pickedPhotos, maxSelectionCount: SessionViewModel.maxAttachedPhotos, matching: .images) {
+                Image(systemName: viewModel.attachedPhotos.isEmpty ? "photo.on.rectangle" : "photo.fill.on.rectangle.fill")
+                    .font(.system(size: 17))
+                    .foregroundStyle(Color.hudCyan)
+                    .frame(width: 30, height: 30)
+            }
+            .accessibilityLabel(tr("Attach pictures", "사진 올리기"))
+            .onChange(of: pickedPhotos) { _, items in
+                guard !items.isEmpty else { return }
+                Task {
+                    var photos: [Data] = []
+                    for item in items {
+                        if let data = try? await item.loadTransferable(type: Data.self), let jpeg = PhotoLibrary.jpeg(data) {
+                            photos.append(jpeg)
+                        }
+                    }
+                    viewModel.attachPhotos(photos)
+                    pickedPhotos = []
+                }
+            }
+            if !viewModel.attachedPhotos.isEmpty {
+                Button {
+                    viewModel.clearAttachedPhotos()
+                } label: {
+                    Text(viewModel.usesKorean ? "\(viewModel.attachedPhotos.count)장 ✕" : "\(viewModel.attachedPhotos.count) ✕")
+                        .font(.hudMono(11, weight: .medium))
+                        .foregroundStyle(Color.hudInk)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(Color.hudLine, in: Capsule())
+                }
+                .accessibilityLabel(tr("Remove attached pictures", "올린 사진 빼기"))
+            }
             TextField(tr("Message", "메시지"), text: $textInput,
                       prompt: Text(tr("Message …", "메시지 입력…")).foregroundStyle(Color.hudMuted), axis: .vertical)
                 .lineLimit(1...4)
@@ -508,7 +539,7 @@ struct ContentView: View {
                     textInput = newValue.replacingOccurrences(of: "\n", with: "")
                     sendTextInput()
                 }
-            if !textInput.isEmpty {
+            if !textInput.isEmpty || !viewModel.attachedPhotos.isEmpty {
                 Button(action: sendTextInput) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 14, weight: .bold))

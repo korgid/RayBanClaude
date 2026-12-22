@@ -92,6 +92,18 @@ final class SessionViewModel: ObservableObject {
     /// Shown in the meeting banner, so it is visible that the app really hears the meeting
     @Published private(set) var meetingHeardCount = 0
     @Published private(set) var meetingLastHeard = ""
+    /// Pictures picked on the screen – they go out with the next question
+    @Published private(set) var attachedPhotos: [Data] = []
+    static let maxAttachedPhotos = 4
+
+    func attachPhotos(_ photos: [Data]) {
+        attachedPhotos = Array(photos.prefix(Self.maxAttachedPhotos))
+    }
+
+    func clearAttachedPhotos() {
+        attachedPhotos = []
+    }
+
     /// A question typed during a meeting is answered in writing only – nothing is read aloud into the meeting
     private var silentAnswer = false
     private static let meetingContextChars = 2500
@@ -500,10 +512,8 @@ final class SessionViewModel: ObservableObject {
             .sink { [weak self] text in
                 guard let self else { return }
                 self.currentTranscription = text
-                // Wake the camera while the question is still being spoken ("What does it say on the …") – saves waiting time
-                if self.speechManager.listenMode == .command, VisionIntent.needsImage(text) {
-                    self.activeSource.prepareCapture()
-                }
+                // The camera is no longer woken while the question is still being spoken: the light on the
+                // glasses must not come on before the app has announced the photo.
             }
             .store(in: &cancellables)
 
@@ -642,36 +652,66 @@ final class SessionViewModel: ObservableObject {
         speechManager.onListeningStopped = { [weak self] _ in
             self?.stallAnswerPending = false // no answer to "종료할까요?" → keep waiting
             guard let self, self.state == .listening else { return }
-            self.endConversation()
+            self.endConversation(.silence)
         }
     }
 
     /// Words that end the conversation by voice ("종료", "그만") – compared without spaces and punctuation
     private static let endWords: Set<String> = ["종료", "종료해", "종료해줘", "종료할게", "대화종료", "끝", "끝내", "끝내줘",
                                                 "그만", "그만해", "그만해줘", "꺼줘", "이제됐어", "stop", "quit", "goodbye", "bye"]
-    private static let endAnnounceStep: UInt64 = 150_000_000
-    private static let endAnnounceTries = 30
+    private static let noticeStep: UInt64 = 150_000_000
+    /// A notice is waited for at most this often (× 150 ms)
+    private static let noticeMaxTries = 110
+    private static let endExplainedKey = "RayBanClaudeEndExplainedDay"
 
     private static func isEndCommand(_ text: String) -> Bool {
         let compact = String(String.UnicodeScalarView(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
         return endWords.contains(compact)
     }
 
+    /// Say a short notice and wait until it has been spoken to the end
+    private func sayAndWait(_ text: String) async {
+        speechManager.sayBriefly(text)
+        var tries = 0
+        repeat {
+            try? await Task.sleep(nanoseconds: Self.noticeStep)
+            tries += 1
+        } while speechManager.isBriefSpeaking && tries < Self.noticeMaxTries
+    }
+
+    enum EndReason {
+        case silence
+        case asked
+    }
+
+    /// Why the conversation ends and what that means; how to start again is explained once a day
+    /// (the full text takes about ten seconds, and the music waits that long).
+    /// The Siri trigger words themselves are not spoken – the iPhone would hear them and call Siri.
+    private func endLine(_ reason: EndReason) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        let today = formatter.string(from: Date())
+        let explain = UserDefaults.standard.string(forKey: Self.endExplainedKey) != today
+        if explain { UserDefaults.standard.set(today, forKey: Self.endExplainedKey) }
+        let why = reason == .silence
+            ? tr("You said nothing more, so I am ending the conversation.", "말씀이 없어 대화를 종료합니다.")
+            : tr("Ending the conversation as you asked.", "요청하신 대로 대화를 종료합니다.")
+        let what = tr("Microphone and voice are switched off.", "마이크와 음성을 끕니다.")
+        let how = tr("To start again, tap the back of the iPhone or ask Siri for the glasses app.",
+                     "다시 시작하려면 휴대폰 뒷면을 두드리거나, 시리에게 안경 클로드를 불러 달라고 하세요.")
+        return explain ? "\(why) \(what) \(how)" : "\(why) \(what)"
+    }
+
     /// The conversation is over (silence after an answer, or "종료"): say so first, then let go of
     /// microphone, audio and glasses. The app itself stays open in the background, holding nothing.
-    private func endConversation() {
+    private func endConversation(_ reason: EndReason) {
         guard !isProcessing, !meeting.isActive, !speechManager.isSpeaking else { goIdle(); return }
         speechManager.stopListening()
         state = canTalk ? .idle : .disconnected
-        let line = tr("Ending the conversation.", "대화를 종료할게요.")
+        let line = endLine(reason)
         transcript.append(TranscriptMessage(role: .system, text: "⏹ \(line)"))
-        speechManager.sayBriefly(line)
         Task { [weak self] in
-            var tries = 0
-            repeat {
-                try? await Task.sleep(nanoseconds: Self.endAnnounceStep)
-                tries += 1
-            } while self?.speechManager.isBriefSpeaking == true && tries < Self.endAnnounceTries
+            await self?.sayAndWait(line)
             // Called again in the meantime? Then the new conversation keeps everything.
             guard let self, self.state == .idle || self.state == .disconnected,
                   !self.speechManager.isListening, !self.speechManager.isSpeaking, !self.isProcessing else { return }
@@ -1074,6 +1114,14 @@ final class SessionViewModel: ObservableObject {
             wakeFromPowerSave()
             speechManager.stopSpeaking()
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            // Say that the app is there – then the chime marks the moment to speak
+            if !meeting.isActive, !isProcessing, state != .listening {
+                let line = tr("The app is running. Waiting for your question.", "앱이 실행되었습니다. 질문을 기다리고 있습니다.")
+                transcript.append(TranscriptMessage(role: .system, text: "▶︎ \(line)"))
+                takeAudio()
+                await sayAndWait(line)
+                Chime.shared.play()
+            }
             startListening(noSpeechTimeout: gestureListenTimeout)
         }
     }
@@ -1123,7 +1171,9 @@ final class SessionViewModel: ObservableObject {
     // MARK: - Sending
 
     func sendText(_ text: String) async {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Pictures without a question: ask for an explanation
+        if trimmed.isEmpty, !attachedPhotos.isEmpty { trimmed = tr("Explain these pictures.", "이 사진을 설명해 줘.") }
         guard !trimmed.isEmpty else { return }
         silentAnswer = meeting.isActive
         await handleUserSpeech(trimmed)
@@ -1175,7 +1225,7 @@ final class SessionViewModel: ObservableObject {
         }
         // "종료" / "그만" on its own ends the conversation – it is not a question for Claude
         if !stallAnswerPending, !isProcessing, Self.isEndCommand(text) {
-            endConversation()
+            endConversation(.asked)
             return
         }
         // Answer to "응답이 없어요. 종료할까요?"
@@ -1219,19 +1269,41 @@ final class SessionViewModel: ObservableObject {
         processingRoute = currentRoute
         errorMessage = nil
         goIdle() // while Claude is thinking, the app keeps responding to "Hey Claude"
+        // Pictures picked on the screen, or the latest one from the photo library when asked for by voice
+        let uploads = attachedPhotos
+        attachedPhotos = []
+        let fromLibrary = uploads.isEmpty && PhotoLibrary.asksForLatest(text)
+        let libraryPhoto = fromLibrary ? await PhotoLibrary.latest(screenshotsOnly: PhotoLibrary.asksForScreenshot(text)) : nil
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
-        let needsImage = VisionIntent.needsImage(text)
+        let needsImage = uploads.isEmpty && !fromLibrary && VisionIntent.needsImage(text)
         // Let the user know the app is working (silence otherwise looks like it froze):
         // a short beep repeats like a ringing tone until the answer starts
         if !musicYield, !silentAnswer { Chime.shared.startWorkingBeep() } // not over the user's music, not into a meeting
         // “in 3 seconds” / “3초 뒤에” → count down aloud first
         let delay = needsImage ? CaptureTiming.delay(in: text) : nil
         if let delay { await countdown(delay) }
-        let image = needsImage ? await photoForQuestion() : nil
+        let image = needsImage ? await photoForQuestion() : (libraryPhoto ?? uploads.first)
+        // The photo notice and the countdown silence the beep – it comes back while Claude reads the picture
+        if needsImage, isProcessing, !musicYield, !silentAnswer { Chime.shared.startWorkingBeep() }
+
+        var pictureNote = ""
+        if !uploads.isEmpty {
+            transcript.append(TranscriptMessage(role: .system, text: usesKorean ? "🖼 사진 \(uploads.count)장을 함께 보냈어요" : "🖼 \(uploads.count) picture(s) attached"))
+            pictureNote = "\n(The \(uploads.count) attached picture(s) were picked by the user from the iPhone photo library - not a live view.)"
+        } else if fromLibrary, libraryPhoto != nil {
+            transcript.append(TranscriptMessage(role: .system, text: usesKorean ? "🖼 사진첩의 가장 최근 사진을 보냈어요" : "🖼 Latest picture from the photo library sent"))
+            pictureNote = "\n(The attached picture is the most recent one from the iPhone photo library - not a live view.)"
+        } else if fromLibrary {
+            notice = tr("No access to the photo library – allow full access to Photos in the iPhone settings", "사진첩을 읽을 수 없어요 – 아이폰 설정에서 사진 접근을 ‘전체 접근’으로 허용해 주세요")
+            pictureNote = "\n(The user asked for a picture from the iPhone photo library, but the app has no access to it or it is empty. Tell them to allow full access to Photos for this app in the iPhone settings.)"
+        } else if needsImage, image != nil, activeFrameSource == .rayBan, rayBanManager.lastCaptureWasFrame {
+            pictureNote = "\n(The glasses delivered no photo, only a low-resolution video frame: small text may be unreadable - say so instead of guessing.)"
+        }
 
         if currentRoute == .direct {
             let note = delay != nil && image != nil ? "\n(The app already counted down \(delay ?? 0) s and took the attached photo.)" : ""
-            let task = Task { await self.sendDirect(text: text + note + self.meetingNote(typed: self.silentAnswer), image: image) }
+            let question = text + note + pictureNote + meetingNote(typed: silentAnswer)
+            let task = Task { await self.sendDirect(text: question, image: image, moreImages: Array(uploads.dropFirst())) }
             directTask = task
             await task.value
         } else if viaChannel {
@@ -1252,7 +1324,10 @@ final class SessionViewModel: ObservableObject {
         guard seconds > 0 else { return }
         Chime.shared.stopWorkingBeep()
         await waitForSpeechQuiet() // do not count down over a sentence that is still being spoken
-        if activeFrameSource == .rayBan { rayBanManager.prepareCapture() }
+        if activeFrameSource == .rayBan, !rayBanManager.isRunning {
+            await announceCamera()
+            rayBanManager.prepareCapture()
+        }
         let korean = usesKorean
         for number in stride(from: min(seconds, CaptureTiming.maxDelay), through: 1, by: -1) {
             speechManager.sayBriefly(CaptureTiming.spoken(number, korean: korean))
@@ -1283,16 +1358,34 @@ final class SessionViewModel: ObservableObject {
     /// Take a fresh photo and remember it as "the photo from just now". Glasses first – if they can't right now,
     /// the iPhone camera steps in (if the app is open).
     private func takePhoto() async -> Data? {
+        // The light on the glasses comes on with the camera – say so before, not after
+        if activeFrameSource == .rayBan, !rayBanManager.isRunning { await announceCamera() }
         var captured = await activeSource.capturePhoto()
+        var viaGlasses = activeFrameSource == .rayBan
         if captured == nil, activeFrameSource == .rayBan, let fallback = await iPhoneFallbackPhoto() {
             notice = tr("Glasses not ready – photo with the iPhone camera", "안경이 준비되지 않아 아이폰 카메라로 찍어요")
             captured = fallback
+            viaGlasses = false
         }
         guard let photo = captured else { return nil }
         lastPhoto = (photo, Date())
         Chime.shared.playShutter()
-        transcript.append(TranscriptMessage(role: .system, text: usesKorean ? "📸 사진을 찍었어요" : "📸 Photo sent to Claude"))
+        // Size in the transcript: shows afterwards whether Claude got a real photo or only a coarse frame
+        let size = UIImage(data: photo).map { " (\(Int($0.size.width))×\(Int($0.size.height)))" } ?? ""
+        transcript.append(TranscriptMessage(role: .system, text: (usesKorean ? "📸 사진을 찍었어요" : "📸 Photo sent to Claude") + size))
+        if viaGlasses, rayBanManager.lastCaptureWasFrame {
+            transcript.append(TranscriptMessage(role: .system, text: tr(
+                "⚠️ The glasses delivered no photo – a coarse video frame was used; small text may be unreadable",
+                "⚠️ 안경이 사진을 주지 못해 화질이 낮은 화면으로 대신했어요 – 작은 글씨는 읽기 어려울 수 있어요")))
+        }
         return photo
+    }
+
+    /// "사진을 찍겠습니다. 안경 표시등이 켜집니다." – spoken to the end before the camera (and its light) starts
+    private func announceCamera() async {
+        Chime.shared.stopWorkingBeep()
+        await waitForSpeechQuiet()
+        await sayAndWait(tr("Taking a photo. The light on the glasses comes on.", "사진을 찍겠습니다. 안경 표시등이 켜집니다."))
     }
 
     /// Fallback photo with the iPhone camera (only when the app is in the foreground – otherwise iOS blocks the camera)
@@ -1313,12 +1406,12 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// No PC: directly to the Claude API; phone actions and photos run locally
-    private func sendDirect(text: String, image: Data?) async {
+    private func sendDirect(text: String, image: Data?, moreImages: [Data] = []) async {
         streamBuffer = ""
         streamSpeaking = false
         armStallWatch()
         do {
-            let answer = try await directClient.ask(text, image: image, mode: modeManager.activeMode, config: directConfig,
+            let answer = try await directClient.ask(text, image: image, moreImages: moreImages, mode: modeManager.activeMode, config: directConfig,
                                                     memory: config.memoryEnabled ? memory.texts : nil) { [weak self] name, input in
                 await self?.executeDirectTool(name: name, input: input)
                     ?? DirectClaudeClient.ToolOutput(text: "App not available", isError: true)

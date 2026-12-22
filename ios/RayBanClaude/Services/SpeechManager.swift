@@ -213,7 +213,6 @@ final class SpeechManager: NSObject, ObservableObject {
         setLanguage(languageCode)
         observeEngine()
     }
-    }
 
     /// Glasses connected/disconnected, phone call, etc.: the input format changes, the recording must be set up again
     private func observeEngine() {

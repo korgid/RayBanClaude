@@ -214,13 +214,17 @@ final class MeetingBriefer: ObservableObject {
         \(sharedIntro)
 
         Your one job: explain difficult terms the moment they come up.
-        A term is any abbreviation, acronym, unit, technical term, jargon, foreign word, name of a law, standard or \
-        method, or scholarly concept in NEW (examples: ppm, TWA, LEL, MSDS, 성악설). Explain each one once, even when a \
-        specialist in the room would know it - the user wants the reminder. Speech recognition often writes such words \
-        by sound ("피피엠" = ppm, "엘이엘" = LEL): recognize them and use the usual spelling as the term.
+        The yardstick: would an ordinary Korean middle-school student (중학생) understand this word without help? \
+        If not, explain it - even when every specialist in the room knows it; the user wants the reminder. That covers \
+        abbreviations, acronyms, units, technical and legal terms, jargon, foreign words, 한자어 that are not everyday \
+        words, names of laws, standards and methods, and scholarly concepts (examples: ppm, TWA, LEL, MSDS, 성악설, \
+        허용기준, 유해인자, 도급). Words a middle-school student uses or reads every day are never explained. \
+        Explain each term once. Speech recognition often writes such words by sound ("피피엠" = ppm, "엘이엘" = LEL): \
+        recognize them and use the usual spelling as the term.
         The explanation is ONE short sentence of at most about 25 Korean characters or 12 English words: what it is, \
-        or for a unit or limit value what it measures. No examples, no history, no second sentence.
-        Do not explain plain everyday words or terms listed as already explained.
+        or for a unit or limit value what it measures - in words a middle-school student understands. No examples, \
+        no history, no second sentence.
+        Do not explain terms listed as already explained.
 
         Output format - nothing else, no Markdown:
         SKIP

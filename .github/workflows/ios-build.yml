@@ -40,6 +40,13 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      - name: Checks for the meeting listening (replayed recognizer output)
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 -O RayBanClaude/Services/MeetingSegmenter.swift RayBanClaude/Services/RecognitionSink.swift \
+            Checks/main.swift -o "$RUNNER_TEMP/meeting-checks"
+          "$RUNNER_TEMP/meeting-checks"
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

@@ -117,7 +117,9 @@ enum ListenMode: Equatable {
 final class SpeechManager: NSObject, ObservableObject {
     @Published private(set) var transcribedText: String = ""
     @Published private(set) var listenMode: ListenMode?
-    @Published private(set) var isSpeaking: Bool = false
+    @Published private(set) var isSpeaking: Bool = false {
+        didSet { updateHolding() }
+    }
 
     var isListening: Bool { listenMode != nil }
 
@@ -144,22 +146,29 @@ final class SpeechManager: NSObject, ObservableObject {
         didSet {
             meetingRouteNoted = false
             meetingStartFailures = 0
+            if meetingMode {
+                meetingRecognitions = 0
+                sink.resetCounters()
+            }
+            updateHolding()
         }
     }
     /// A piece of meeting speech: handed over sentence by sentence while the speaker is still talking
     var onMeetingSegment: ((String) -> Void)?
-    /// How much of the running meeting transcript was already handed over
-    private var meetingEmitted = 0
+    /// How often a recognition was started in this meeting (for the note at the end)
+    private var meetingRecognitions = 0
+    /// Cuts the running meeting transcript into pieces and remembers what was already handed over
+    private var segmenter = MeetingSegmenter()
     /// A pause this short already hands over what was said (the aide must be quick)
     private let meetingPause: TimeInterval = 0.8
-    /// Without a sentence end, hand over at this length (cut at a word boundary)
-    private let meetingPieceMaxChars = 60
-    private let meetingPieceMinChars = 6
     /// Start a fresh recognition at the next pause once the text is this long …
     private let meetingRestartChars = 600
     /// … and at the latest here, pause or not
     private let meetingHardRestartChars = 1500
-    private static let sentenceEnds: Set<Character> = [".", "?", "!", "。", "？", "！"]
+    /// A recognition that ends is started again at once this many times in a row (nothing was heard, Apple's
+    /// limit); only after that the pause grows
+    private let meetingQuickRestarts = 5
+    private let meetingQuickRestartDelay: TimeInterval = 0.05
 
     private var speechRecognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
@@ -222,8 +231,25 @@ final class SpeechManager: NSObject, ObservableObject {
         }
     }
 
+    /// Between two recognitions the room keeps talking: in a meeting the recording is kept and handed to the next
+    /// recognition. Not while the app itself speaks out loud – its own voice is no part of the meeting.
+    private func updateHolding() {
+        let ownVoiceInRoom = isSpeaking && !AudioSessionManager.shared.outputIsPrivate
+        sink.setHolding(meetingMode && !ownVoiceInRoom)
+    }
+
+    /// One line for the end of a meeting: how the listening went. Read it before the microphone is released
+    var meetingListeningNote: String {
+        let counters = sink.counters
+        let bridged = Int(counters.replayed.rounded())
+        let lost = Int(counters.lost.rounded())
+        return tr("Listening: recognition started \(meetingRecognitions) times, \(bridged) s of speech carried over between them, \(lost) s not carried over.",
+                  "듣기 진단: 인식을 \(meetingRecognitions)번 이어서 했고, 그 사이의 말 \(bridged)초를 이어 붙였어요. 이어 붙이지 못한 말은 \(lost)초예요.")
+    }
+
     /// Takes the recording down completely and starts over with a new engine
     private func rebuildEngine() {
+        sink.dropHeld() // recorded with the old microphone format
         if audioEngine.isRunning { audioEngine.stop() }
         if tapInstalled {
             audioEngine.inputNode.removeTap(onBus: 0)
@@ -336,18 +362,25 @@ final class SpeechManager: NSObject, ObservableObject {
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
         request.contextualStrings = WakeWord.contextualStrings
+        if mode == .meeting {
+            // Long free speech with technical words instead of short commands
+            request.taskHint = .dictation
+            request.contextualStrings = WakeWord.contextualStrings + MeetingVocabulary.terms
+        }
         if recognizer.supportsOnDeviceRecognition {
             request.requiresOnDeviceRecognition = true // Privacy: speech does not leave the iPhone
         }
         recognitionRequest = request
-        sink.set(request)
+        // The meeting gets what was said while no recognition was running; a command starts with fresh ears
+        sink.set(request, replayHeld: mode == .meeting)
 
         generation += 1
         let session = generation
         pauseHandled = false
         viaWakeWord = false
         transcribedText = ""
-        meetingEmitted = 0
+        segmenter.reset()
+        if mode == .meeting { meetingRecognitions += 1 }
         listenMode = mode
         commandPrefix = mode == .command ? prefix.trimmingCharacters(in: .whitespacesAndNewlines) : ""
 
@@ -479,13 +512,13 @@ final class SpeechManager: NSObject, ObservableObject {
             standbyRetries = 0
             transcribedText = text
             guard !text.isEmpty else { return }
-            // The recognizer may shorten what it wrote before
-            meetingEmitted = min(meetingEmitted, text.count)
+            // Complete sentences go out right away, without waiting for the speaker to pause
+            let pieces = segmenter.update(text)
             if isFinal || text.count >= meetingHardRestartChars {
-                finishMeetingSegment()
+                finishMeetingSegment(first: pieces)
                 return
             }
-            emitFinishedMeetingSentences()
+            handOver(pieces)
             // The handler may have started a command – then this is no longer the meeting transcript
             guard listenMode == .meeting else { return }
             resetSilenceTimer()
@@ -494,24 +527,12 @@ final class SpeechManager: NSObject, ObservableObject {
         }
     }
 
-    /// The part of the meeting transcript that was not handed over yet
-    private func meetingRemainder() -> String {
-        String(transcribedText.dropFirst(meetingEmitted)).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// Hands over complete sentences right away, without waiting for the speaker to pause.
-    /// A sentence end counts only when more text follows it ("3.5" and a still changing last word stay).
-    private func emitFinishedMeetingSentences() {
-        let fresh = Array(transcribedText.dropFirst(meetingEmitted))
-        guard fresh.count >= meetingPieceMinChars else { return }
-        let inner = fresh.indices.dropLast()
-        let sentenceCut = inner.last(where: { Self.sentenceEnds.contains(fresh[$0]) && fresh[$0 + 1].isWhitespace })
-        let wordCut = fresh.count >= meetingPieceMaxChars ? inner.last(where: { fresh[$0].isWhitespace }) : nil
-        guard let cut = sentenceCut ?? wordCut else { return }
-        let piece = String(fresh[...cut]).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard piece.count >= meetingPieceMinChars else { return }
-        meetingEmitted += cut + 1
-        onMeetingSegment?(piece)
+    /// Pieces of the meeting go to the aide – unless one of them started a command (wake word)
+    private func handOver(_ pieces: [String]) {
+        pieces.forEach { piece in
+            guard listenMode == .meeting || listenMode == nil, !piece.isEmpty else { return }
+            onMeetingSegment?(piece)
+        }
     }
 
     /// A short pause in the meeting: hand over the rest; recognition keeps running so no word is lost
@@ -521,18 +542,15 @@ final class SpeechManager: NSObject, ObservableObject {
             finishMeetingSegment()
             return
         }
-        let rest = meetingRemainder()
-        guard !rest.isEmpty else { return }
-        meetingEmitted = transcribedText.count
-        onMeetingSegment?(rest)
+        handOver(segmenter.pause())
     }
 
     /// Hand over what was heard and start a fresh recognition right away
-    private func finishMeetingSegment() {
+    private func finishMeetingSegment(first: [String] = []) {
         guard listenMode == .meeting else { return }
-        let text = meetingRemainder()
+        let pieces = first + segmenter.finish()
         stopListening()
-        if !text.isEmpty { onMeetingSegment?(text) }
+        handOver(pieces)
         // The handler may have started a command or speech – only then don't resume
         if listenMode == nil, !isSpeaking { enterStandby() }
     }
@@ -544,9 +562,7 @@ final class SpeechManager: NSObject, ObservableObject {
             return
         }
         if listenMode == .meeting {
-            let heard = meetingRemainder()
-            meetingEmitted = transcribedText.count
-            if !heard.isEmpty { onMeetingSegment?(heard) }
+            handOver(segmenter.finish())
             if listenMode == .meeting { scheduleStandbyRestart() }
             return
         }
@@ -559,7 +575,9 @@ final class SpeechManager: NSObject, ObservableObject {
     private func scheduleStandbyRestart() {
         stopListening()
         standbyRetries += 1
-        let delay = min(0.3 * Double(standbyRetries), 5.0)
+        // In a meeting a recognition ends all the time (nobody spoke for a moment): go on at once
+        let quick = meetingMode && standbyRetries <= meetingQuickRestarts
+        let delay = quick ? meetingQuickRestartDelay : min(0.3 * Double(standbyRetries), 5.0)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.listenMode == nil, !self.isSpeaking, self.wakeWordEnabled || self.meetingMode else { return }
             self.enterStandby()
@@ -911,20 +929,106 @@ extension SpeechManager: AVSpeechSynthesizerDelegate {
 /// Passes the audio buffers of the continuous recording on to the currently active recognition.
 /// Called from the audio thread – hence a lock instead of the main actor.
 final class RecognitionSink: @unchecked Sendable {
+    /// So much recording is kept while no recognition runs (a restart takes a fraction of a second; an answer
+    /// spoken in between a few seconds)
+    private static let maxHeldSeconds: Double = 20
+
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var holding = false
+    private var held: [AVAudioPCMBuffer] = []
+    private var heldSeconds: Double = 0
+    private var replayedSeconds: Double = 0
+    private var lostSeconds: Double = 0
 
-    func set(_ request: SFSpeechAudioBufferRecognitionRequest?) {
+    /// Seconds of kept recording that reached a recognition, and seconds that had to be thrown away
+    var counters: (replayed: Double, lost: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (replayedSeconds, lostSeconds)
+    }
+
+    func resetCounters() {
+        lock.lock()
+        replayedSeconds = 0
+        lostSeconds = 0
+        lock.unlock()
+    }
+
+    /// Meeting: keep the recording while no recognition is running, so the next one gets it
+    func setHolding(_ on: Bool) {
+        lock.lock()
+        holding = on
+        if !on { clearHeld() }
+        lock.unlock()
+    }
+
+    /// The microphone or its format changed: the kept recording no longer fits
+    func dropHeld() {
+        lock.lock()
+        clearHeld()
+        lock.unlock()
+    }
+
+    /// - Parameter replayHeld: Hand the kept recording to this recognition first (otherwise it is thrown away)
+    func set(_ request: SFSpeechAudioBufferRecognitionRequest?, replayHeld: Bool = false) {
         lock.lock()
         self.request = request
+        if let request {
+            if replayHeld {
+                held.forEach { request.append($0) }
+                replayedSeconds += heldSeconds
+                heldSeconds = 0
+                held = []
+            }
+            clearHeld()
+        }
         lock.unlock()
     }
 
     func append(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
-        let current = request
-        lock.unlock()
-        current?.append(buffer)
+        defer { lock.unlock() }
+        if let request {
+            request.append(buffer)
+            return
+        }
+        guard holding, let copy = Self.copy(buffer) else { return }
+        // Another format than before (microphone changed): start over
+        if let first = held.first, first.format != copy.format { clearHeld() }
+        held.append(copy)
+        heldSeconds += Self.seconds(copy)
+        while heldSeconds > Self.maxHeldSeconds, let oldest = held.first {
+            let seconds = Self.seconds(oldest)
+            heldSeconds -= seconds
+            lostSeconds += seconds
+            held.removeFirst()
+        }
+    }
+
+    private func clearHeld() {
+        lostSeconds += heldSeconds
+        held = []
+        heldSeconds = 0
+    }
+
+    private static func seconds(_ buffer: AVAudioPCMBuffer) -> Double {
+        let rate = buffer.format.sampleRate
+        return rate > 0 ? Double(buffer.frameLength) / rate : 0
+    }
+
+    /// The recording hands out its buffers only for the moment of the call – what is kept is a copy
+    private static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard buffer.frameLength > 0,
+              let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else { return nil }
+        copy.frameLength = buffer.frameLength
+        let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
+        let target = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+        for (from, to) in zip(source, target) {
+            guard let fromData = from.mData, let toData = to.mData else { continue }
+            memcpy(toData, fromData, Int(min(from.mDataByteSize, to.mDataByteSize)))
+        }
+        return copy
     }
 }
 

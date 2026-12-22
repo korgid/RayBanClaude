@@ -275,6 +275,8 @@ final class SessionViewModel: ObservableObject {
             return korean ? "진행 중인 회의듣기가 없어요." : "No meeting briefing is running."
         }
         let minutes = meeting.minutesRunning
+        // Kept with the conversation: shows without any test whether speech fell between two recognitions
+        transcript.append(TranscriptMessage(role: .system, text: "🔈 \(speechManager.meetingListeningNote)"))
         speechManager.releaseMicrophone()
         AudioSessionManager.shared.meetingMic = false
         speechManager.meetingMode = false

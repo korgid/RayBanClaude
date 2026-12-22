@@ -243,10 +243,10 @@ final class SessionViewModel: ObservableObject {
     func startMeeting() -> String {
         let korean = usesKorean
         guard config.hasDirectKey else {
-            return korean ? "회의 브리핑에는 Anthropic API 키가 필요해요." : "The meeting briefing needs an Anthropic API key."
+            return korean ? "회의듣기에는 Anthropic API 키가 필요해요." : "The meeting briefing needs an Anthropic API key."
         }
         guard !meeting.isActive else {
-            return korean ? "회의 브리핑이 이미 진행 중이에요." : "The meeting briefing is already running."
+            return korean ? "회의듣기가 이미 진행 중이에요." : "The meeting briefing is already running."
         }
         meeting.korean = korean
         meeting.start()
@@ -260,7 +260,7 @@ final class SessionViewModel: ObservableObject {
         AudioSessionManager.shared.meetingMic = true
         speechManager.meetingMode = true
         let text = korean
-            ? "회의 브리핑을 시작했어요. 아이폰을 탁자 위에 올려 두세요. 용어 설명과 사실 확인을 안경으로 바로 알려 드려요."
+            ? "회의듣기를 시작했어요. 아이폰을 탁자 위에 올려 두세요. 용어 설명과 사실 확인을 안경으로 바로 알려 드려요."
             : "Meeting briefing started. Put the iPhone on the table. Terms and fact checks come to your glasses at once."
         transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
         if !isProcessing, !speechManager.isSpeaking, speechManager.listenMode != .command { goIdle() }
@@ -272,7 +272,7 @@ final class SessionViewModel: ObservableObject {
     func stopMeeting() -> String {
         let korean = usesKorean
         guard meeting.isActive else {
-            return korean ? "진행 중인 회의 브리핑이 없어요." : "No meeting briefing is running."
+            return korean ? "진행 중인 회의듣기가 없어요." : "No meeting briefing is running."
         }
         let minutes = meeting.minutesRunning
         speechManager.releaseMicrophone()
@@ -282,7 +282,7 @@ final class SessionViewModel: ObservableObject {
         let record = meeting.stop()
         if !isProcessing, !speechManager.isSpeaking, speechManager.listenMode != .command { goIdle() }
         guard let record else {
-            let text = korean ? "회의 브리핑을 끝냈어요. 들린 내용이 없어 기록은 남기지 않았어요." : "Meeting briefing ended. Nothing was heard, so no record was saved."
+            let text = korean ? "회의듣기를 끝냈어요. 들린 내용이 없어 기록은 남기지 않았어요." : "Meeting briefing ended. Nothing was heard, so no record was saved."
             transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
             return text
         }
@@ -296,7 +296,7 @@ final class SessionViewModel: ObservableObject {
             self.meetingStore.save(complete)
         }
         let text = korean
-            ? "회의 브리핑을 끝냈어요. \(minutes)분 분량의 기록을 저장했고, 요약은 곧 추가돼요. 설정의 회의 기록에서 볼 수 있어요."
+            ? "회의듣기를 끝냈어요. \(minutes)분 분량의 기록을 저장했고, 요약은 곧 추가돼요. 설정의 회의 기록에서 볼 수 있어요."
             : "Meeting briefing ended. The \(minutes)-minute record is saved; the summary follows shortly (Settings → Meeting records)."
         transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
         return text

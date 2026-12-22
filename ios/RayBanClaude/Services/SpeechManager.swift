@@ -140,7 +140,12 @@ final class SpeechManager: NSObject, ObservableObject {
     /// Wake word active? Then it returns to standby after every command.
     var wakeWordEnabled = false
     /// Meeting briefing running: the resting state is then "transcribe the meeting" instead of the wake word
-    var meetingMode = false
+    var meetingMode = false {
+        didSet {
+            meetingRouteNoted = false
+            meetingStartFailures = 0
+        }
+    }
     /// A piece of meeting speech: handed over sentence by sentence while the speaker is still talking
     var onMeetingSegment: ((String) -> Void)?
     /// How much of the running meeting transcript was already handed over
@@ -161,7 +166,14 @@ final class SpeechManager: NSObject, ObservableObject {
     private var recognitionTask: SFSpeechRecognitionTask?
     /// Recording runs continuously (also with the iPhone locked) – only the recognition switches.
     /// It used to be stopped after every sentence; in the background iOS then won't let it restart.
-    private let audioEngine = AVAudioEngine()
+    /// A fresh engine is made whenever the microphone was released or the route changed: an engine that has seen
+    /// another microphone (glasses ↔ iPhone) keeps the old format and then fails to start, or crashes
+    private var audioEngine = AVAudioEngine()
+    private var engineObserver: NSObjectProtocol?
+    /// One line per meeting about what the meeting is heard and spoken through (and why not, if it fails)
+    private var meetingRouteNoted = false
+    private var meetingStartFailures = 0
+    private let meetingFailureNoteEvery = 5
     private let sink = RecognitionSink()
     private var tapInstalled = false
     /// Format the recording was set up with – a different microphone has a different one
@@ -199,10 +211,28 @@ final class SpeechManager: NSObject, ObservableObject {
         super.init()
         appleSynthesizer.delegate = self
         setLanguage(languageCode)
-        // Glasses connected/disconnected, phone call, etc.: the input format changes, the recording must be set up again
-        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: .main) { [weak self] _ in
+        observeEngine()
+    }
+    }
+
+    /// Glasses connected/disconnected, phone call, etc.: the input format changes, the recording must be set up again
+    private func observeEngine() {
+        if let engineObserver { NotificationCenter.default.removeObserver(engineObserver) }
+        engineObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.engineConfigurationChanged() }
         }
+    }
+
+    /// Takes the recording down completely and starts over with a new engine
+    private func rebuildEngine() {
+        if audioEngine.isRunning { audioEngine.stop() }
+        if tapInstalled {
+            audioEngine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
+        tapFormat = nil
+        audioEngine = AVAudioEngine()
+        observeEngine()
     }
 
     // MARK: Settings
@@ -266,9 +296,29 @@ final class SpeechManager: NSObject, ObservableObject {
         }
         do {
             try startListening(mode: meetingMode ? .meeting : .standby)
+            if meetingMode { noteMeetingRoute() }
         } catch {
+            if meetingMode {
+                meetingStartFailures += 1
+                if meetingStartFailures % meetingFailureNoteEvery == 1 {
+                    onVoiceNote?(tr("Meeting microphone did not start (try \(meetingStartFailures)): \(error.localizedDescription) – trying again",
+                                    "회의듣기 마이크가 켜지지 않았어요 (\(meetingStartFailures)번째): \(error.localizedDescription) – 다시 시도해요"))
+                }
+            }
             scheduleStandbyRestart()
         }
+    }
+
+    /// Written once per meeting: proof of which microphone listens and where the notes are spoken
+    private func noteMeetingRoute() {
+        meetingStartFailures = 0
+        guard !meetingRouteNoted else { return }
+        meetingRouteNoted = true
+        let route = AVAudioSession.sharedInstance().currentRoute
+        let input = route.inputs.map(\.portName).joined(separator: ", ")
+        let output = route.outputs.map(\.portName).joined(separator: ", ")
+        onVoiceNote?(tr("Meeting: listening with \(input.isEmpty ? "–" : input), speaking on \(output.isEmpty ? "–" : output)",
+                        "회의듣기: 듣는 마이크 \(input.isEmpty ? "–" : input), 소리 나는 곳 \(output.isEmpty ? "–" : output)"))
     }
 
     /// - Parameter noSpeechTimeout: If no word comes within this time, listening ends (e.g. after an answer).
@@ -354,21 +404,19 @@ final class SpeechManager: NSObject, ObservableObject {
     /// (iPhone 48 kHz, glasses/HFP 8–16 kHz).
     private func ensureEngineRunning() throws {
         try AudioSessionManager.shared.configureForVoiceChat()
-        // The microphone changed under a running recording (glasses ↔ iPhone, e.g. when a meeting starts):
-        // starting the engine with the old format crashes the app, so the recording is set up from scratch
+        // The microphone changed under the recording (glasses ↔ iPhone, e.g. when a meeting starts)
         if tapInstalled, let tapFormat, audioEngine.inputNode.outputFormat(forBus: 0) != tapFormat {
-            if audioEngine.isRunning { audioEngine.stop() }
-            audioEngine.inputNode.removeTap(onBus: 0)
-            tapInstalled = false
-            audioEngine.reset()
+            rebuildEngine()
         }
         if !tapInstalled {
             let inputNode = audioEngine.inputNode
             let format = inputNode.outputFormat(forBus: 0)
             guard format.channelCount > 0, format.sampleRate > 0 else {
+                rebuildEngine() // the next try starts clean
                 throw SpeechError.inputNotReady
             }
-            inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { [sink] buffer, _ in
+            // format nil = whatever the microphone delivers right now; a stated format that no longer fits crashes
+            inputNode.installTap(onBus: 0, bufferSize: 4096, format: nil) { [sink] buffer, _ in
                 sink.append(buffer)
             }
             tapInstalled = true
@@ -376,28 +424,25 @@ final class SpeechManager: NSObject, ObservableObject {
         }
         if !audioEngine.isRunning {
             audioEngine.prepare()
-            try audioEngine.start()
+            do {
+                try audioEngine.start()
+            } catch {
+                rebuildEngine() // the next try starts clean
+                throw error
+            }
         }
     }
 
     /// Release the microphone completely (no wake word, app disconnected) – the orange dot disappears too
     func releaseMicrophone() {
         stopListening()
-        if audioEngine.isRunning { audioEngine.stop() }
-        if tapInstalled {
-            audioEngine.inputNode.removeTap(onBus: 0)
-            tapInstalled = false
-        }
+        rebuildEngine()
     }
 
     /// Route or format changed – set up recording again and continue where we left off
     private func engineConfigurationChanged() {
         let mode = listenMode
-        if tapInstalled {
-            audioEngine.inputNode.removeTap(onBus: 0)
-            tapInstalled = false
-        }
-        if audioEngine.isRunning { audioEngine.stop() }
+        rebuildEngine()
         switch mode {
         case .standby, .meeting: enterStandby()
         case .command: handleRecognitionEnd()

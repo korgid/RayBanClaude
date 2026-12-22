@@ -435,7 +435,7 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 Image(systemName: "waveform.badge.mic").foregroundStyle(Color.hudGold)
                 Text(viewModel.usesKorean
-                     ? "회의 브리핑 중 · 받아쓴 말 \(viewModel.meetingHeardCount)개"
+                     ? "회의듣기 중 · 받아쓴 말 \(viewModel.meetingHeardCount)개"
                      : "Meeting briefing · \(viewModel.meetingHeardCount) pieces heard")
                     .font(.hudMono(11, weight: .medium))
                     .foregroundStyle(Color.hudInk)

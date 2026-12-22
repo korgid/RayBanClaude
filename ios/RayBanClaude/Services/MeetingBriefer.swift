@@ -64,6 +64,7 @@ final class MeetingBriefer: ObservableObject {
         var model: String { self == .terms ? MeetingBriefer.termModel : MeetingBriefer.checkModel }
     }
 
+    private var recordId = UUID()
     private var pending: [Lane: String] = [:]
     private var analyzing: Set<Lane> = []
     private var explainedTerms: [String] = []
@@ -81,6 +82,7 @@ final class MeetingBriefer: ObservableObject {
 
     func start() {
         guard !isActive else { return }
+        recordId = UUID()
         sessionId += 1
         isActive = true
         startedAt = Date()
@@ -99,17 +101,23 @@ final class MeetingBriefer: ObservableObject {
         }
     }
 
-    /// Ends the meeting and returns the record (nil if nothing was heard)
-    func stop() -> MeetingRecord? {
+    /// The record of the running meeting as it stands. It is saved again and again while the meeting runs, so it
+    /// survives when the app is closed by iOS or crashes
+    func snapshot() -> MeetingRecord? {
         guard isActive, let startedAt else { return nil }
+        return MeetingRecord(id: recordId, start: startedAt, end: Date(), lines: lines, summary: nil)
+    }
+
+    /// Ends the meeting and returns the record – also when nothing was heard (then the record says why)
+    func stop() -> MeetingRecord? {
+        guard let record = snapshot() else { return nil }
         limitTask?.cancel()
         limitTask = nil
         sessionId += 1
         isActive = false
-        self.startedAt = nil
+        startedAt = nil
         pending = [:]
-        guard lines.contains(where: { $0.kind == .heard }) else { return nil }
-        return MeetingRecord(id: UUID(), start: startedAt, end: Date(), lines: lines, summary: nil)
+        return record
     }
 
     /// How many pieces of speech were written down so far
@@ -317,6 +325,10 @@ struct MeetingRecord: Identifiable, Codable, Equatable {
     let end: Date
     var lines: [MeetingBriefer.Line]
     var summary: String?
+    /// What happened to the listening itself (microphone, interruptions, why it ended) – absent in older records
+    var diagnostics: [String]?
+
+    var heardSomething: Bool { lines.contains { $0.kind == .heard } }
 
     /// The whole record as shareable text
     func text(korean: Bool) -> String {
@@ -344,6 +356,10 @@ struct MeetingRecord: Identifiable, Codable, Equatable {
         out.append(korean ? "[받아쓴 내용]" : "[Transcript]")
         for line in lines where line.kind == .heard {
             out.append("\(clock.string(from: line.time)) \(line.text)")
+        }
+        if !heardSomething { out.append(korean ? "(받아쓴 말이 없어요)" : "(nothing was written down)") }
+        if let diagnostics, !diagnostics.isEmpty {
+            out += ["", korean ? "[진단]" : "[Diagnostics]"] + diagnostics
         }
         return out.joined(separator: "\n")
     }

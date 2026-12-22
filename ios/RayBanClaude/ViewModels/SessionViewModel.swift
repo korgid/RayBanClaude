@@ -156,6 +156,12 @@ final class SessionViewModel: ObservableObject {
     private var toolRunning = false
     private var stallTask: Task<Void, Never>?
     private var stallAsked = false
+    /// What happened to the listening during the running meeting – saved with its record
+    private var meetingLog: [String] = []
+    private var meetingSavedAt = Date.distantPast
+    private var meetingWatch: Task<Void, Never>?
+    private static let meetingSaveInterval: TimeInterval = 10
+    private static let meetingWatchStep: UInt64 = 5_000_000_000
     /// What the user (or, in a meeting, somebody in the room) said last as a command
     private var lastCommandText = ""
     /// "응답이 없어요. 종료할까요?" was asked – the next thing the user says is the answer
@@ -238,11 +244,53 @@ final class SessionViewModel: ObservableObject {
             self.notice = self.stopMeeting(because: tr("the 50-minute limit", "50분 제한"))
         }
         meeting.onTrouble = { [weak self] reason in
-            self?.transcript.append(TranscriptMessage(role: .system, text: tr(
-                "⚠️ Meeting: an explanation could not be made (\(reason)). Listening goes on.",
-                "⚠️ 회의듣기: 설명을 만들지 못했어요 (\(reason)). 듣기는 계속해요.")))
+            self?.logMeeting(tr("An explanation could not be made (\(reason)). Listening goes on.",
+                                "설명을 만들지 못했어요 (\(reason)). 듣기는 계속해요."))
         }
         speechManager.onMeetingSegment = { [weak self] text in self?.handleMeetingSegment(text) }
+    }
+
+    /// A line for the meeting's diagnostics (with the time), also shown in the conversation
+    private func logMeeting(_ text: String, show: Bool = true) {
+        let clock = DateFormatter()
+        clock.dateFormat = "HH:mm:ss"
+        meetingLog.append("\(clock.string(from: Date())) \(text)")
+        if show { transcript.append(TranscriptMessage(role: .system, text: "🔈 \(text)")) }
+        saveMeetingProgress(force: true)
+    }
+
+    /// The record is written while the meeting runs: if iOS closes the app, what was heard so far is still there
+    private func saveMeetingProgress(force: Bool = false) {
+        guard force || Date().timeIntervalSince(meetingSavedAt) >= Self.meetingSaveInterval,
+              var record = meeting.snapshot() else { return }
+        meetingSavedAt = Date()
+        record.diagnostics = meetingLog
+        meetingStore.save(record)
+    }
+
+    /// While a meeting runs, listening must not stay off: after a call, another app's sound or an error it is
+    /// switched on again by itself
+    private func startMeetingWatch() {
+        meetingWatch?.cancel()
+        meetingWatch = Task { [weak self] in
+            // A restart between two recognitions takes a moment – only two checks in a row count as "off"
+            var offChecks = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: Self.meetingWatchStep)
+                guard let self, self.meeting.isActive else { return }
+                let busy = self.isProcessing || self.speechManager.isSpeaking || self.speechManager.listenMode == .command
+                if self.speechManager.listenMode == .meeting {
+                    if offChecks > 1 { self.logMeeting(tr("Listening again.", "다시 듣기 시작했어요.")) }
+                    offChecks = 0
+                    continue
+                }
+                guard !busy else { continue }
+                offChecks += 1
+                guard offChecks > 1 else { continue }
+                if offChecks == 2 { self.logMeeting(tr("Listening was off – switching it on again.", "듣기가 꺼져 있어 다시 켜요.")) }
+                self.speechManager.enterStandby()
+            }
+        }
     }
 
     /// Starts listening to the meeting. Returns a sentence about what happened.
@@ -261,6 +309,9 @@ final class SessionViewModel: ObservableObject {
         meetingHeardCount = 0
         meetingLastHeard = ""
         meetingSpeakerWarned = false
+        meetingLog = []
+        logMeeting(tr("Meeting started (app build \(Self.buildNumber)).", "회의듣기 시작 (앱 빌드 \(Self.buildNumber))."), show: false)
+        startMeetingWatch()
         // From the next listening on, the iPhone microphone hears the room and the glasses only speak.
         // The recording is taken down first: it is set up again for the other microphone.
         speechManager.releaseMicrophone()
@@ -283,21 +334,29 @@ final class SessionViewModel: ObservableObject {
         }
         let minutes = meeting.minutesRunning
         // Kept with the conversation: shows without any test whether speech fell between two recognitions
-        transcript.append(TranscriptMessage(role: .system, text: "🔈 \(speechManager.meetingListeningNote) \(meeting.analysisNote)"))
+        logMeeting("\(speechManager.meetingListeningNote) \(meeting.analysisNote)")
         // A meeting never ends without saying why
-        transcript.append(TranscriptMessage(role: .system, text: tr("⏹ Meeting ended by: \(cause)", "⏹ 회의듣기 종료 사유: \(cause)")))
+        logMeeting(tr("Meeting ended by: \(cause)", "회의듣기 종료 사유: \(cause)"))
+        meetingWatch?.cancel()
+        meetingWatch = nil
         speechManager.releaseMicrophone()
         AudioSessionManager.shared.meetingMic = false
         speechManager.meetingMode = false
         meetingActive = false
         let record = meeting.stop()
         if !isProcessing, !speechManager.isSpeaking, speechManager.listenMode != .command { goIdle() }
-        guard let record else {
-            let text = korean ? "회의듣기를 끝냈어요. 들린 내용이 없어 기록은 남기지 않았어요." : "Meeting briefing ended. Nothing was heard, so no record was saved."
+        guard var record else {
+            return korean ? "진행 중인 회의듣기가 없어요." : "No meeting briefing is running."
+        }
+        record.diagnostics = meetingLog
+        meetingStore.save(record)
+        guard record.heardSomething else {
+            let text = korean
+                ? "회의듣기를 끝냈어요. 받아쓴 말이 없었어요. 이유는 설정의 회의 기록에 진단으로 남겼어요."
+                : "Meeting briefing ended. Nothing was written down; the record under Settings says why."
             transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
             return text
         }
-        meetingStore.save(record)
         Task { [weak self] in
             guard let self else { return }
             let summary = await self.meeting.summarize(record)
@@ -327,6 +386,7 @@ final class SessionViewModel: ObservableObject {
     private func handleMeetingSegment(_ text: String) {
         guard let command = WakeWord.command(in: text) else {
             meeting.heard(text)
+            saveMeetingProgress()
             meetingHeardCount = meeting.heardCount
             meetingLastHeard = meeting.lastHeard?.text ?? ""
             return
@@ -567,8 +627,9 @@ final class SessionViewModel: ObservableObject {
                     self.enterMusicYield(deactivate: false)
                 } else if !self.meeting.isActive {
                     self.releaseEverything()
-                } else if self.isConnected {
-                    self.state = .idle
+                } else {
+                    self.logMeeting(tr("Interrupted by a call or another app's sound.", "전화나 다른 앱 소리 때문에 듣기가 끊겼어요."))
+                    if self.isConnected { self.state = .idle }
                 }
             }
             .store(in: &cancellables)
@@ -646,7 +707,12 @@ final class SessionViewModel: ObservableObject {
             Task { await self?.handleUserSpeech(text) }
         }
         speechManager.onVoiceNote = { [weak self] note in
-            self?.transcript.append(TranscriptMessage(role: .system, text: "🔈 [build \(Self.buildNumber)] \(note)"))
+            guard let self else { return }
+            if self.meeting.isActive {
+                self.logMeeting(note)
+            } else {
+                self.transcript.append(TranscriptMessage(role: .system, text: "🔈 [build \(Self.buildNumber)] \(note)"))
+            }
         }
         speechManager.onWakeWord = { [weak self] in
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()

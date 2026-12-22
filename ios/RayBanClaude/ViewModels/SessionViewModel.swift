@@ -156,6 +156,8 @@ final class SessionViewModel: ObservableObject {
     private var toolRunning = false
     private var stallTask: Task<Void, Never>?
     private var stallAsked = false
+    /// What the user (or, in a meeting, somebody in the room) said last as a command
+    private var lastCommandText = ""
     /// "응답이 없어요. 종료할까요?" was asked – the next thing the user says is the answer
     private var stallAnswerPending = false
     /// Nothing at all for this long → ask; once the answer is flowing, a longer quiet stretch (web search) is normal
@@ -233,7 +235,12 @@ final class SessionViewModel: ObservableObject {
         meeting.onWhisper = { [weak self] text in self?.whisper(text) }
         meeting.onTimeLimit = { [weak self] in
             guard let self else { return }
-            self.notice = self.stopMeeting()
+            self.notice = self.stopMeeting(because: tr("the 50-minute limit", "50분 제한"))
+        }
+        meeting.onTrouble = { [weak self] reason in
+            self?.transcript.append(TranscriptMessage(role: .system, text: tr(
+                "⚠️ Meeting: an explanation could not be made (\(reason)). Listening goes on.",
+                "⚠️ 회의듣기: 설명을 만들지 못했어요 (\(reason)). 듣기는 계속해요.")))
         }
         speechManager.onMeetingSegment = { [weak self] text in self?.handleMeetingSegment(text) }
     }
@@ -269,14 +276,16 @@ final class SessionViewModel: ObservableObject {
 
     /// Ends the meeting, saves the record and writes the summary in the background.
     @discardableResult
-    func stopMeeting() -> String {
+    func stopMeeting(because cause: String = tr("the button on the screen", "화면 버튼")) -> String {
         let korean = usesKorean
         guard meeting.isActive else {
             return korean ? "진행 중인 회의듣기가 없어요." : "No meeting briefing is running."
         }
         let minutes = meeting.minutesRunning
         // Kept with the conversation: shows without any test whether speech fell between two recognitions
-        transcript.append(TranscriptMessage(role: .system, text: "🔈 \(speechManager.meetingListeningNote)"))
+        transcript.append(TranscriptMessage(role: .system, text: "🔈 \(speechManager.meetingListeningNote) \(meeting.analysisNote)"))
+        // A meeting never ends without saying why
+        transcript.append(TranscriptMessage(role: .system, text: tr("⏹ Meeting ended by: \(cause)", "⏹ 회의듣기 종료 사유: \(cause)")))
         speechManager.releaseMicrophone()
         AudioSessionManager.shared.meetingMic = false
         speechManager.meetingMode = false
@@ -322,7 +331,10 @@ final class SessionViewModel: ObservableObject {
             meetingLastHeard = meeting.lastHeard?.text ?? ""
             return
         }
-        if command.isEmpty {
+        if MeetingCommands.asksToStop(command) {
+            // Clear words: end it at once, without a detour through Claude
+            speak(stopMeeting(because: tr("voice command “\(command)”", "음성 명령 “\(command)”")), audioPath: nil)
+        } else if command.isEmpty {
             Chime.shared.play()
             startListening(noSpeechTimeout: gestureListenTimeout)
         } else {
@@ -1223,6 +1235,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func handleUserSpeech(_ spoken: String) async {
+        lastCommandText = spoken
         var text = spoken
         // Answer to "API 요금이 한도를 초과할 수 있습니다. 사용할까요?"
         if let held = heldQuestion {
@@ -1572,7 +1585,15 @@ final class SessionViewModel: ObservableObject {
         case "meeting":
             switch input["action"] as? String {
             case "start": return DirectClaudeClient.ToolOutput(text: startMeeting())
-            case "stop": return DirectClaudeClient.ToolOutput(text: stopMeeting())
+            case "stop":
+                // The room is full of other voices: something that only sounded like a command must not end the meeting
+                guard !meeting.isActive || MeetingCommands.asksToStop(lastCommandText) else {
+                    transcript.append(TranscriptMessage(role: .system, text: tr(
+                        "🎧 Kept listening: “\(lastCommandText)” was not a clear request to end the meeting.",
+                        "🎧 계속 들어요: “\(lastCommandText)”는 회의듣기를 끝내라는 분명한 말이 아니었어요.")))
+                    return DirectClaudeClient.ToolOutput(text: "NOT stopped - the meeting is still running. It only ends on the clear words \"회의듣기 종료\". If the user really wanted to end it, tell them in one short sentence to say exactly that; otherwise say nothing about it.", isError: true)
+                }
+                return DirectClaudeClient.ToolOutput(text: stopMeeting(because: tr("voice command “\(lastCommandText)”", "음성 명령 “\(lastCommandText)”")))
             case "read":
                 return DirectClaudeClient.ToolOutput(text: meetingRecordText(index: (input["index"] as? NSNumber)?.intValue ?? 0))
             default:

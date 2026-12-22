@@ -26,6 +26,19 @@ final class MeetingBriefer: ObservableObject {
     var onWhisper: ((String) -> Void)?
     /// The time limit was reached – the owner ends the meeting
     var onTimeLimit: (() -> Void)?
+    /// Claude could not be asked (network, key, monthly limit) – told once per meeting, with the reason
+    var onTrouble: ((String) -> Void)?
+    /// How the analysis went in this meeting: questions to Claude, failed ones, notes for the user
+    private var asked = 0
+    private var failed = 0
+    private var noted = 0
+    private var troubleTold = false
+
+    /// One line for the end of a meeting
+    var analysisNote: String {
+        tr("Analysis: asked Claude \(asked) times, \(failed) failed, \(noted) notes given.",
+           "분석: Claude에게 \(asked)번 물었고 \(failed)번 실패, 설명·확인 \(noted)건을 전했어요.")
+    }
 
     /// After this the briefing ends by itself (protects battery and budget)
     static let maxDuration: TimeInterval = 50 * 60
@@ -75,6 +88,10 @@ final class MeetingBriefer: ObservableObject {
         pending = [:]
         analyzing = []
         explainedTerms = []
+        asked = 0
+        failed = 0
+        noted = 0
+        troubleTold = false
         limitTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.maxDuration * 1_000_000_000))
             guard !Task.isCancelled else { return }
@@ -144,14 +161,29 @@ final class MeetingBriefer: ObservableObject {
         """
         let system = lane == .terms ? Self.termSystemPrompt(korean: korean) : Self.checkSystemPrompt(korean: korean)
         Task { [weak self] in
-            var answer = try? await ask(system, user, lane.model, Self.liveMaxTokens)
+            var answer: String?
+            var trouble = ""
+            do {
+                answer = try await ask(system, user, lane.model, Self.liveMaxTokens)
+            } catch {
+                trouble = error.localizedDescription
+            }
             // The fast model is not reachable (older key, outage): the careful one explains instead
             if answer == nil, lane.model != Self.checkModel {
                 answer = try? await ask(system, user, Self.checkModel, Self.liveMaxTokens)
             }
             guard let self, self.sessionId == session else { return }
             self.analyzing.remove(lane)
-            if let answer { self.handle(answer, lane: lane) }
+            self.asked += 1
+            if let answer {
+                self.handle(answer, lane: lane)
+            } else {
+                self.failed += 1
+                if !self.troubleTold {
+                    self.troubleTold = true
+                    self.onTrouble?(trouble)
+                }
+            }
             self.analyzeIfNeeded(lane)
         }
     }
@@ -168,9 +200,11 @@ final class MeetingBriefer: ObservableObject {
                 guard !explainedTerms.contains(where: { MemoryStore.normalized($0) == key }) else { continue }
                 explainedTerms.append(whisper.subject)
                 lines.append(Line(time: Date(), kind: .term, text: "\(whisper.subject): \(whisper.body)"))
+                noted += 1
                 onWhisper?("\(whisper.subject). \(whisper.body)")
             case .fact:
                 lines.append(Line(time: Date(), kind: .fact, text: "\(whisper.subject) → \(whisper.body)"))
+                noted += 1
                 // The verdict comes first in the body ("틀립니다. …"), so no spoken label is needed
                 onWhisper?(whisper.body)
             case .heard:

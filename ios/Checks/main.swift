@@ -3,7 +3,8 @@ import Foundation
 import Speech
 
 // Checks for the meeting listening, run by the build before the app is compiled:
-//   swiftc RayBanClaude/Services/MeetingSegmenter.swift RayBanClaude/Services/RecognitionSink.swift Checks/main.swift
+//   swiftc RayBanClaude/Services/MeetingSegmenter.swift RayBanClaude/Services/RecognitionSink.swift \
+//          RayBanClaude/Services/MeetingCommands.swift Checks/main.swift
 // They replay what a speech recognizer delivers (growing text that is rewritten again and again) and make sure
 // that every word is handed over once, whole, and that the recording between two recognitions is not lost.
 
@@ -165,6 +166,17 @@ do {
     (0..<20).forEach { _ in sink.append(buffer(seconds: 0.1)) }
     sink.set(SFSpeechAudioBufferRecognitionRequest(), replayHeld: false)
     check(sink.counters.replayed == afterGap.replayed, "a command does not get the meeting's recording")
+}
+
+// 9. Only clear words end a meeting – the room is full of other voices
+do {
+    print("Ending a meeting by voice")
+    let stops = ["회의듣기 종료", "회의 듣기 끝내 줘", "회의듣기 그만", "회의 브리핑 종료해 줘", "미팅 끝", "stop the meeting", "회의듣기 꺼 줘"]
+    let talk = ["", "기 종료.", "종료", "그만해", "거 아니에요 이거", "근데 애견 수준이야 최고의", "지금 듣고 있어?", "ppm이 뭐야",
+                "각종 언론사의 방송을 돌면서 똑같은 얘기를 재생산 하고 있는", "오늘 회의는 여기서 끝내고 다음 주에 다시 모여서 세부 일정을 정하기로 하겠습니다",
+                "회의 시작", "이 안건은 언제 종료되나요 그러니까 계약 말입니다 회의 때 말한"]
+    check(stops.allSatisfy(MeetingCommands.asksToStop), "clear commands end it: \(stops.filter { !MeetingCommands.asksToStop($0) })")
+    check(!talk.contains(where: MeetingCommands.asksToStop), "other talk does not: \(talk.filter(MeetingCommands.asksToStop))")
 }
 
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")

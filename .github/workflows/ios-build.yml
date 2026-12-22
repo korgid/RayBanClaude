@@ -44,7 +44,7 @@ jobs:
         working-directory: ios
         run: |
           xcrun swiftc -swift-version 5 -O RayBanClaude/Services/MeetingSegmenter.swift RayBanClaude/Services/RecognitionSink.swift \
-            Checks/main.swift -o "$RUNNER_TEMP/meeting-checks"
+            RayBanClaude/Services/MeetingCommands.swift Checks/main.swift -o "$RUNNER_TEMP/meeting-checks"
           "$RUNNER_TEMP/meeting-checks"
 
       - name: Install XcodeGen

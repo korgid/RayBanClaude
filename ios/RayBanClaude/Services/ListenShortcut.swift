@@ -15,6 +15,11 @@ final class ShortcutBridge {
         handler()
     }
 
+    /// Nothing to do: running this already brought the app's process up
+    func noteWarm() {
+        print("[Shortcut] App kept ready in the background")
+    }
+
     func requestListening() {
         if let handler {
             handler()
@@ -45,6 +50,21 @@ struct StartListeningIntent: AppIntent {
     }
 }
 
+/// "미리 준비": starts the app in the background without showing it and without touching microphone, audio
+/// or glasses. Put into an automation ("when the glasses connect"), the app is already in memory when it is
+/// called – Back Tap then answers without the launch delay.
+struct PrepareIntent: AppIntent {
+    static let title: LocalizedStringResource = "미리 준비"
+    static let description = IntentDescription("앱을 화면에 띄우지 않고 미리 켜 둬요. 마이크와 안경은 건드리지 않아요.")
+    static let openAppWhenRun = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        ShortcutBridge.shared.noteWarm()
+        return .result()
+    }
+}
+
 /// "절전(끄기)": microphone and camera off until the app is woken again.
 struct SleepIntent: AppIntent {
     static let title: LocalizedStringResource = "절전(끄기)"
@@ -71,6 +91,15 @@ struct ClaudeShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "듣기 시작",
             systemImageName: "mic.fill"
+        )
+        AppShortcut(
+            intent: PrepareIntent(),
+            phrases: [
+                "\(.applicationName) 미리 준비",
+                "\(.applicationName) 준비",
+            ],
+            shortTitle: "미리 준비",
+            systemImageName: "bolt.fill"
         )
         AppShortcut(
             intent: SleepIntent(),

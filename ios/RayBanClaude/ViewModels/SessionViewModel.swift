@@ -167,8 +167,8 @@ final class SessionViewModel: ObservableObject {
     private static let quietWaitTries = 80
     private static let quietWaitStep: UInt64 = 100_000_000
     /// Shortcut right after launch: wait at most this often (× 150 ms) until the app is ready
-    private static let shortcutReadyTries = 20
-    private static let shortcutReadyStep: UInt64 = 150_000_000
+    private static let shortcutReadyTries = 60
+    private static let shortcutReadyStep: UInt64 = 50_000_000
 
     /// Without a delivery confirmation, a message counts as lost after this time
     private let ackTimeout: UInt64 = 10_000_000_000
@@ -1114,14 +1114,8 @@ final class SessionViewModel: ObservableObject {
             wakeFromPowerSave()
             speechManager.stopSpeaking()
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            // Say that the app is there – then the chime marks the moment to speak
-            if !meeting.isActive, !isProcessing, state != .listening {
-                let line = tr("The app is running. Waiting for your question.", "앱이 실행되었습니다. 질문을 기다리고 있습니다.")
-                transcript.append(TranscriptMessage(role: .system, text: "▶︎ \(line)"))
-                takeAudio()
-                await sayAndWait(line)
-                Chime.shared.play()
-            }
+            // No spoken notice (it cost three seconds): the chime alone says "I'm listening – speak now"
+            if !meeting.isActive, !isProcessing, state != .listening { Chime.shared.play() }
             startListening(noSpeechTimeout: gestureListenTimeout)
         }
     }
@@ -1381,11 +1375,11 @@ final class SessionViewModel: ObservableObject {
         return photo
     }
 
-    /// "사진을 찍겠습니다. 안경 표시등이 켜집니다." – spoken to the end before the camera (and its light) starts
+    /// "촬영합니다." – spoken to the end before the camera (and its light) starts
     private func announceCamera() async {
         Chime.shared.stopWorkingBeep()
         await waitForSpeechQuiet()
-        await sayAndWait(tr("Taking a photo. The light on the glasses comes on.", "사진을 찍겠습니다. 안경 표시등이 켜집니다."))
+        await sayAndWait(tr("Taking a photo.", "촬영합니다."))
     }
 
     /// Fallback photo with the iPhone camera (only when the app is in the foreground – otherwise iOS blocks the camera)

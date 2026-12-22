@@ -15,4 +15,37 @@ enum MeetingCommands {
     }
 
     private static let maxCommandLetters = 20
+
+    /// The microphone on the table can hear the app's own whisper from the glasses. Such a piece is the app's
+    /// voice coming back, not the meeting: it would be written down and explained once more.
+    /// - Parameter whispers: what the app said in the last moments
+    static func isEcho(_ piece: String, of whispers: [String]) -> Bool {
+        let heard = compact(piece)
+        guard heard.count >= minEchoLetters else { return false }
+        return whispers.map(compact).contains { said in
+            guard said.count >= minEchoLetters else { return false }
+            if said.contains(heard) { return true }
+            // Recognition changes a letter here and there: most of the piece's letter pairs come from the whisper
+            let pairs = zip(heard, heard.dropFirst()).map { String([$0, $1]) }
+            let known = pairs.filter { said.contains($0) }.count
+            return known * 10 >= pairs.count * 7
+        }
+    }
+
+    private static let minEchoLetters = 6
+
+    private static func compact(_ text: String) -> String {
+        String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    /// Whispers are spoken one after the other. When more than this is already waiting, a new one is only shown:
+    /// an explanation that arrives half a minute late talks over the next point
+    static let maxWhisperBacklog: TimeInterval = 6
+    private static let lettersPerSecond: Double = 6
+    private static let whisperLeadIn: TimeInterval = 0.6
+
+    /// About how long the iPhone voice needs for this sentence
+    static func speakingTime(_ text: String) -> TimeInterval {
+        whisperLeadIn + Double(compact(text).count) / lettersPerSecond
+    }
 }

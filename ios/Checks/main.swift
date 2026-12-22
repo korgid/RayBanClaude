@@ -1,6 +1,8 @@
-import AVFoundation
 import Foundation
+#if canImport(AVFoundation)
+import AVFoundation
 import Speech
+#endif
 
 // Checks for the meeting listening, run by the build before the app is compiled:
 //   swiftc RayBanClaude/Services/MeetingSegmenter.swift RayBanClaude/Services/RecognitionSink.swift \
@@ -133,6 +135,7 @@ do {
     check(short == 0, "no one-syllable pieces")
 }
 
+#if canImport(AVFoundation)
 // 8. The recording between two recognitions
 do {
     let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
@@ -166,7 +169,10 @@ do {
     (0..<20).forEach { _ in sink.append(buffer(seconds: 0.1)) }
     sink.set(SFSpeechAudioBufferRecognitionRequest(), replayHeld: false)
     check(sink.counters.replayed == afterGap.replayed, "a command does not get the meeting's recording")
+    check((sink.secondsSinceLastBuffer ?? 99) < 5 && sink.loudestLevel != nil, "the sink knows when the microphone delivered last, and how loud")
 }
+
+#endif
 
 // 9. Only clear words end a meeting – the room is full of other voices
 do {
@@ -177,6 +183,97 @@ do {
                 "회의 시작", "이 안건은 언제 종료되나요 그러니까 계약 말입니다 회의 때 말한"]
     check(stops.allSatisfy(MeetingCommands.asksToStop), "clear commands end it: \(stops.filter { !MeetingCommands.asksToStop($0) })")
     check(!talk.contains(where: MeetingCommands.asksToStop), "other talk does not: \(talk.filter(MeetingCommands.asksToStop))")
+}
+
+// 10. A hostile recognizer: it shortens its text, corrects words anywhere, glues words together and starts over,
+// in any order. Every word it writes is unique, so each one can be followed. The app must never stop (an index
+// outside the text ends it at once – this happened), and words must neither vanish nor come twice.
+do {
+    var seed: UInt64 = 7
+    func next(_ below: Int) -> Int {
+        seed = seed &* 6364136223846793005 &+ 1442695040888963407
+        return Int((seed >> 33) % UInt64(max(1, below)))
+    }
+    let stems = ["산업안전보건법", "에", "따라", "근로자", "교육을", "실시해야", "합니다", "그리고", "는", "연간", "받아야", "해요", "네", "다음", "입니다", "ppm", "요", "김", "최고의", "봅니다."]
+    var counter = 0
+    func word() -> String { counter += 1; return "\(stems[next(stems.count)])\(counter)" }
+    func ids(_ text: String) -> [Int] { text.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) } }
+    var twice = 0, lost = 0, followed = 0, short = 0, longest = 0
+    (0..<20_000).forEach { _ in
+        var segmenter = MeetingSegmenter()
+        var current: [String] = []
+        var out: [String] = []
+        var expected = Set<Int>()
+        var changed = Set<Int>()
+        func feed() { out += segmenter.update(current.joined(separator: " ")) }
+        (0..<(5 + next(80))).forEach { _ in
+            switch next(24) {
+            case 0: out += segmenter.pause()
+            case 1:
+                expected.formUnion(current.flatMap(ids))
+                out += segmenter.finish()
+                current = []
+            case 2:
+                guard !current.isEmpty else { return }
+                let count = min(current.count, 1 + next(3))
+                changed.formUnion(current.suffix(count).flatMap(ids))
+                current.removeLast(count)
+                feed()
+            case 3:
+                guard !current.isEmpty else { return }
+                let index = next(current.count)
+                changed.formUnion(ids(current[index]))
+                current[index] = word()
+                changed.formUnion(ids(current[index]))
+                feed()
+            case 4:
+                expected.formUnion(current.flatMap(ids))
+                current = [word()]
+                feed()
+            case 5:
+                guard current.count > 1 else { return }
+                let index = next(current.count - 1)
+                changed.formUnion(ids(current[index]) + ids(current[index + 1]))
+                current[index] += current[index + 1]
+                current.remove(at: index + 1)
+                feed()
+            case 6:
+                out += segmenter.update("")
+            default:
+                current.append(word())
+                feed()
+            }
+        }
+        expected.formUnion(current.flatMap(ids))
+        out += segmenter.finish()
+        var seen: [Int: Int] = [:]
+        out.flatMap(ids).forEach { seen[$0, default: 0] += 1 }
+        let unchanged = expected.subtracting(changed)
+        twice += seen.filter { $0.value > 1 && !changed.contains($0.key) }.count
+        lost += unchanged.filter { seen[$0] == nil }.count
+        followed += unchanged.count
+        short += out.filter { letters($0).count < 2 }.count
+        longest = max(longest, out.map(\.count).max() ?? 0)
+    }
+    print("Hostile recognizer: \(followed) words followed, \(lost) lost, \(twice) twice, \(short) one-syllable pieces, longest piece \(longest) characters")
+    check(true, "20,000 hostile meetings without the app stopping")
+    check(lost * 200 < followed, "fewer than 0.5 % of the words lost")
+    check(twice * 500 < followed, "fewer than 0.2 % of the words handed over twice")
+    check(short == 0 && longest <= 80, "no one-syllable pieces, no piece longer than 80 characters")
+}
+
+// 11. The app's own whisper, heard back by the microphone, is not the meeting
+do {
+    print("Own whisper heard back")
+    let whispers = ["ppm. 백만 분의 일을 나타내는 농도 단위예요.", "틀립니다. 관리감독자 정기교육은 연간 16시간 이상이에요."]
+    check(MeetingCommands.isEcho("백만 분의 일을 나타내는 농도 단위예요", of: whispers), "the whisper itself")
+    check(MeetingCommands.isEcho("백만 분에 일을 나타내는 농도 단위에요", of: whispers), "the whisper with recognition slips")
+    check(MeetingCommands.isEcho("관리감독자 정기교육은 연간 16시간", of: whispers), "a part of the whisper")
+    check(!MeetingCommands.isEcho("그럼 톨루엔 농도는 얼마나 나왔습니까", of: whispers), "what the room says next is kept")
+    check(!MeetingCommands.isEcho("관리감독자 교육은 누가 준비합니까", of: whispers), "a sentence on the same topic is kept")
+    check(!MeetingCommands.isEcho("네", of: whispers) && !MeetingCommands.isEcho("단위", of: whispers), "short words are kept")
+    check(!MeetingCommands.isEcho("백만 분의 일을 나타내는 농도 단위예요", of: []), "nothing whispered, nothing dropped")
+    check(abs(MeetingCommands.speakingTime("틀립니다. 관리감독자 정기교육은 연간 16시간 이상이에요.") - 4.8) < 1.5, "a one-sentence whisper takes about five seconds")
 }
 
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")

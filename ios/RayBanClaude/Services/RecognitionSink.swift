@@ -27,7 +27,51 @@ final class RecognitionSink: @unchecked Sendable {
         lock.lock()
         replayedSeconds = 0
         lostSeconds = 0
+        loudest = nil
+        recent = nil
         lock.unlock()
+    }
+
+    private var lastBuffer: Date?
+    private var loudest: Float?
+    private var recent: Float?
+    /// Every so-manieth sample is looked at for the level – enough to tell sound from silence
+    private static let levelStride = 16
+
+    /// Seconds since the microphone delivered its last buffer (nil: none yet)
+    var secondsSinceLastBuffer: TimeInterval? {
+        lock.lock()
+        defer { lock.unlock() }
+        return lastBuffer.map { Date().timeIntervalSince($0) }
+    }
+
+    /// The loudest microphone level (0…1) since the counters were reset (nil: unknown)
+    var loudestLevel: Float? {
+        lock.lock()
+        defer { lock.unlock() }
+        return loudest
+    }
+
+    /// The loudest level since the last call
+    func takeRecentLevel() -> Float? {
+        lock.lock()
+        defer { lock.unlock() }
+        let level = recent
+        recent = nil
+        return level
+    }
+
+    /// The recording is being set up (again): the wait for its first buffer starts now
+    func expectBuffers() {
+        lock.lock()
+        lastBuffer = Date()
+        lock.unlock()
+    }
+
+    private static func level(of buffer: AVAudioPCMBuffer) -> Float? {
+        guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return nil }
+        let samples = UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength))
+        return stride(from: 0, to: samples.count, by: levelStride).reduce(Float(0)) { max($0, abs(samples[$1])) }
     }
 
     /// Meeting: keep the recording while no recognition is running, so the next one gets it
@@ -62,8 +106,14 @@ final class RecognitionSink: @unchecked Sendable {
     }
 
     func append(_ buffer: AVAudioPCMBuffer) {
+        let level = Self.level(of: buffer)
         lock.lock()
         defer { lock.unlock() }
+        lastBuffer = Date()
+        if let level {
+            loudest = max(loudest ?? 0, level)
+            recent = max(recent ?? 0, level)
+        }
         if let request {
             request.append(buffer)
             return

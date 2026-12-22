@@ -162,6 +162,13 @@ final class SessionViewModel: ObservableObject {
     private var meetingWatch: Task<Void, Never>?
     private static let meetingSaveInterval: TimeInterval = 10
     private static let meetingWatchStep: UInt64 = 5_000_000_000
+    private static let meetingDeadMicSeconds: TimeInterval = 5
+    private static let meetingQuietSeconds: TimeInterval = 60
+    private static let meetingOutageSeconds: TimeInterval = 10
+    /// What the app whispered a moment ago (the microphone may hear it back), and until when it is still speaking
+    private var recentWhispers: [(time: Date, text: String)] = []
+    private var whisperBusyUntil = Date.distantPast
+    private static let whisperEchoWindow: TimeInterval = 30
     /// What the user (or, in a meeting, somebody in the room) said last as a command
     private var lastCommandText = ""
     /// "응답이 없어요. 종료할까요?" was asked – the next thing the user says is the answer
@@ -241,13 +248,29 @@ final class SessionViewModel: ObservableObject {
         meeting.onWhisper = { [weak self] text in self?.whisper(text) }
         meeting.onTimeLimit = { [weak self] in
             guard let self else { return }
-            self.notice = self.stopMeeting(because: tr("the 50-minute limit", "50분 제한"))
+            let text = self.stopMeeting(because: tr("the 50-minute limit", "50분 제한"))
+            self.notice = text
+            // Never end without a word – but not out loud into a meeting room
+            if AudioSessionManager.shared.outputIsPrivate {
+                self.speak(tr("The 50-minute limit is reached. ", "50분 제한에 닿았어요. ") + text, audioPath: nil)
+            }
         }
         meeting.onTrouble = { [weak self] reason in
-            self?.logMeeting(tr("An explanation could not be made (\(reason)). Listening goes on.",
-                                "설명을 만들지 못했어요 (\(reason)). 듣기는 계속해요."))
+            guard let self else { return }
+            self.logMeeting(tr("An explanation could not be made (\(reason)). Listening goes on.",
+                               "설명을 만들지 못했어요 (\(reason)). 듣기는 계속해요."))
+            // Said once per meeting: silence must not be mistaken for "nothing to explain"
+            if AudioSessionManager.shared.outputIsPrivate, !self.isProcessing, !self.speechManager.isSpeaking {
+                self.sayInEar(tr("I cannot make explanations right now. I keep listening.", "지금 설명을 만들지 못하고 있어요. 듣기는 계속해요."))
+            }
         }
         speechManager.onMeetingSegment = { [weak self] text in self?.handleMeetingSegment(text) }
+    }
+
+    /// A short word into the user's ear during a meeting. Remembered, because the microphone may hear it back
+    private func sayInEar(_ text: String) {
+        recentWhispers.append((Date(), text))
+        speechManager.sayBriefly(text)
     }
 
     /// A line for the meeting's diagnostics (with the time), also shown in the conversation
@@ -275,20 +298,91 @@ final class SessionViewModel: ObservableObject {
         meetingWatch = Task { [weak self] in
             // A restart between two recognitions takes a moment – only two checks in a row count as "off"
             var offChecks = 0
+            var recordingDown = false
+            var quietTold = false
+            var heardAtLastCheck = 0
+            var lastHeardChange = Date()
+            var confirmed = false
+            var outageSince: Date?
+            var outageTold = false
+            var otherAudioNoted = false
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: Self.meetingWatchStep)
                 guard let self, self.meeting.isActive else { return }
-                let busy = self.isProcessing || self.speechManager.isSpeaking || self.speechManager.listenMode == .command
-                if self.speechManager.listenMode == .meeting {
+                let speech = self.speechManager
+                let busy = self.isProcessing || speech.isSpeaking || speech.listenMode == .command
+                // The user must never sit through a meeting that is not being heard: a short sound when the
+                // listening really runs, and a spoken word when it does not (both only into the ear)
+                // Between two recognitions in a silent room the next one is on its way: that is still "hearing"
+                let recognizing = speech.listenMode == .meeting || (speech.isRestartPending && !speech.meetingStartFailing)
+                let hearing = recognizing && (speech.microphoneSilentFor ?? .infinity) < Self.meetingDeadMicSeconds
+                let inEar = AudioSessionManager.shared.outputIsPrivate
+                if hearing {
+                    if !confirmed {
+                        confirmed = true
+                        self.logMeeting(tr("The microphone delivers sound and the recognition runs.", "마이크 소리가 들어오고 받아쓰기가 돌고 있어요."), show: false)
+                        if inEar { Chime.shared.play() }
+                    }
+                    if outageTold, inEar { self.sayInEar(tr("The meeting is being heard again.", "회의듣기가 다시 듣고 있어요.")) }
+                    outageSince = nil
+                    outageTold = false
+                } else if !busy {
+                    let since = outageSince ?? Date()
+                    outageSince = since
+                    if !outageTold, Date().timeIntervalSince(since) > Self.meetingOutageSeconds {
+                        outageTold = true
+                        self.logMeeting(tr("Not hearing the meeting for \(Int(Self.meetingOutageSeconds)) s – told the user.",
+                                           "\(Int(Self.meetingOutageSeconds))초 넘게 회의를 듣지 못해 사용자에게 알렸어요."), show: false)
+                        if inEar {
+                            self.sayInEar(tr("I cannot hear the meeting right now. If this goes on, switch the iPhone screen on once.",
+                                                 "지금 회의를 듣지 못하고 있어요. 계속되면 아이폰 화면을 한 번 켜 주세요."))
+                        }
+                    }
+                }
+                if self.meeting.heardCount != heardAtLastCheck {
+                    heardAtLastCheck = self.meeting.heardCount
+                    lastHeardChange = Date()
+                    quietTold = false
+                }
+                if speech.listenMode == .meeting {
                     if offChecks > 1 { self.logMeeting(tr("Listening again.", "다시 듣기 시작했어요.")) }
                     offChecks = 0
+                    // The microphone delivers nothing although the app is listening
+                    if let silent = speech.microphoneSilentFor, silent > Self.meetingDeadMicSeconds {
+                        if !recordingDown {
+                            self.logMeeting(tr("The microphone delivered no sound for \(Int(silent)) s – setting the recording up again.",
+                                               "마이크에서 \(Int(silent))초 동안 소리가 들어오지 않아 녹음을 다시 설정해요."))
+                        }
+                        recordingDown = true
+                        speech.restartMeetingRecording()
+                        continue
+                    }
+                    if recordingDown { self.logMeeting(tr("The microphone delivers sound again.", "마이크 소리가 다시 들어와요.")) }
+                    recordingDown = false
+                    speech.refreshMeetingIfStale()
+                    // Written down once per quiet stretch: tells a silent room from a deaf microphone afterwards
+                    if !quietTold, Date().timeIntervalSince(lastHeardChange) > Self.meetingQuietSeconds {
+                        quietTold = true
+                        let detail = speech.meetingQuietNote()
+                        self.logMeeting(tr("Nothing written down for a minute (\(detail)).", "1분 동안 받아쓴 말이 없어요 (\(detail))."), show: false)
+                    }
                     continue
                 }
-                guard !busy else { continue }
+                guard !busy, !speech.isRestartPending else { continue }
+                // Another app is playing (music, a video): the app does not take the sound away from it. It waits,
+                // and the user has been told that the meeting is not being heard
+                guard !AVAudioSession.sharedInstance().isOtherAudioPlaying else {
+                    if !otherAudioNoted {
+                        otherAudioNoted = true
+                        self.logMeeting(tr("Another app is playing sound – waiting for it to end.", "다른 앱이 소리를 재생 중이라 끝나기를 기다려요."))
+                    }
+                    continue
+                }
+                otherAudioNoted = false
                 offChecks += 1
                 guard offChecks > 1 else { continue }
                 if offChecks == 2 { self.logMeeting(tr("Listening was off – switching it on again.", "듣기가 꺼져 있어 다시 켜요.")) }
-                self.speechManager.enterStandby()
+                if !speech.isRestartPending { speech.enterStandby() }
             }
         }
     }
@@ -302,6 +396,13 @@ final class SessionViewModel: ObservableObject {
         }
         guard !meeting.isActive else {
             return korean ? "회의듣기가 이미 진행 중이에요." : "The meeting briefing is already running."
+        }
+        // The user's decision: meeting speech never goes to Apple's servers. Without on-device transcription
+        // there is no meeting listening
+        guard speechManager.transcribesOnDevice else {
+            return korean
+                ? "이 아이폰은 지금 받아쓰기를 기기 안에서 할 수 없어 회의듣기를 시작하지 않았어요. 아이폰 설정의 일반, 키보드에서 받아쓰기를 켜고 한국어가 내려받아졌는지 확인해 주세요."
+                : "This iPhone cannot transcribe on the device right now, so meeting listening was not started. Switch on Dictation under Settings, General, Keyboard."
         }
         meeting.korean = korean
         meeting.start()
@@ -384,6 +485,9 @@ final class SessionViewModel: ObservableObject {
 
     /// Speech from the meeting. If the user addresses Claude by the wake word, that part is a question to Claude.
     private func handleMeetingSegment(_ text: String) {
+        // The app's own whisper, heard back by the microphone on the table, is not part of the meeting
+        recentWhispers.removeAll { Date().timeIntervalSince($0.time) > Self.whisperEchoWindow }
+        guard !MeetingCommands.isEcho(text, of: recentWhispers.map { $0.text }) else { return }
         guard let command = WakeWord.command(in: text) else {
             meeting.heard(text)
             saveMeetingProgress()
@@ -410,12 +514,16 @@ final class SessionViewModel: ObservableObject {
         guard AudioSessionManager.shared.outputIsPrivate else {
             if !meetingSpeakerWarned {
                 meetingSpeakerWarned = true
-                transcript.append(TranscriptMessage(role: .system, text: tr(
-                    "🔈 No glasses or earphones connected – briefing notes are shown here only, not spoken into the room.",
-                    "🔈 안경이나 이어폰이 연결되지 않아 브리핑은 화면에만 표시해요. 회의실에 소리가 나가지 않게 하기 위해서예요.")))
+                logMeeting(tr("No glasses or earphones connected – briefing notes are shown here only, not spoken into the room.",
+                              "안경이나 이어폰이 연결되지 않아 브리핑은 화면에만 표시해요. 회의실에 소리가 나가지 않게 하기 위해서예요."))
             }
             return
         }
+        // Too much waiting to be said already: this one is only shown, or it would talk over the next point
+        let now = Date()
+        guard whisperBusyUntil.timeIntervalSince(now) <= MeetingCommands.maxWhisperBacklog else { return }
+        whisperBusyUntil = max(whisperBusyUntil, now).addingTimeInterval(MeetingCommands.speakingTime(text))
+        recentWhispers.append((now, text))
         speechManager.sayBriefly(text)
     }
 

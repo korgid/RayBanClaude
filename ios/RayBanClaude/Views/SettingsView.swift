@@ -243,8 +243,8 @@ struct SettingsView: View {
             HUDLabel(korean ? "회의 브리핑 · 노트" : "Meeting briefing · Notebooks")
         } footer: {
             Text(korean
-                ? "회의 중 어려운 용어를 짧게 설명하고, 명백히 틀린 사실은 근거와 함께 짚어 줘요. 의견에는 끼어들지 않아요. 음성은 저장하지 않고 받아쓴 글만 이 아이폰에 남겨요. 말로는 “AI 클로드, 회의 브리핑 시작해 줘”, “회의 브리핑 끝내 줘”. 50분이 지나면 자동으로 끝나요."
-                : "Explains difficult terms and corrects clearly wrong facts during a meeting; opinions are left alone. No audio is stored, only the transcript on this iPhone. Ends by itself after 50 minutes.")
+                ? "회의 중 어려운 용어를 한 문장으로 설명하고, 법 조항·수치·기준값 같은 말이 맞는지 바로 확인해 “맞습니다 / 틀립니다 / 확인이 필요합니다”로 알려 줘요. 의견에는 끼어들지 않아요. 회의 중에는 아이폰 마이크로 들으니 아이폰을 탁자 위에 두세요. 설명은 안경으로만 들려요(안경이 없으면 화면에만 표시). 음성은 저장하지 않고 받아쓴 글만 이 아이폰에 남겨요. 50분이 지나면 자동으로 끝나요."
+                : "Explains difficult terms in one sentence and checks stated facts at once (correct / wrong / needs checking); opinions are left alone. The iPhone microphone listens during a meeting, so put the iPhone on the table; notes are spoken on the glasses only (shown on screen without them). No audio is stored, only the transcript on this iPhone. Ends by itself after 50 minutes.")
         }
     }
 

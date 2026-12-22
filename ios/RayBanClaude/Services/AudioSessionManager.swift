@@ -16,14 +16,21 @@ final class AudioSessionManager {
         setupNotifications()
     }
 
+    /// Meeting briefing: listen with the iPhone's own microphone (it lies on the table and hears the whole room –
+    /// the glasses microphone is built for the wearer's voice only) while the sound stays on the glasses.
+    /// Takes effect with the next `configureForVoiceChat()`.
+    var meetingMic = false
+
     /// Voice chat with Bluetooth microphone (glasses). Idempotent: changes nothing if already suitable.
     func configureForVoiceChat() throws {
         let session = AVAudioSession.sharedInstance()
+        // `.voiceChat` filters out everything but a near voice – wrong for a room, so the meeting uses `.default`
+        let mode: AVAudioSession.Mode = meetingMic ? .default : .voiceChat
         let alreadyConfigured = session.category == .playAndRecord
-            && session.mode == .voiceChat
+            && session.mode == mode
             && session.categoryOptions.isSuperset(of: options)
         if !alreadyConfigured {
-            try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
+            try session.setCategory(.playAndRecord, mode: mode, options: options)
         }
         try session.setActive(true)
         sessionActive = true
@@ -37,6 +44,14 @@ final class AudioSessionManager {
         let session = AVAudioSession.sharedInstance()
         guard let inputs = session.availableInputs else { return }
         let current = session.currentRoute.inputs.first
+
+        // Meeting: the iPhone microphone listens; with it the sound goes to the glasses over Bluetooth audio (A2DP)
+        if meetingMic {
+            if let builtIn = inputs.first(where: { $0.portType == .builtInMic }), current?.uid != builtIn.uid {
+                setPreferred(builtIn, in: session)
+            }
+            return
+        }
 
         // 1. The glasses always take priority – also over car, AirPods & co.
         if let glasses = inputs.first(where: isGlasses) {
@@ -96,6 +111,7 @@ final class AudioSessionManager {
     func foreignRouteNote() -> String? {
         let session = AVAudioSession.sharedInstance()
         let route = session.currentRoute
+        if meetingMic { return nil } // the iPhone microphone is wanted there
         if route.inputs.contains(where: isGlasses) { return nil }
         let outputs = route.outputs.map(\.portName).joined(separator: ", ")
         let around = (session.availableInputs ?? []).filter { $0.portType != .builtInMic }.map(\.portName)
@@ -123,6 +139,13 @@ final class AudioSessionManager {
         guard isBluetooth(port) else { return false }
         let name = port.portName.lowercased()
         return ["ray-ban", "rayban", "ray ban", "meta", "oakley", "wayfarer", "headliner", "skyler", "hstn", "vanguard", "adventurer"].contains { name.contains($0) }
+    }
+
+    /// Sound goes to glasses, earphones or a headset – not out loud through the iPhone
+    var outputIsPrivate: Bool {
+        let loud: Set<AVAudioSession.Port> = [.builtInSpeaker, .builtInReceiver]
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        return !outputs.isEmpty && !outputs.contains { loud.contains($0.portType) }
     }
 
     var isBluetoothInputActive: Bool {

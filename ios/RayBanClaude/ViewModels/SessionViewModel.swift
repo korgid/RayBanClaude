@@ -92,6 +92,8 @@ final class SessionViewModel: ObservableObject {
     /// Shown in the meeting banner, so it is visible that the app really hears the meeting
     @Published private(set) var meetingHeardCount = 0
     @Published private(set) var meetingLastHeard = ""
+    /// The "shown only, not spoken" note is written once per meeting
+    private var meetingSpeakerWarned = false
     /// Pictures picked on the screen – they go out with the next question
     @Published private(set) var attachedPhotos: [Data] = []
     static let maxAttachedPhotos = 4
@@ -218,12 +220,12 @@ final class SessionViewModel: ObservableObject {
     // MARK: - Meeting briefing
 
     private func setupMeeting() {
-        meeting.ask = { [weak self] system, user, maxTokens in
+        meeting.ask = { [weak self] system, user, model, maxTokens in
             guard let self else { throw DirectError.missingKey }
             // At the monthly limit the briefing stops asking the API (the limit is only raised by the user's "yes")
             guard !self.costTracker.isOverBudget(self.config.monthlyBudgetUSD) else { throw DirectError.rateLimited }
             return try await self.directClient.complete(system: system, user: user,
-                                                        model: MeetingBriefer.liveModel,
+                                                        model: model,
                                                         apiKey: self.config.anthropicAPIKey, maxTokens: maxTokens)
         }
         meeting.onWhisper = { [weak self] text in self?.whisper(text) }
@@ -249,10 +251,13 @@ final class SessionViewModel: ObservableObject {
         meetingActive = true
         meetingHeardCount = 0
         meetingLastHeard = ""
+        meetingSpeakerWarned = false
+        // From the next listening on, the iPhone microphone hears the room and the glasses only speak
+        AudioSessionManager.shared.meetingMic = true
         speechManager.meetingMode = true
         let text = korean
-            ? "회의 브리핑을 시작했어요. 어려운 용어와 명백히 틀린 사실을 귓속말로 알려 드려요. 음성은 저장하지 않고 글만 남겨요."
-            : "Meeting briefing started: difficult terms and clearly wrong facts are whispered. No audio is stored, only text."
+            ? "회의 브리핑을 시작했어요. 아이폰을 탁자 위에 올려 두세요. 용어 설명과 사실 확인을 안경으로 바로 알려 드려요."
+            : "Meeting briefing started. Put the iPhone on the table. Terms and fact checks come to your glasses at once."
         transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
         if !isProcessing, !speechManager.isSpeaking, speechManager.listenMode != .command { goIdle() }
         return text
@@ -266,6 +271,7 @@ final class SessionViewModel: ObservableObject {
             return korean ? "진행 중인 회의 브리핑이 없어요." : "No meeting briefing is running."
         }
         let minutes = meeting.minutesRunning
+        AudioSessionManager.shared.meetingMic = false
         speechManager.meetingMode = false
         meetingActive = false
         let record = meeting.stop()
@@ -317,11 +323,21 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
-    /// A term explanation or fact check for the user's ear. If Claude is busy, it stays in the transcript only.
+    /// A term explanation or fact check for the user's ear. It is said on the side voice, so the meeting
+    /// keeps being transcribed while it is spoken. Never out loud: without glasses or earphones it stays on the screen.
     private func whisper(_ text: String) {
         transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
         guard !isProcessing, !speechManager.isSpeaking, speechManager.listenMode != .command else { return }
-        speak(text, audioPath: nil)
+        guard AudioSessionManager.shared.outputIsPrivate else {
+            if !meetingSpeakerWarned {
+                meetingSpeakerWarned = true
+                transcript.append(TranscriptMessage(role: .system, text: tr(
+                    "🔈 No glasses or earphones connected – briefing notes are shown here only, not spoken into the room.",
+                    "🔈 안경이나 이어폰이 연결되지 않아 브리핑은 화면에만 표시해요. 회의실에 소리가 나가지 않게 하기 위해서예요.")))
+            }
+            return
+        }
+        speechManager.sayBriefly(text)
     }
 
     // MARK: - Cost guard

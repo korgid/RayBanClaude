@@ -141,10 +141,20 @@ final class SpeechManager: NSObject, ObservableObject {
     var wakeWordEnabled = false
     /// Meeting briefing running: the resting state is then "transcribe the meeting" instead of the wake word
     var meetingMode = false
-    /// A finished piece of meeting speech (after a pause or when it gets long)
+    /// A piece of meeting speech: handed over sentence by sentence while the speaker is still talking
     var onMeetingSegment: ((String) -> Void)?
-    /// Cut a meeting segment at this length even without a pause
-    private let meetingSegmentMaxChars = 300
+    /// How much of the running meeting transcript was already handed over
+    private var meetingEmitted = 0
+    /// A pause this short already hands over what was said (the aide must be quick)
+    private let meetingPause: TimeInterval = 0.8
+    /// Without a sentence end, hand over at this length (cut at a word boundary)
+    private let meetingPieceMaxChars = 60
+    private let meetingPieceMinChars = 6
+    /// Start a fresh recognition at the next pause once the text is this long …
+    private let meetingRestartChars = 600
+    /// … and at the latest here, pause or not
+    private let meetingHardRestartChars = 1500
+    private static let sentenceEnds: Set<Character> = [".", "?", "!", "。", "？", "！"]
 
     private var speechRecognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
@@ -286,6 +296,7 @@ final class SpeechManager: NSObject, ObservableObject {
         pauseHandled = false
         viaWakeWord = false
         transcribedText = ""
+        meetingEmitted = 0
         listenMode = mode
         commandPrefix = mode == .command ? prefix.trimmingCharacters(in: .whitespacesAndNewlines) : ""
 
@@ -413,20 +424,58 @@ final class SpeechManager: NSObject, ObservableObject {
             standbyRetries = 0
             transcribedText = text
             guard !text.isEmpty else { return }
-            if isFinal || text.count >= meetingSegmentMaxChars {
+            // The recognizer may shorten what it wrote before
+            meetingEmitted = min(meetingEmitted, text.count)
+            if isFinal || text.count >= meetingHardRestartChars {
                 finishMeetingSegment()
-            } else {
-                resetSilenceTimer()
+                return
             }
+            emitFinishedMeetingSentences()
+            // The handler may have started a command – then this is no longer the meeting transcript
+            guard listenMode == .meeting else { return }
+            resetSilenceTimer()
         case nil:
             break
         }
     }
 
-    /// Hand over what was heard and keep transcribing right away
+    /// The part of the meeting transcript that was not handed over yet
+    private func meetingRemainder() -> String {
+        String(transcribedText.dropFirst(meetingEmitted)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Hands over complete sentences right away, without waiting for the speaker to pause.
+    /// A sentence end counts only when more text follows it ("3.5" and a still changing last word stay).
+    private func emitFinishedMeetingSentences() {
+        let fresh = Array(transcribedText.dropFirst(meetingEmitted))
+        guard fresh.count >= meetingPieceMinChars else { return }
+        let inner = fresh.indices.dropLast()
+        let sentenceCut = inner.last(where: { Self.sentenceEnds.contains(fresh[$0]) && fresh[$0 + 1].isWhitespace })
+        let wordCut = fresh.count >= meetingPieceMaxChars ? inner.last(where: { fresh[$0].isWhitespace }) : nil
+        guard let cut = sentenceCut ?? wordCut else { return }
+        let piece = String(fresh[...cut]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard piece.count >= meetingPieceMinChars else { return }
+        meetingEmitted += cut + 1
+        onMeetingSegment?(piece)
+    }
+
+    /// A short pause in the meeting: hand over the rest; recognition keeps running so no word is lost
+    private func handleMeetingPause() {
+        guard listenMode == .meeting else { return }
+        guard transcribedText.count < meetingRestartChars else {
+            finishMeetingSegment()
+            return
+        }
+        let rest = meetingRemainder()
+        guard !rest.isEmpty else { return }
+        meetingEmitted = transcribedText.count
+        onMeetingSegment?(rest)
+    }
+
+    /// Hand over what was heard and start a fresh recognition right away
     private func finishMeetingSegment() {
         guard listenMode == .meeting else { return }
-        let text = transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = meetingRemainder()
         stopListening()
         if !text.isEmpty { onMeetingSegment?(text) }
         // The handler may have started a command or speech – only then don't resume
@@ -440,7 +489,8 @@ final class SpeechManager: NSObject, ObservableObject {
             return
         }
         if listenMode == .meeting {
-            let heard = transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let heard = meetingRemainder()
+            meetingEmitted = transcribedText.count
             if !heard.isEmpty { onMeetingSegment?(heard) }
             if listenMode == .meeting { scheduleStandbyRestart() }
             return
@@ -475,10 +525,11 @@ final class SpeechManager: NSObject, ObservableObject {
     private func resetSilenceTimer() {
         silenceTimer?.invalidate()
         let session = generation
-        silenceTimer = Timer.scheduledTimer(withTimeInterval: pauseThreshold, repeats: false) { [weak self] _ in
+        let interval = listenMode == .meeting ? meetingPause : pauseThreshold
+        silenceTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.generation == session else { return }
-                if self.listenMode == .meeting { self.finishMeetingSegment() } else { self.handlePause() }
+                if self.listenMode == .meeting { self.handleMeetingPause() } else { self.handlePause() }
             }
         }
     }

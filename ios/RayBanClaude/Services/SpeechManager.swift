@@ -164,6 +164,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private let audioEngine = AVAudioEngine()
     private let sink = RecognitionSink()
     private var tapInstalled = false
+    /// Format the recording was set up with – a different microphone has a different one
+    private var tapFormat: AVAudioFormat?
     private var languageCode: String = ClaudeConfig.defaultLanguage
     /// Chosen system voice identifier (empty = pick the best one automatically)
     private var appleVoiceId: String = ""
@@ -352,6 +354,14 @@ final class SpeechManager: NSObject, ObservableObject {
     /// (iPhone 48 kHz, glasses/HFP 8–16 kHz).
     private func ensureEngineRunning() throws {
         try AudioSessionManager.shared.configureForVoiceChat()
+        // The microphone changed under a running recording (glasses ↔ iPhone, e.g. when a meeting starts):
+        // starting the engine with the old format crashes the app, so the recording is set up from scratch
+        if tapInstalled, let tapFormat, audioEngine.inputNode.outputFormat(forBus: 0) != tapFormat {
+            if audioEngine.isRunning { audioEngine.stop() }
+            audioEngine.inputNode.removeTap(onBus: 0)
+            tapInstalled = false
+            audioEngine.reset()
+        }
         if !tapInstalled {
             let inputNode = audioEngine.inputNode
             let format = inputNode.outputFormat(forBus: 0)
@@ -362,6 +372,7 @@ final class SpeechManager: NSObject, ObservableObject {
                 sink.append(buffer)
             }
             tapInstalled = true
+            tapFormat = format
         }
         if !audioEngine.isRunning {
             audioEngine.prepare()

@@ -11,6 +11,10 @@ final class AudioSessionManager {
     static let shared = AudioSessionManager()
 
     private let options: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP]
+    /// Meeting: no Bluetooth voice link (HFP) at all. Only then does iOS combine the iPhone's own microphone with
+    /// sound on the glasses (A2DP); with HFP allowed, choosing the iPhone microphone sends the sound to the iPhone
+    /// speaker. No `.defaultToSpeaker` either: without glasses the sound must never go out loud into the room.
+    private let meetingOptions: AVAudioSession.CategoryOptions = [.allowBluetoothA2DP]
 
     private init() {
         setupNotifications()
@@ -26,11 +30,13 @@ final class AudioSessionManager {
         let session = AVAudioSession.sharedInstance()
         // `.voiceChat` filters out everything but a near voice – wrong for a room, so the meeting uses `.default`
         let mode: AVAudioSession.Mode = meetingMic ? .default : .voiceChat
+        let wanted = meetingMic ? meetingOptions : options
         let alreadyConfigured = session.category == .playAndRecord
             && session.mode == mode
-            && session.categoryOptions.isSuperset(of: options)
+            && session.categoryOptions.isSuperset(of: wanted)
+            && (!meetingMic || !session.categoryOptions.contains(.allowBluetoothHFP))
         if !alreadyConfigured {
-            try session.setCategory(.playAndRecord, mode: mode, options: options)
+            try session.setCategory(.playAndRecord, mode: mode, options: wanted)
         }
         try session.setActive(true)
         sessionActive = true

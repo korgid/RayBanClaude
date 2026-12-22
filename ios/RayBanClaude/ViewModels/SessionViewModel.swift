@@ -254,7 +254,9 @@ final class SessionViewModel: ObservableObject {
         meetingHeardCount = 0
         meetingLastHeard = ""
         meetingSpeakerWarned = false
-        // From the next listening on, the iPhone microphone hears the room and the glasses only speak
+        // From the next listening on, the iPhone microphone hears the room and the glasses only speak.
+        // The recording is taken down first: it is set up again for the other microphone.
+        speechManager.releaseMicrophone()
         AudioSessionManager.shared.meetingMic = true
         speechManager.meetingMode = true
         let text = korean
@@ -273,6 +275,7 @@ final class SessionViewModel: ObservableObject {
             return korean ? "진행 중인 회의 브리핑이 없어요." : "No meeting briefing is running."
         }
         let minutes = meeting.minutesRunning
+        speechManager.releaseMicrophone()
         AudioSessionManager.shared.meetingMic = false
         speechManager.meetingMode = false
         meetingActive = false

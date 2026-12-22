@@ -344,6 +344,11 @@ final class SpeechManager: NSObject, ObservableObject {
         let output = route.outputs.map(\.portName).joined(separator: ", ")
         onVoiceNote?(tr("Meeting: listening with \(input.isEmpty ? "–" : input), speaking on \(output.isEmpty ? "–" : output)",
                         "회의듣기: 듣는 마이크 \(input.isEmpty ? "–" : input), 소리 나는 곳 \(output.isEmpty ? "–" : output)"))
+        // Said openly: the user does not want meeting speech to leave the iPhone
+        if speechRecognizer?.supportsOnDeviceRecognition != true {
+            onVoiceNote?(tr("Note: this iPhone cannot transcribe \(languageCode) on the device, so the speech is transcribed on Apple's servers.",
+                            "알림: 이 아이폰은 \(languageCode) 받아쓰기를 기기 안에서 하지 못해 Apple 서버에서 받아써요."))
+        }
     }
 
     /// - Parameter noSpeechTimeout: If no word comes within this time, listening ends (e.g. after an answer).

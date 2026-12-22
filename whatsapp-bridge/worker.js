@@ -183,6 +183,9 @@ export default {
     const messages = (payload.entry || []).flatMap((entry) => entry.changes || []).flatMap((change) => (change.value && change.value.messages) || []);
     const fields = (payload.entry || []).flatMap((entry) => entry.changes || []).map((change) => `${change.field}:${Object.keys(change.value || {}).join("+")}`);
     console.log("webhook", fields.join(" | "), "messages", messages.length);
+    // Delivery reports of our own replies: "sent", "delivered", "read" or "failed" with Meta's reason
+    (payload.entry || []).flatMap((entry) => entry.changes || []).flatMap((change) => (change.value && change.value.statuses) || [])
+      .forEach((status) => console.log("reply status", String(status.status), JSON.stringify((status.errors || []).map((error) => ({ code: error.code, title: error.title, details: error.error_data && error.error_data.details }))).slice(0, 400)));
     // Answer Meta at once (it repeats a webhook that is slow); the work continues in the background
     ctx.waitUntil(Promise.all(messages.map((message) => handleMessage(env, message).catch((error) => console.log("handle failed", String(error))))));
     return json({ ok: true });

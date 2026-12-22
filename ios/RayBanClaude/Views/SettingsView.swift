@@ -6,6 +6,7 @@ struct SettingsView: View {
     @ObservedObject var costTracker: CostTracker
     @ObservedObject var rayBanManager: RayBanManager
     @ObservedObject var modeManager: ModeManager
+    @ObservedObject private var playlists = YouTubePlaylists.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var portText = ""
@@ -266,10 +267,10 @@ struct SettingsView: View {
     private var youTubeSection: some View {
         Section {
             NavigationLink {
-                YouTubePlaylistsView(playlists: YouTubePlaylists.shared)
+                YouTubePlaylistsView(playlists: playlists)
             } label: {
                 LabeledContent {
-                    Text(tr("\(YouTubePlaylists.shared.items.count) playlists", "\(YouTubePlaylists.shared.items.count)개"))
+                    Text(tr("\(playlists.items.count) playlists", "\(playlists.items.count)개"))
                 } label: {
                     Label(tr("YouTube playlists", "유튜브 재생목록"), systemImage: "play.rectangle")
                 }

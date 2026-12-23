@@ -1,0 +1,126 @@
+import Foundation
+
+// Checks for the calendar functions: the real app code (CalendarPlanner.swift), run before every build.
+
+var failures = 0
+
+func check(_ ok: Bool, _ what: String) {
+    print(ok ? "  ok    \(what)" : "  FAIL  \(what)")
+    if !ok { failures += 1 }
+}
+
+var seoul = Calendar(identifier: .gregorian)
+if let zone = TimeZone(identifier: "Asia/Seoul") { seoul.timeZone = zone }
+
+func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
+    seoul.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min)) ?? .distantPast
+}
+
+let now = at(2026, 12, 23, 13, 0)
+
+do {
+    print("Days to read")
+    func span(_ from: String?, _ to: String?, _ search: Bool = false) -> CalendarPlanner.Span? {
+        CalendarPlanner.span(from: from, to: to, searching: search, now: now, calendar: seoul)
+    }
+    check(span(nil, nil) == .init(start: at(2026, 12, 23), end: at(2026, 12, 24)), "nothing said: today")
+    check(span("2026-12-24", nil) == .init(start: at(2026, 12, 24), end: at(2026, 12, 25)), "one day")
+    check(span("2026-12-28", "2027-01-03") == .init(start: at(2026, 12, 28), end: at(2027, 1, 4)), "a week over the end of the year")
+    check(span(nil, nil, true)?.end == at(2027, 3, 23), "searching: the next 90 days")
+    check(span("2026-12-24", nil, true)?.end == at(2026, 12, 25), "searching on a named day stays on that day")
+    check(span("2026-12-24", "2026-12-23") == nil, "end before start")
+    check(span("내일", nil) == nil && span("2026-02-30", nil) == nil && span("2026-13-01", nil) == nil, "no real day")
+    check(span("2020-01-01", "2026-12-31")?.shortened == true, "seven years are cut to one")
+}
+
+do {
+    print("New entries")
+    func make(_ title: String? = "회의", _ date: String? = "2026-12-24", _ time: String? = "15:00", allDay: Bool = false, minutes: Int? = nil,
+              endTime: String? = nil, endDate: String? = nil) -> Result<CalendarPlanner.NewEvent, CalendarPlanner.Problem> {
+        CalendarPlanner.newEvent(title: title, date: date, time: time, allDay: allDay, minutes: minutes, endTime: endTime, endDate: endDate,
+                                 now: now, calendar: seoul)
+    }
+    func event(_ s: Date, _ e: Date, _ allDay: Bool = false) -> Result<CalendarPlanner.NewEvent, CalendarPlanner.Problem> {
+        .success(.init(title: "회의", start: s, end: e, allDay: allDay))
+    }
+    check(make() == event(at(2026, 12, 24, 15), at(2026, 12, 24, 16)), "one hour unless told otherwise")
+    check(make(minutes: 90) == event(at(2026, 12, 24, 15), at(2026, 12, 24, 16, 30)), "90 minutes")
+    check(make(minutes: 0) == make() && make(minutes: -5) == make(), "useless length falls back to one hour")
+    check(make(endTime: "17:30") == event(at(2026, 12, 24, 15), at(2026, 12, 24, 17, 30)), "end time")
+    check(make(nil, endTime: "17:30") == .failure(.title) && make("  ") == .failure(.title), "title missing")
+    check(make("회의", "2026-12-24", "22:00", endTime: "01:00") == event(at(2026, 12, 24, 22), at(2026, 12, 25, 1)), "over midnight")
+    check(make("회의", nil) == .failure(.date) && make("회의", "2026-02-29") == .failure(.date), "date missing or impossible")
+    check(make("회의", "2026-12-24", nil) == .failure(.time) && make("회의", "2026-12-24", "25:00") == .failure(.time), "time missing or impossible")
+    check(make("회의", "2026-12-23", "03:00") == .failure(.past), "3 o'clock at night today is over (meant 15:00)")
+    check(make("회의", "2026-12-23", "12:30") == event(at(2026, 12, 23, 12, 30), at(2026, 12, 23, 13, 30)), "already running is allowed")
+    check(make("회의", "2026-12-25", nil, allDay: true) == event(at(2026, 12, 25), at(2026, 12, 25), true), "all day")
+    check(make("회의", "2026-12-23", nil, allDay: true) == event(at(2026, 12, 23), at(2026, 12, 23), true), "all day today")
+    check(make("회의", "2026-12-22", nil, allDay: true) == .failure(.past), "all day yesterday")
+    check(make("회의", "2026-12-30", nil, allDay: true, endDate: "2027-01-02") == event(at(2026, 12, 30), at(2027, 1, 2), true), "several days")
+    check(make("회의", "2026-12-24", "09:00", endTime: "18:00", endDate: "2026-12-26") == event(at(2026, 12, 24, 9), at(2026, 12, 26, 18)), "trip with times")
+    check(make("회의", "2026-12-24", "09:00", endDate: "2026-12-26") == .failure(.end), "several days with a time need an end time")
+    check(make(endDate: "2026-12-20") == .failure(.end), "ends before it starts")
+}
+
+do {
+    print("Which calendar")
+    typealias Book = CalendarPlanner.Book
+    let icloud = Book(id: "1", title: "개인", account: "iCloud", isCalDAV: true, isDefault: true)
+    let googleMain = Book(id: "2", title: "someone@gmail.com", account: "Gmail", isCalDAV: true, isDefault: false)
+    let googleOther = Book(id: "3", title: "가족", account: "Gmail", isCalDAV: true, isDefault: false)
+    let googleDefault = Book(id: "4", title: "업무", account: "Gmail", isCalDAV: true, isDefault: true)
+    let renamed = Book(id: "5", title: "someone@company.com", account: "회사", isCalDAV: true, isDefault: false)
+    let exchange = Book(id: "6", title: "일정", account: "someone@company.com", isCalDAV: false, isDefault: false)
+    check(CalendarPlanner.target(among: [icloud, googleOther, googleMain])?.id == "2", "Google's main calendar, although iCloud is the default")
+    check(CalendarPlanner.target(among: [googleMain, googleDefault])?.id == "4", "the default when it is a Google one")
+    check(CalendarPlanner.target(among: [icloud, renamed])?.id == "5", "renamed Google account")
+    check(CalendarPlanner.target(among: [exchange, icloud])?.id == "1", "no Google: the iPhone's default")
+    check(CalendarPlanner.target(among: []) == nil, "no calendar at all")
+    check(CalendarPlanner.target(among: [icloud, googleOther, googleMain], named: "가족")?.id == "3", "calendar named by the user")
+    check(CalendarPlanner.target(among: [icloud, googleMain], named: "없는 달력")?.id == "2", "unknown name: the usual one")
+}
+
+do {
+    print("Places")
+    func place(_ text: String) -> CalendarPlanner.Place? { CalendarPlanner.place(from: text) }
+    let road = "대구광역시 달서구 성서서로15길 26"
+    check(place("한국댓와일러, 대한민국 \(road)") == .init(address: road, name: "한국댓와일러"), "Google: name, country and address")
+    check(place("한국댓와일러\n\(road) (월암동)\n42713") == .init(address: road, name: "한국댓와일러"), "Apple: on several lines")
+    check(place("댓와일러 공장 \(road)") == .init(address: road, name: "댓와일러 공장"), "name and address in one")
+    check(place(road)?.address == road && place("42713 \(road)")?.address == road, "address alone, with postcode")
+    check(place("대구 달서구 월암동 123-4")?.address == "대구 달서구 월암동 123-4", "lot address")
+    check(place("서울특별시 강남구 테헤란로 152 강남파이낸스센터 5층")?.address == "서울특별시 강남구 테헤란로 152", "floor and building left out")
+    check(place("경북 칠곡군 왜관읍 공단로 12")?.address == "경북 칠곡군 왜관읍 공단로 12", "town in a county")
+    check(place("성서서로 15길 26")?.address == "성서서로 15길 26", "road without region")
+    check(place("대구 달서구 달구벌대로 1130번길 7")?.address == "대구 달서구 달구벌대로 1130번길 7", "numbered side street")
+    check(place("대구역") == .init(address: nil, name: "대구역"), "station: name only")
+    check(place("회의실 2동 301호") == .init(address: nil, name: "회의실 2동 301호"), "a room is not an address")
+    check(place("세미나로 3시까지")?.address == nil, "a time is not a house number")
+    check(place("https://meet.google.com/abc-defg-hij") == nil && place("Microsoft Teams 회의") == nil && place("온라인") == nil && place("  ") == nil,
+          "online or empty: nowhere to drive")
+    check(place("Microsoft Teams 회의; 대구역")?.name == "대구역", "online and a room: the room")
+    check(place("26 Seongseoseo-ro 15-gil, Dalseo-gu, Daegu, South Korea")?.address?.hasPrefix("26 Seongseoseo-ro") == true, "Latin address kept whole")
+}
+
+do {
+    print("Texts, confirmation and key")
+    func when(_ s: Date, _ e: Date, _ allDay: Bool = false) -> String { CalendarPlanner.when(start: s, end: e, allDay: allDay, calendar: seoul) }
+    check(when(at(2026, 12, 24, 15), at(2026, 12, 24, 16)) == "Thu, Dec 24, 2026, 15:00–16:00", "one hour")
+    check(when(at(2026, 12, 24, 22), at(2026, 12, 25, 1)) == "Thu, Dec 24, 2026, 22:00–Fri, Dec 25, 2026, 01:00", "over midnight")
+    check(when(at(2026, 12, 25), at(2026, 12, 26), true) == "Fri, Dec 25, 2026, all day", "all day, ending at midnight")
+    check(when(at(2026, 12, 25), at(2026, 12, 25, 23, 59), true) == "Fri, Dec 25, 2026, all day", "all day, ending at 23:59")
+    check(when(at(2026, 12, 25), at(2026, 12, 25), true) == "Fri, Dec 25, 2026, all day", "all day, start = end")
+    check(CalendarPlanner.short("<b>안건</b>\n\n 예산", limit: 50) == "안건 예산" && CalendarPlanner.short(" \n", limit: 5) == nil, "notes on one line")
+    check(CalendarPlanner.short("가나다라마바", limit: 3) == "가나다…", "long notes are cut")
+    func may(_ draft: Int, _ turn: Int, _ age: TimeInterval) -> Bool {
+        CalendarPlanner.maySave(draftTurn: draft, currentTurn: turn, draftedAt: now, now: now.addingTimeInterval(age))
+    }
+    check(!may(4, 4, 1), "never saved in the turn it was read out in")
+    check(may(4, 5, 20) && !may(4, 5, 700), "saved after an answer, not after ten minutes")
+    check(CalendarPlanner.isKakaoKey("0123456789abcdef0123456789abcdef"), "Kakao key")
+    check(!CalendarPlanner.isKakaoKey("") && !CalendarPlanner.isKakaoKey("0123456789abcdef0123456789abcdeg")
+          && !CalendarPlanner.isKakaoKey("0123456789abcdef"), "not a Kakao key")
+}
+
+print(failures == 0 ? "ALL CALENDAR CHECKS PASSED" : "\(failures) CALENDAR CHECK(S) FAILED")
+exit(failures == 0 ? 0 : 1)

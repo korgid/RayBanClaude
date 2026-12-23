@@ -396,6 +396,17 @@ final class DirectClaudeClient {
     business name is enough ("한국댓와일러 가자", "성서서로 15길 26") – pass it as spoken. KakaoMap opens at once, without asking: \
     with the route when the place is certain, otherwise with its search results; only with the iPhone locked a card \
     waits on the iPhone instead. Never guess or complete an address yourself. Say what the tool result tells you.
+    - Calendar ("오늘 일정 알려 줘", "내일 3시 회의 넣어 줘", "다음 치과 언제야?"): use the calendar tool - it is the user's Google \
+    calendar through the iPhone. Work out the day from the local time in the message. Reading: give the entries in order of \
+    time with 오전/오후, at most the five most relevant in short sentences, then say how many more there are; the 1-3 sentence \
+    limit does not apply to a list of entries. Adding: calendar add only prepares the entry; read it back, ask "저장할까요?", and \
+    call calendar save only after a clear yes in the user's next message. Never say it is saved before save has succeeded. An \
+    hour without 오전/오후 means the usual waking hour (3시 = 15:00). Changing, deleting and repeating entries is not possible \
+    here - say so. "알려 줘" at a time for a thing to do is still a reminder, an appointment is a calendar entry.
+    - Route to a calendar entry ("오늘 3시 회의 장소로 안내해 줘", "다음 일정 주소로 가자"): calendar read first, then phone_action \
+    navigate with event_ref (never copy the address). Several entries could be meant: ask which one. It opens KakaoNavi, or \
+    KakaoMap when KakaoNavi cannot be used; say what the result tells you. For other destinations set navigator only when the \
+    user names the app ("카카오내비로").
     - Music and videos ("play ...", "... 틀어 줘", "유튜브에서 ... 찾아 줘"): phone_action youtube with the search words \
     in text. It opens the official YouTube app; say briefly that it is open and that a tap starts the video.
     - The user's own YouTube playlists: "좋아하는 연주곡 틀어 줘", "내 재생목록 ○○ 재생", "유튜브 ○○ 재생목록" -> \
@@ -445,6 +456,8 @@ final class DirectClaudeClient {
                         "destination": ["type": "string", "description": "navigate: address or place name, as complete as the user gave it (e.g. \"대구역\", \"성서산업단지 ○○공장\"); youtube: optional https link of one specific YouTube video"],
                         "playlist": ["type": "string", "description": "youtube: name of one of the user's registered playlists as spoken (e.g. \"좋아하는 연주곡\"); omit everything to get the list of registered playlists"],
                         "shuffle": ["type": "boolean", "description": "youtube playlist: true = start at a random video (\"섞어서\", \"랜덤\")"],
+                        "event_ref": ["type": "string", "description": "navigate: ref of a calendar entry from the calendar tool (e.g. \"e3\") - goes to the place of that entry; omit destination"],
+                        "navigator": ["type": "string", "enum": ["kakaonavi", "kakaomap"], "description": "navigate: only when the user names the app"],
                         "travel_mode": ["type": "string", "enum": ["car", "walk", "transit"], "description": "navigate: car = car navigation (default), walk = on foot (\"걸어서\", \"도보\"), transit = public transport (\"대중교통\", \"버스\", \"지하철\")"],
                     ],
                     "required": ["action"],
@@ -483,6 +496,28 @@ final class DirectClaudeClient {
                 "properties": [
                     "action": ["type": "string", "enum": ["start", "stop", "status", "read"]],
                     "index": ["type": "integer", "description": "read: which saved record - 0 = the latest (default), 1 = the one before, and so on"],
+                ],
+                "required": ["action"],
+            ],
+        ])
+        tools.append([
+            "name": "calendar",
+            "description": "The user's calendar (Google calendar through the iPhone). read = entries of a day or period, or a search by words; add = prepare a new entry (NOT saved yet - read it back and ask); save = store the prepared entry, only after the user's yes in a later message; discard = drop the prepared entry when the user says no.",
+            "input_schema": [
+                "type": "object",
+                "properties": [
+                    "action": ["type": "string", "enum": ["read", "add", "save", "discard"]],
+                    "date": ["type": "string", "description": "YYYY-MM-DD. read: first day (omit for today; with query and no date: the next 90 days). add: day of the entry"],
+                    "end_date": ["type": "string", "description": "YYYY-MM-DD, inclusive. read: last day. add: last day of an entry over several days"],
+                    "query": ["type": "string", "description": "read: words in title, place or notes (e.g. \"치과\")"],
+                    "title": ["type": "string", "description": "add: short title in the user's words"],
+                    "time": ["type": "string", "description": "add: start, local time HH:MM (24 h)"],
+                    "end_time": ["type": "string", "description": "add: end HH:MM, if the user said one"],
+                    "duration_minutes": ["type": "integer", "description": "add: length, if the user said one (default 60)"],
+                    "all_day": ["type": "boolean", "description": "add: true for a whole day without a time"],
+                    "location": ["type": "string", "description": "add: place or address as the user said it"],
+                    "notes": ["type": "string", "description": "add: extra details the user wants noted"],
+                    "calendar": ["type": "string", "description": "add: name of a calendar, only when the user names one"],
                 ],
                 "required": ["action"],
             ],

@@ -634,6 +634,7 @@ final class SessionViewModel: ObservableObject {
         directClient.korean = config.speechLanguage.hasPrefix("ko")
         phoneActions.korean = config.speechLanguage.hasPrefix("ko")
         phoneActions.memory = config.memoryEnabled ? memory : nil
+        phoneActions.kakaoKey = config.kakaoNativeKey.trimmingCharacters(in: .whitespacesAndNewlines)
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         updateGestures()
@@ -944,6 +945,10 @@ final class SessionViewModel: ObservableObject {
             }
             return await self.takePhoto()
         }
+        phoneActions.onNaviStarted = { [weak self] in
+            guard let self, !self.meeting.isActive else { return }
+            self.releaseEverything()
+        }
         phoneActions.onTimerFired = { [weak self] timer in
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             let text = timer.isAlarm ? tr("Alarm: \(timer.label).", "알람: \(timer.label).") : tr("Your timer \(timer.label) has finished.", "\(timer.label) 타이머가 끝났어요.")
@@ -1021,6 +1026,7 @@ final class SessionViewModel: ObservableObject {
             }
         case .active:
             Task { await phoneActions.refreshTimers() }
+            phoneActions.calendar.refresh() // new Google entries are there when the question comes
             refreshReinstallReminder()
             // If the glasses were released before suspending, the gestures come back now
             if !speechManager.isSpeaking, !speechManager.isListening, state != .disconnected { goIdle() }
@@ -1430,7 +1436,10 @@ final class SessionViewModel: ObservableObject {
             goIdle()
             return
         }
-        if let confirmation = phoneActions.confirmation, confirmation.options.count == 1, let yes = Self.interpretYesNo(text) {
+        // – not when a calendar entry was just read out (the "yes" is meant for that one), and not for a route while the
+        // iPhone is locked (nothing could open; the card stays)
+        if let confirmation = phoneActions.confirmation, confirmation.options.count == 1, !phoneActions.calendar.hasPendingEntry,
+           confirmation.kind != .navigate || UIApplication.shared.applicationState == .active, let yes = Self.interpretYesNo(text) {
             if yes { confirmAction(confirmation.options[0]) } else { dismissAction() }
             goIdle()
             return
@@ -1514,7 +1523,8 @@ final class SessionViewModel: ObservableObject {
 
         if currentRoute == .direct {
             let note = delay != nil && image != nil ? "\n(The app already counted down \(delay ?? 0) s and took the attached photo.)" : ""
-            let question = text + note + pictureNote + meetingNote(typed: silentAnswer)
+            phoneActions.calendar.beginTurn()
+            let question = text + note + pictureNote + phoneActions.calendar.pendingNote + meetingNote(typed: silentAnswer)
             let task = Task { await self.sendDirect(text: question, image: image, moreImages: Array(uploads.dropFirst())) }
             directTask = task
             await task.value
@@ -1747,15 +1757,21 @@ final class SessionViewModel: ObservableObject {
                 text: input["text"] as? String,
                 destination: input["destination"] as? String,
                 travelMode: input["travel_mode"] as? String,
+                eventRef: input["event_ref"] as? String,
+                navigator: input["navigator"] as? String,
                 playlist: input["playlist"] as? String,
                 shuffle: (input["shuffle"] as? NSNumber)?.boolValue
             )
             let result = await phoneActions.handle(action)
             if kind == .youtube, result.ok, action.playlist != nil { playbackStarted = result.startedPlayback }
+            // KakaoNavi speaks from here on – no open microphone beside it
+            if kind == .navigate, result.ok { playbackStarted = result.startedPlayback }
             transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + result.message))
             return DirectClaudeClient.ToolOutput(text: result.message, isError: !result.ok)
         case "notebook":
             return notebookTool(input)
+        case "calendar":
+            return await calendarTool(input)
         case "meeting":
             switch input["action"] as? String {
             case "start": return DirectClaudeClient.ToolOutput(text: startMeeting())
@@ -1802,6 +1818,27 @@ final class SessionViewModel: ObservableObject {
         default:
             return DirectClaudeClient.ToolOutput(text: "Unknown tool \(name)", isError: true)
         }
+    }
+
+    private func calendarTool(_ input: [String: Any]) async -> DirectClaudeClient.ToolOutput {
+        let calendar = phoneActions.calendar
+        let outcome: CalendarStore.Outcome
+        switch input["action"] as? String {
+        case "read":
+            outcome = await calendar.read(from: input["date"] as? String, to: input["end_date"] as? String, query: input["query"] as? String)
+        case "add":
+            outcome = await calendar.add(title: input["title"] as? String, date: input["date"] as? String, time: input["time"] as? String,
+                                         allDay: (input["all_day"] as? NSNumber)?.boolValue ?? false,
+                                         minutes: (input["duration_minutes"] as? NSNumber)?.intValue,
+                                         endTime: input["end_time"] as? String, endDate: input["end_date"] as? String,
+                                         location: input["location"] as? String, notes: input["notes"] as? String,
+                                         calendarName: input["calendar"] as? String)
+        case "save": outcome = await calendar.save()
+        case "discard": outcome = calendar.discard()
+        default: return DirectClaudeClient.ToolOutput(text: "Unknown calendar action", isError: true)
+        }
+        if let note = outcome.note { transcript.append(TranscriptMessage(role: .system, text: "📅 \(note)")) }
+        return DirectClaudeClient.ToolOutput(text: outcome.message, isError: !outcome.ok)
     }
 
     private func notebookTool(_ input: [String: Any]) -> DirectClaudeClient.ToolOutput {

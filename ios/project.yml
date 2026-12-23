@@ -16,6 +16,10 @@ packages:
     url: https://github.com/facebook/meta-wearables-dat-ios
     from: "1.0.1"        # officially supports Ray-Ban Meta Gen 1 and Gen 2
 
+  kakao-ios-sdk:
+    url: https://github.com/kakao/kakao-ios-sdk
+    exactVersion: "2.30.0"   # only KakaoSDKNavi: opens KakaoNavi with a route
+
 targets:
   RayBanClaude:
     type: application
@@ -30,6 +34,10 @@ targets:
       # Experimental (developer mode/beta channel only): touchpad and button gestures of the glasses
       - package: meta-wearables-dat-ios
         product: MWDATInputs
+      - package: kakao-ios-sdk
+        product: KakaoSDKCommon
+      - package: kakao-ios-sdk
+        product: KakaoSDKNavi
     settings:
       base:
         INFOPLIST_FILE: RayBanClaude/Info.plist

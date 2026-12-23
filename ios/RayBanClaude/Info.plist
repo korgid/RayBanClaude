@@ -46,6 +46,8 @@
 	<string>음성으로 Claude와 대화할 수 있도록 마이크를 사용해요.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>말씀하신 내용을 이 iPhone 안에서 글자로 바꿔요.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>“오늘 일정 알려 줘”라고 하면 일정을 읽고, “내일 3시 회의 넣어 줘”라고 하면 확인을 받은 뒤 일정을 추가해요. 답에 필요한 일정 내용은 Claude로 전송돼요.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>“내일 9시에 ○○ 알려 줘”처럼 말하면 미리 알림 앱에 항목을 만들어요.</string>
 	<key>NSRemindersUsageDescription</key>
@@ -79,6 +81,7 @@
 	<array>
 		<string>fb-viewapp</string>
 		<string>kakaomap</string>
+		<string>kakaonavi-sdk</string>
 	</array>
 	<key>UISupportedExternalAccessoryProtocols</key>
 	<array>

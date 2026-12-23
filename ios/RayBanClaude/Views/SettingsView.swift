@@ -26,6 +26,7 @@ struct SettingsView: View {
                     memorySection
                     meetingSection
                     youTubeSection
+                    routeSection
                     modesSection
                     cameraSection
                     rayBanSection
@@ -279,6 +280,43 @@ struct SettingsView: View {
             HUDLabel(tr("YouTube", "유튜브"))
         } footer: {
             Text(tr("Register a playlist once, then say \"play favourite instrumentals\".", "재생목록을 한 번 등록해 두면 “좋아하는 연주곡 틀어 줘”라고 말해서 재생해요."))
+        }
+    }
+
+    // MARK: - KakaoNavi
+
+    private var routeSection: some View {
+        let key = viewModel.config.kakaoNativeKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bundleId = Bundle.main.bundleIdentifier ?? ""
+        return Section {
+            LabeledContent(tr("Kakao native app key", "카카오 네이티브 앱 키")) {
+                SecureField(tr("optional", "선택"), text: $viewModel.config.kakaoNativeKey)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            if !key.isEmpty, !CalendarPlanner.isKakaoKey(key) {
+                Label(tr("This does not look like a native app key (32 characters, 0-9 and a-f)", "네이티브 앱 키 형식이 아니에요 (숫자와 a~f로 된 32자)"), systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(Color.hudWarn)
+            }
+            // Sideloadly changes the bundle ID when it signs the app – Kakao needs the one that is really installed
+            Button {
+                UIPasteboard.general.string = bundleId
+                viewModel.notice = tr("Bundle ID copied", "번들 ID를 복사했어요")
+            } label: {
+                LabeledContent {
+                    Text(bundleId).font(.caption).textSelection(.enabled)
+                } label: {
+                    Label(tr("Copy bundle ID", "번들 ID 복사"), systemImage: "doc.on.doc")
+                }
+            }
+            if let url = URL(string: "https://developers.kakao.com/console/app") {
+                Link(destination: url) { Label(tr("Kakao Developers", "카카오 개발자 사이트 열기"), systemImage: "key") }
+            }
+        } header: {
+            HUDLabel(tr("Directions", "길 안내"))
+        } footer: {
+            Text(tr("With the key, the way to a calendar entry opens in KakaoNavi; without it, in KakaoMap. Enter the bundle ID above for the native app key at Kakao Developers.", "키를 넣으면 일정 장소까지의 길 안내가 카카오내비로 열리고, 없으면 카카오맵으로 열려요. 카카오 개발자 사이트의 [플랫폼 키] → [네이티브 앱 키]에 위 번들 ID를 등록해 주세요."))
         }
     }
 

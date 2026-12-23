@@ -103,6 +103,8 @@ struct ClaudeConfig: Codable, Equatable {
     var channelToken: String = ""
     var elevenLabsAPIKey: String = ""
     var anthropicAPIKey: String = ""
+    /// Native app key of the user's own Kakao app (KakaoNavi); empty = routes open in KakaoMap
+    var kakaoNativeKey: String = ""
 
     /// Direct mode usable? (API key present)
     var hasDirectKey: Bool { anthropicAPIKey.hasPrefix("sk-ant-") && anthropicAPIKey.count >= 20 }
@@ -208,6 +210,7 @@ struct ClaudeConfig: Codable, Equatable {
         KeychainStore.set(channelToken, for: .channelToken)
         KeychainStore.set(elevenLabsAPIKey, for: .elevenLabsAPIKey)
         KeychainStore.set(anthropicAPIKey, for: .anthropicAPIKey)
+        KeychainStore.set(kakaoNativeKey, for: .kakaoNativeKey)
     }
 
     private static let sonnetDefaultKey = "sonnetDefaultApplied"
@@ -220,6 +223,7 @@ struct ClaudeConfig: Codable, Equatable {
         config.channelToken = KeychainStore.get(.channelToken)
         config.elevenLabsAPIKey = KeychainStore.get(.elevenLabsAPIKey)
         config.anthropicAPIKey = KeychainStore.get(.anthropicAPIKey)
+        config.kakaoNativeKey = KeychainStore.get(.kakaoNativeKey)
         // One time: Sonnet became the default model – also for installations that still had the old default stored
         if !UserDefaults.standard.bool(forKey: sonnetDefaultKey) {
             config.directModel = DirectClaudeClient.defaultModel

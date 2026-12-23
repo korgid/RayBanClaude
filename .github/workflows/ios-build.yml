@@ -47,6 +47,12 @@ jobs:
             RayBanClaude/Services/MeetingCommands.swift Checks/main.swift -o "$RUNNER_TEMP/meeting-checks"
           "$RUNNER_TEMP/meeting-checks"
 
+      - name: Checks for the calendar (days, new entries, Google calendar, addresses)
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/CalendarPlanner.swift Checks/Calendar/main.swift -o "$RUNNER_TEMP/calendar-checks"
+          "$RUNNER_TEMP/calendar-checks"
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

@@ -1,0 +1,277 @@
+import Foundation
+
+/// The decisions behind the calendar functions, without EventKit – so the build can check them (Checks/Calendar).
+enum CalendarPlanner {
+    // MARK: Days and times
+
+    /// Which days to read. No dates: today – with search words the next 90 days. The end is exclusive.
+    struct Span: Equatable {
+        let start: Date
+        let end: Date
+        /// The request was longer than `maxDays` and was cut
+        var shortened = false
+    }
+
+    static let searchDays = 90
+    static let maxDays = 366
+
+    static func span(from: String?, to: String?, searching: Bool, now: Date, calendar: Calendar) -> Span? {
+        let today = calendar.startOfDay(for: now)
+        let start: Date
+        if let from, !from.isEmpty {
+            guard let day = day(from, calendar: calendar) else { return nil }
+            start = day
+        } else {
+            start = today
+        }
+        let last: Date
+        if let to, !to.isEmpty {
+            guard let day = day(to, calendar: calendar), day >= start else { return nil }
+            last = day
+        } else if searching, from?.isEmpty ?? true {
+            last = calendar.date(byAdding: .day, value: searchDays - 1, to: start) ?? start
+        } else {
+            last = start
+        }
+        guard let end = calendar.date(byAdding: .day, value: 1, to: last),
+              let limit = calendar.date(byAdding: .day, value: maxDays, to: start) else { return nil }
+        return Span(start: start, end: min(end, limit), shortened: end > limit)
+    }
+
+    /// "2026-12-24" → start of that day; nil for anything else, also for days that do not exist (2026-02-30)
+    static func day(_ text: String, calendar: Calendar) -> Date? {
+        let parts = text.trimmingCharacters(in: .whitespaces).split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+        guard parts.count == 3, let year = parts[0], let month = parts[1], let day = parts[2], (2000...2100).contains(year),
+              let date = calendar.date(from: DateComponents(year: year, month: month, day: day)) else { return nil }
+        let back = calendar.dateComponents([.year, .month, .day], from: date)
+        guard back.year == year, back.month == month, back.day == day else { return nil }
+        return calendar.startOfDay(for: date)
+    }
+
+    /// "15:00" → (15, 0)
+    static func clock(_ text: String) -> (hour: Int, minute: Int)? {
+        let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
+        guard parts.count == 2, let hour = parts[0], let minute = parts[1], (0...23).contains(hour), (0...59).contains(minute) else { return nil }
+        return (hour, minute)
+    }
+
+    // MARK: A new entry
+
+    struct NewEvent: Equatable {
+        let title: String
+        let start: Date
+        let end: Date
+        let allDay: Bool
+    }
+
+    enum Problem: Error, Equatable {
+        case title, date, time, end, past
+    }
+
+    static let defaultMinutes = 60
+    static let maxTitle = 200
+
+    /// - Parameters:
+    ///   - time: nil only together with `allDay`
+    ///   - endDate: last day (inclusive) of an entry over several days
+    static func newEvent(title: String?, date: String?, time: String?, allDay: Bool, minutes: Int?, endTime: String?, endDate: String?,
+                         now: Date, calendar: Calendar) -> Result<NewEvent, Problem> {
+        let title = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return .failure(.title) }
+        guard let first = date.flatMap({ day($0, calendar: calendar) }) else { return .failure(.date) }
+        var last = first
+        if let endDate, !endDate.isEmpty {
+            guard let day = day(endDate, calendar: calendar), day >= first else { return .failure(.end) }
+            last = day
+        }
+        if allDay {
+            guard last >= calendar.startOfDay(for: now) else { return .failure(.past) }
+            return .success(NewEvent(title: String(title.prefix(maxTitle)), start: first, end: last, allDay: true))
+        }
+        guard let clock = time.flatMap(clock),
+              let start = calendar.date(bySettingHour: clock.hour, minute: clock.minute, second: 0, of: first) else { return .failure(.time) }
+        var end: Date?
+        if let endTime, !endTime.isEmpty {
+            guard let clock = Self.clock(endTime) else { return .failure(.end) }
+            end = calendar.date(bySettingHour: clock.hour, minute: clock.minute, second: 0, of: last)
+            // "22:00 to 01:00" without an end day runs over midnight
+            if let value = end, value <= start, last == first { end = calendar.date(byAdding: .day, value: 1, to: value) }
+        } else if last > first {
+            return .failure(.end)
+        } else {
+            let length = minutes.map { $0 > 0 ? $0 : defaultMinutes } ?? defaultMinutes
+            end = calendar.date(byAdding: .minute, value: length, to: start)
+        }
+        guard let end, end > start else { return .failure(.end) }
+        guard end > now else { return .failure(.past) }
+        return .success(NewEvent(title: String(title.prefix(maxTitle)), start: start, end: end, allDay: false))
+    }
+
+    // MARK: Where a new entry is stored
+
+    struct Book: Equatable {
+        let id: String
+        let title: String
+        /// Name of the account in the iPhone settings ("Gmail", "iCloud", …)
+        let account: String
+        /// Account of the CalDAV kind (Google and iCloud both are)
+        let isCalDAV: Bool
+        let isDefault: Bool
+    }
+
+    /// Google first, because the user keeps the calendar there: the iPhone's default calendar when it is a Google one,
+    /// else the main calendar of the Google account (named after the mail address), else any Google calendar, else the default.
+    /// - Parameter books: only calendars that can be written to
+    static func target(among books: [Book], named wish: String? = nil) -> Book? {
+        if let wish = wish.map(compact), !wish.isEmpty,
+           let hit = books.first(where: { compact($0.title) == wish }) ?? books.first(where: { compact($0.title).contains(wish) })
+            ?? books.first(where: { compact($0.account).contains(wish) }) {
+            return hit
+        }
+        let google = books.filter(isGoogle)
+        return google.first { $0.isDefault }
+            ?? google.first { $0.title.contains("@") }
+            ?? google.first
+            ?? books.first { $0.isDefault }
+            ?? books.first
+    }
+
+    /// iOS calls the account "Gmail" unless the user renamed it; a company account often carries its mail address
+    static func isGoogle(_ book: Book) -> Bool {
+        guard book.isCalDAV else { return false }
+        let account = book.account.lowercased()
+        if account.contains("icloud") { return false }
+        return ["gmail", "google", "구글", "지메일"].contains { account.contains($0) }
+            || account.contains("@") || book.title.contains("@")
+    }
+
+    static func compact(_ text: String) -> String {
+        String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    // MARK: The place of an entry
+
+    struct Place: Equatable {
+        /// Street or lot address, ready for a geocoder
+        var address: String?
+        /// Name of the place, without the address
+        var name: String?
+    }
+
+    /// Google writes "한국댓와일러, 대한민국 대구광역시 달서구 성서서로15길 26", Apple "name⏎address"; people write anything.
+    /// nil: nothing to drive to (empty, or only a link to an online meeting).
+    static func place(from location: String) -> Place? {
+        let text = location
+            // Example: https://meet.google.com/abc-defg-hij – https://regex101.com/?regex=(https%3F%3A%2F%2F%7Cwww%5C.)%5CS%2B
+            .replacingOccurrences(of: "(https?://|www\\.)\\S+", with: " ", options: .regularExpression)
+            // Example: (월암동), (우)42713 – https://regex101.com/?regex=%5C(%5B%5E)%5D*%5C)
+            .replacingOccurrences(of: "\\([^)]*\\)", with: " ", options: .regularExpression)
+        let parts = text.components(separatedBy: CharacterSet(charactersIn: ",\n\r;|"))
+            .map(clean).filter { !$0.isEmpty }
+        guard !parts.isEmpty else { return nil }
+
+        if let index = parts.firstIndex(where: { address(in: $0) != nil }), let address = address(in: parts[index]) {
+            // A name may stand in the same part, before the address: "댓와일러 공장 대구 달서구 성서서로 15길 26"
+            let before = parts[index].range(of: address).map { clean(String(parts[index][..<$0.lowerBound])) } ?? ""
+            let name = before.isEmpty ? parts[..<index].first(where: { !isOnline($0) }) : before
+            return Place(address: address, name: name)
+        }
+        let real = parts.filter { !isOnline($0) && !isCountry($0) && !isPostcode($0) }
+        guard let first = real.first else { return nil }
+        // Latin addresses ("26 Seongseoseo-ro 15-gil, Dalseo-gu, Daegu") only make sense as a whole
+        // Regex example: https://regex101.com/?regex=%5Cd%2B.*-(ro%7Cgil%7Cdaero)%5Cb
+        if text.range(of: "\\d+.*-(ro|gil|daero)\\b", options: [.regularExpression, .caseInsensitive]) != nil {
+            return Place(address: parts.joined(separator: ", "), name: nil)
+        }
+        return Place(address: nil, name: first)
+    }
+
+    private static let regionToken = "[가-힣]{1,8}(특별자치시|특별자치도|특별시|광역시|시|도|구|군|읍|면)"
+    /// "성서서로15길 26", "테헤란로 152", "강남대로 396-1" – not "세미나로 3시"
+    private static let road = "[가-힣][가-힣0-9]*(대로|로|길)\\s?(\\d+(번)?길\\s?)?\\d+(-\\d+)?(?![\\d층호시분명])"
+    /// "월암동 123-4" – only together with a region, because "2동 301" is a room
+    private static let lot = "[가-힣][가-힣0-9]*(동|리|가)\\s?(산\\s?)?\\d+(-\\d+)?(?![\\d층호시분명])"
+    private static let shortRegions = "서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주"
+
+    /// The address inside a text, from its first region word on; nil when there is none
+    static func address(in text: String) -> String? {
+        let regions = "((\(regionToken)|\(shortRegions))\\s+)"
+        // Region words directly in front of the road or lot belong to the address
+        // Examples: "대구광역시 달서구 성서서로15길 26", "대구 달서구 월암동 123-4", "경북 칠곡군 왜관읍 공단로 12"
+        for pattern in ["\(regions){1,4}([가-힣0-9]+(동|읍|면|리)\\s+)?\(road)", "\(regions){1,4}\(lot)", road] {
+            if let range = text.range(of: pattern, options: .regularExpression) { return clean(String(text[range])) }
+        }
+        return nil
+    }
+
+    private static func clean(_ text: String) -> String {
+        var words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        while let first = words.first, isCountry(first) || isPostcode(first) { words.removeFirst() }
+        while let last = words.last, isPostcode(last) { words.removeLast() }
+        return words.joined(separator: " ")
+    }
+
+    private static func isCountry(_ text: String) -> Bool {
+        ["대한민국", "southkorea", "republicofkorea", "korea"].contains(compact(text))
+    }
+
+    private static func isPostcode(_ text: String) -> Bool {
+        text.count == 5 && text.allSatisfy { ("0"..."9").contains($0) }
+    }
+
+    private static let onlineWords = ["온라인", "화상회의", "화상", "비대면", "online", "microsoftteams회의", "microsoftteamsmeeting",
+                                      "microsoftteams", "teams", "팀즈", "zoom", "줌", "googlemeet", "구글미트", "webex"]
+
+    private static func isOnline(_ text: String) -> Bool { onlineWords.contains(compact(text)) }
+
+    // MARK: Text for Claude
+
+    /// One line, no line breaks, at most `limit` characters – notes of invitations can be pages long
+    static func short(_ text: String?, limit: Int) -> String? {
+        let words = (text ?? "")
+            // Example: <br>, </a> – https://regex101.com/?regex=%3C%5B%5E%3E%5D%2B%3E
+            .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !words.isEmpty else { return nil }
+        return words.count > limit ? String(words.prefix(limit)) + "…" : words
+    }
+
+    /// "Thu, Dec 24, 2026, 15:00–16:00", over several days with both days, or "all day"
+    static func when(start: Date, end: Date, allDay: Bool, calendar: Calendar) -> String {
+        let day = formatter("EEE, MMM d, yyyy", calendar)
+        let time = formatter("HH:mm", calendar)
+        if allDay {
+            // Some accounts end an all-day entry at the next midnight
+            let last = end > start ? end.addingTimeInterval(-1) : end
+            return calendar.isDate(start, inSameDayAs: last) ? "\(day.string(from: start)), all day"
+                : "\(day.string(from: start)) to \(day.string(from: last)), all day"
+        }
+        let to = calendar.isDate(start, inSameDayAs: end) ? time.string(from: end) : "\(day.string(from: end)), \(time.string(from: end))"
+        return "\(day.string(from: start)), \(time.string(from: start))–\(to)"
+    }
+
+    private static func formatter(_ format: String, _ calendar: Calendar) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.dateFormat = format
+        return f
+    }
+
+    // MARK: Saving only after a yes
+
+    /// An entry may be saved only in a later turn than the one it was read out in: the user has to have answered in between.
+    static func maySave(draftTurn: Int, currentTurn: Int, draftedAt: Date, now: Date) -> Bool {
+        currentTurn > draftTurn && now.timeIntervalSince(draftedAt) < draftLifetime
+    }
+
+    static let draftLifetime: TimeInterval = 600
+
+    // MARK: KakaoNavi key
+
+    /// Kakao's native app key: 32 characters, 0-9 and a-f
+    static func isKakaoKey(_ key: String) -> Bool {
+        key.count == 32 && key.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+}

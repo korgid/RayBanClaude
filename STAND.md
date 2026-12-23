@@ -3,6 +3,11 @@
 ## What it is
 Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears – "like Meta AI, but with Claude". The iPhone app (wake word "Hey Claude"/"Claudi") talks over Wi-Fi or Tailscale to Claude Code (Claude subscription) on the Windows PC; without a PC, as a fallback, directly via the Claude API. A copy of `mrdulasolutions/visionclaude`, renamed to RayBan Claude and tailored to Ray-Ban Meta Gen 2.
 
+## Calendar and KakaoNavi (branch `claude/claude-style-theme`, 2026-12-23)
+- Tool `calendar` (read/add/save/discard, `CalendarStore.swift`, decisions in `CalendarPlanner.swift`): the user's Google calendar through EventKit. An entry is saved only after the user's yes in a later message.
+- Route to a calendar entry: KakaoNavi through Kakao's SDK when the native app key is entered in Settings, otherwise KakaoMap.
+- Checks: `ios/Checks/Calendar/main.swift`, run by `ios-build.yml` before the app is compiled. Not tested on real hardware yet.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request – no continuous filming; a photo only when the question needs one.

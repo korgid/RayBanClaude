@@ -6,6 +6,8 @@ import MessageUI
 import Photos
 import SwiftUI
 import UIKit
+import KakaoSDKCommon
+import KakaoSDKNavi
 import MapKit
 import UserNotifications
 
@@ -30,6 +32,10 @@ struct PhoneAction: Identifiable {
     var destination: String?
     /// navigate: "car" (default), "walk" or "transit"
     var travelMode: String?
+    /// navigate: ref of a calendar entry that was read before – the place comes from the entry
+    var eventRef: String?
+    /// navigate: "kakaonavi" or "kakaomap" when the user names the app
+    var navigator: String?
     /// youtube: name of one of the user's registered playlists, as spoken
     var playlist: String?
     /// youtube playlist: start at a random video instead of the first
@@ -90,6 +96,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
 
     /// Timer/alarm expired while the app is open → announce it
     var onTimerFired: ((RunningTimer) -> Void)?
+    /// KakaoNavi was opened from the card – it speaks from here on
+    var onNaviStarted: (() -> Void)?
     /// Returns the photo Claude just saw (or takes a new one) – for save_photo
     var latestPhoto: (() async -> Data?)?
     /// Memory for “Remember where I parked”
@@ -99,6 +107,9 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     private let contactStore = CNContactStore()
     private let eventStore = EKEventStore()
     private let locator = LocationProvider()
+    let calendar = CalendarStore()
+    /// Native app key of the user's own Kakao app – KakaoNavi only opens a route for a registered app (empty = KakaoMap)
+    var kakaoKey = ""
     private var fallbackTasks: [String: Task<Void, Never>] = [:]
     private static let idPrefix = "raybanclaude.timer."
 
@@ -130,10 +141,17 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             guard let text = action.text, !text.isEmpty else { return ActionResult(ok: false, message: "Message text missing") }
             return await prepareContactAction(action, kind: .message(text: text), verb: "Message")
         case .navigate:
+            let travel = TravelMode(rawValue: action.travelMode ?? "") ?? .car
+            if let ref = action.eventRef, !ref.isEmpty {
+                return await navigateToEvent(ref: ref, travel: travel, navigator: action.navigator)
+            }
             guard let destination = action.destination, !destination.isEmpty else {
                 return ActionResult(ok: false, message: "Destination missing")
             }
-            let travel = TravelMode(rawValue: action.travelMode ?? "") ?? .car
+            if action.navigator == Self.naviName, travel == .car {
+                return await navigate(to: RouteTarget(name: destination, search: destination, address: nil, coordinate: nil), travel: travel, navi: true)
+            }
+            pendingRoute = nil
             pendingTravelMode = travel
             // App in front: open KakaoMap with the route right away – no question first
             if UIApplication.shared.applicationState == .active {
@@ -144,7 +162,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
                     return ActionResult(ok: true, message: "KakaoMap is now open with the search results for \(destination) – the exact place could not be determined safely. Tell the user to pick the right place there and tap 길찾기.")
                 case .web:
                     return ActionResult(ok: true, message: "The KakaoMap app did not open, so the KakaoMap web page with the search for \(destination) was opened instead. Tell the user to tap 앱에서 열기 there.")
-                case .failed:
+                case .navi, .failed:
                     return ActionResult(ok: false, message: "KakaoMap could not be opened. Tell the user to check that the KakaoMap app is installed; no other map app was opened.")
                 }
             }
@@ -487,6 +505,14 @@ final class PhoneActionHandler: NSObject, ObservableObject {
                 UIApplication.shared.open(url)
             }
         case .navigate:
+            if let route = pendingRoute {
+                pendingRoute = nil
+                Task {
+                    let result = await openRoute(to: route.target, travel: route.travel, navi: route.navi)
+                    if result.outcome == .navi { onNaviStarted?() }
+                }
+                return
+            }
             let travel = pendingTravelMode
             Task { await openRoute(to: option.value, travel: travel) }
         }
@@ -532,6 +558,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
                                                         span: MKCoordinateSpan(latitudeDelta: 7, longitudeDelta: 6))
 
     enum RouteOutcome {
+        /// KakaoNavi guides to the place
+        case navi
         /// KakaoMap shows the route to the place
         case route
         /// KakaoMap shows search results – the user picks the place
@@ -564,6 +592,101 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         web?.queryItems = [URLQueryItem(name: "q", value: destination)]
         if let url = web?.url, await UIApplication.shared.open(url) { return .web }
         return .failed
+    }
+
+    // MARK: Route to the place of a calendar entry (KakaoNavi when the key is set, KakaoMap otherwise)
+
+    private struct RouteTarget {
+        /// Spoken and shown
+        let name: String
+        /// Words for KakaoMap's search when the exact position is not known
+        let search: String
+        let address: String?
+        let coordinate: CLLocationCoordinate2D?
+    }
+
+    private static let naviName = "kakaonavi"
+    private var pendingRoute: (target: RouteTarget, travel: TravelMode, navi: Bool)?
+
+    private func navigateToEvent(ref: String, travel: TravelMode, navigator: String?) async -> ActionResult {
+        guard let event = calendar.destination(ref: ref) else {
+            return ActionResult(ok: false, message: "That calendar entry is not known any more. Read the calendar again and use the new ref.")
+        }
+        let place = CalendarPlanner.place(from: event.location)
+        guard place != nil || event.coordinate != nil else {
+            return ActionResult(ok: false, message: event.location.isEmpty
+                ? "The entry “\(event.title)” has no place. Say so and ask where to go."
+                : "The entry “\(event.title)” takes place online or has no address (“\(event.location)”). Say so and ask where to go.")
+        }
+        let name = place?.name ?? place?.address ?? event.title
+        let target = RouteTarget(name: name, search: place?.address ?? place?.name ?? event.title, address: place?.address, coordinate: event.coordinate)
+        return await navigate(to: target, travel: travel, navi: travel == .car && navigator != "kakaomap")
+    }
+
+    private func navigate(to target: RouteTarget, travel: TravelMode, navi: Bool) async -> ActionResult {
+        guard UIApplication.shared.applicationState == .active else {
+            let useNavi = navi && CalendarPlanner.isKakaoKey(kakaoKey)
+            pendingRoute = (target, travel, navi)
+            confirmation = ActionConfirmation(
+                kind: .navigate,
+                title: korean ? "“\(target.name)”까지 \(travel.koreanName) 길 안내를 시작할까요?" : "Start route to “\(target.name)” (\(travel.rawValue))?",
+                options: [.init(label: korean ? (useNavi ? "카카오내비로 길 안내" : "카카오맵으로 길 안내") : "Start route", value: target.search)])
+            return ActionResult(ok: true, message: "The iPhone is locked or the app is in the background, so no other app can be opened from here. A card is ready on the iPhone for the route to \(target.name): it opens when the user unlocks the iPhone and taps it.")
+        }
+        let result = await openRoute(to: target, travel: travel, navi: navi)
+        let why = result.why.map { " KakaoNavi was not used: \($0)." } ?? ""
+        switch result.outcome {
+        case .navi:
+            return ActionResult(ok: true, message: "KakaoNavi is now open with the route to \(target.name). Say so in one short sentence; the app steps back afterwards.", startedPlayback: true)
+        case .route:
+            return ActionResult(ok: true, message: "KakaoMap is now open with the \(travel.rawValue) route to \(target.name).\(why) Say so briefly; guidance starts with one tap on 안내시작.")
+        case .search:
+            return ActionResult(ok: true, message: "KakaoMap is now open with the search results for \(target.search) – the exact position could not be determined safely.\(why) Tell the user to pick the right place there and tap 길찾기.")
+        case .web:
+            return ActionResult(ok: true, message: "The KakaoMap app did not open, so its web page with the search for \(target.search) was opened.\(why) Tell the user to tap 앱에서 열기 there.")
+        case .failed:
+            return ActionResult(ok: false, message: "Neither KakaoNavi nor KakaoMap could be opened.\(why) Tell the user to check that one of them is installed.")
+        }
+    }
+
+    /// - Returns: what opened, and why it was not KakaoNavi although it was wanted
+    private func openRoute(to target: RouteTarget, travel: TravelMode, navi: Bool) async -> (outcome: RouteOutcome, why: String?) {
+        var position = target.coordinate
+        if position == nil, let address = target.address { position = await geocode(address) }
+        if position == nil { position = await coordinate(of: target.search) }
+        var why: String?
+        if navi {
+            if !CalendarPlanner.isKakaoKey(kakaoKey) {
+                why = "no Kakao app key is entered under 설정 → 길 안내"
+            } else if let position {
+                if let url = naviURL(name: target.name, to: position), await UIApplication.shared.open(url) { return (.navi, nil) }
+                why = "the KakaoNavi app did not open (is it installed?)"
+            } else {
+                why = "it needs the exact position of the place, which was not found"
+            }
+        }
+        if let position {
+            let start = await locator.startPoint()
+            // Example: kakaomap://route?sp=35.8562,128.4896&ep=37.4979,127.0276&by=CAR
+            let from = start.map { "sp=\($0.latitude),\($0.longitude)&" } ?? ""
+            if let url = URL(string: "kakaomap://route?\(from)ep=\(position.latitude),\(position.longitude)&by=\(travel.kakao)"),
+               await UIApplication.shared.open(url) { return (.route, why) }
+        }
+        return (await openRoute(to: target.search, travel: travel), why)
+    }
+
+    /// Built by Kakao's own SDK; the key is set right before, because the SDK stops the app without one
+    private func naviURL(name: String, to position: CLLocationCoordinate2D) -> URL? {
+        KakaoSDK.initSDK(appKey: kakaoKey)
+        let destination = NaviLocation(name: name, x: String(position.longitude), y: String(position.latitude))
+        return NaviApi.shared.navigateUrl(destination: destination, option: NaviOption(coordType: .WGS84))
+    }
+
+    /// Position of a street address; nil when only the town was recognized (that would lead to its centre)
+    private func geocode(_ address: String) async -> CLLocationCoordinate2D? {
+        guard let mark = try? await CLGeocoder().geocodeAddressString(address, in: nil, preferredLocale: Locale(identifier: "ko_KR")).first,
+              mark.thoroughfare != nil || mark.subThoroughfare != nil || mark.postalCode != nil else { return nil }
+        return mark.location?.coordinate
     }
 
     /// Coordinates only when the place is certain: a street address (exact), or a search hit whose name
@@ -610,6 +733,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     }
 
     func dismissConfirmation() {
+        pendingRoute = nil
         confirmation = nil
     }
 

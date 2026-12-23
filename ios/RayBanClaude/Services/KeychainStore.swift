@@ -10,6 +10,7 @@ enum KeychainStore {
         case channelToken
         case elevenLabsAPIKey
         case anthropicAPIKey
+        case kakaoNativeKey
     }
 
     static func get(_ key: Key) -> String {

@@ -307,7 +307,7 @@ extension ClaudeConfig {
         costSaver = try c.decodeIfPresent(Bool.self, forKey: .costSaver) ?? defaults.costSaver
         appearanceMode = (try? c.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode)) ?? defaults.appearanceMode
         talkInClaude = try c.decodeIfPresent(Bool.self, forKey: .talkInClaude) ?? defaults.talkInClaude
-        talkShortcut = try c.decodeIfPresent(String.self, forKey: .talkShortcut) ?? defaults.talkShortcut
+        talkShortcut = TalkHandoff.currentName(stored: try c.decodeIfPresent(String.self, forKey: .talkShortcut))
         lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes
         darkFromMinutes = try c.decodeIfPresent(Int.self, forKey: .darkFromMinutes) ?? defaults.darkFromMinutes
     }

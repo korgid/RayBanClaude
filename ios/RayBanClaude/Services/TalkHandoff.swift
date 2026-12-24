@@ -7,13 +7,21 @@ import Foundation
 /// voice conversation as a shortcut action. A shortcut can be missing, broken, or open this very app – then the user
 /// must not end up in a circle, and the Claude app is opened directly.
 struct TalkHandoff {
-    static let defaultShortcut = "클로드시작"
+    static let defaultShortcut = "듣기시작"
+    /// The name used before 2026-12-25; still stored on iPhones that had that build
+    private static let formerDefault = "클로드시작"
+
+    /// The user renamed the shortcut: a stored old default follows, a name of the user's own stays
+    static func currentName(stored: String?) -> String {
+        guard let stored, stored != formerDefault else { return defaultShortcut }
+        return stored
+    }
 
     // MARK: - What the user said
 
     private static let claudeWords = ["클로드", "claude"]
     private static let talkWords = ["대화", "얘기", "이야기", "열어", "불러", "연결", "바꿔", "넘겨", "넘어", "talk", "open", "switch"]
-    private static let bareCommands: Set<String> = ["대화시작", "대화시작해", "대화시작해줘", "대화하자", "대화할래", "대화할게"]
+    private static let bareCommands: Set<String> = ["듣기시작", "대화시작", "대화시작해", "대화시작해줘", "대화하자", "대화할래", "대화할게"]
     /// This app itself, a question about something, or a file kept here
     private static let otherMeaning = ["안경", "종료", "끝", "그만", "요약", "기록", "뭐", "무엇", "어떻게", "왜", "?", "검색", "일정", "하지마", "말고"]
     private static let maxCommandLetters = 18

@@ -490,6 +490,7 @@ final class SessionViewModel: ObservableObject {
             var outageSince: Date?
             var outageTold = false
             var otherAudioNoted = false
+            var deafTold = false
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: Self.meetingWatchStep)
                 guard let self, self.meeting.isActive else { return }
@@ -543,7 +544,22 @@ final class SessionViewModel: ObservableObject {
                     }
                     if recordingDown { self.logMeeting(tr("The microphone delivers sound again.", "마이크 소리가 다시 들어와요.")) }
                     recordingDown = false
-                    speech.refreshMeetingIfStale()
+                    let step = speech.refreshMeetingIfStale()
+                    if step == .restartPlain {
+                        self.logMeeting(tr("Sound comes in but no words come back – going on with the plain recognition settings.",
+                                           "소리는 들어오는데 글이 오지 않아 기본 인식 설정으로 다시 받아써요."), show: false)
+                    } else if step == .rebuild {
+                        self.logMeeting(tr("Still no words – setting the recording up again.", "여전히 글이 오지 않아 녹음을 다시 설정해요."), show: false)
+                    }
+                    // Never let the user sit through a meeting that is not written down
+                    if speech.meetingIsDeaf != deafTold {
+                        deafTold = speech.meetingIsDeaf
+                        let note = deafTold
+                            ? tr("I hear sound but cannot write down the words right now.", "소리는 들리는데 지금 받아쓰기가 되지 않고 있어요.")
+                            : tr("The meeting is being written down again.", "회의를 다시 받아쓰고 있어요.")
+                        self.logMeeting(note, show: false)
+                        if inEar { self.sayInEar(note) }
+                    }
                     // Written down once per quiet stretch: tells a silent room from a deaf microphone afterwards
                     if !quietTold, Date().timeIntervalSince(lastHeardChange) > Self.meetingQuietSeconds {
                         quietTold = true

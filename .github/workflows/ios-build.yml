@@ -44,7 +44,8 @@ jobs:
         working-directory: ios
         run: |
           xcrun swiftc -swift-version 5 -O RayBanClaude/Services/MeetingSegmenter.swift RayBanClaude/Services/RecognitionSink.swift \
-            RayBanClaude/Services/MeetingCommands.swift Checks/main.swift -o "$RUNNER_TEMP/meeting-checks"
+            RayBanClaude/Services/MeetingCommands.swift RayBanClaude/Services/MeetingRecovery.swift \
+            RayBanClaude/Services/MeetingVocabulary.swift Checks/main.swift -o "$RUNNER_TEMP/meeting-checks"
           "$RUNNER_TEMP/meeting-checks"
 
       - name: Checks for the calendar (days, new entries, Google calendar, addresses)

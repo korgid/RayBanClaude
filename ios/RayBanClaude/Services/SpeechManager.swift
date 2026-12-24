@@ -151,6 +151,10 @@ final class SpeechManager: NSObject, ObservableObject {
                 meetingStaleRestarts = 0
                 meetingRecordingRestarts = 0
                 meetingLastError = nil
+                meetingCallbacks = 0
+                meetingTextResults = 0
+                recovery = MeetingRecovery()
+                meetingLoudCarried = 0
                 sink.resetCounters()
             }
             updateHolding()
@@ -214,10 +218,28 @@ final class SpeechManager: NSObject, ObservableObject {
     /// A restart of the listening is on its way – nobody else needs to start one
     private(set) var isRestartPending = false
     private var meetingLastResult = Date()
-    private let meetingStaleSeconds: TimeInterval = 25
     private var meetingStaleRestarts = 0
     private var meetingRecordingRestarts = 0
     private var meetingLastError: String?
+    /// How often the recognitions of this meeting reported anything, and how often that was text
+    private var meetingCallbacks = 0
+    private var meetingTextResults = 0
+    /// What to do when sound comes in and no words come out
+    private var recovery = MeetingRecovery()
+    /// The recognition stayed without words through several fresh starts although somebody is talking
+    var meetingIsDeaf: Bool { recovery.isDeaf }
+    /// Seconds of talk that earlier recognitions received and ended without a word
+    private var meetingLoudCarried: Double = 0
+    private let minLoudToCarry: Double = 1
+
+    /// A meeting recognition ended by itself. If it received talk and returned no word, that talk goes to the next
+    /// recognition, and it counts towards "deaf" – a recognition that ends empty again and again must not go unnoticed
+    private func carryUnanswered() {
+        let loud = sink.loudUnansweredSeconds
+        guard loud >= minLoudToCarry else { return }
+        meetingLoudCarried += loud
+        sink.keepUnanswered()
+    }
 
     /// Restart standby regularly: recognition via Apple's servers is limited to about a minute;
     /// on-device the limit doesn't apply – then less often (otherwise the text grows endlessly, and in the
@@ -256,8 +278,11 @@ final class SpeechManager: NSObject, ObservableObject {
         let lost = Int(counters.lost.rounded())
         let level = sink.loudestLevel.map { "\(Int(($0 * 100).rounded()))%" } ?? "?"
         let error = meetingLastError ?? "-"
-        return tr("Listening: \(meetingRecognitions) recognitions (\(meetingStaleRestarts) restarted for no result, recording set up again \(meetingRecordingRestarts) times), \(bridged) s carried over, \(lost) s not carried over, loudest microphone level \(level), last recognition error: \(error).",
-                  "듣기 진단: 인식 \(meetingRecognitions)번 (결과가 없어 다시 시작 \(meetingStaleRestarts)번, 녹음 다시 설정 \(meetingRecordingRestarts)번), 이어 붙인 말 \(bridged)초, 못 붙인 말 \(lost)초, 마이크 최대 소리 크기 \(level), 마지막 인식 오류: \(error).")
+        let settings = recovery.plain ? tr("plain", "기본") : tr("meeting", "회의용")
+        let answers = tr("answers \(meetingCallbacks), with text \(meetingTextResults), settings \(settings)",
+                         "인식기 응답 \(meetingCallbacks)번, 그중 글이 있는 응답 \(meetingTextResults)번, 인식 설정 \(settings)")
+        return tr("Listening: \(meetingRecognitions) recognitions (\(meetingStaleRestarts) restarted for no result, recording set up again \(meetingRecordingRestarts) times), \(answers), \(bridged) s carried over, \(lost) s not carried over, loudest microphone level \(level), last recognition error: \(error).",
+                  "듣기 진단: 인식 \(meetingRecognitions)번 (결과가 없어 다시 시작 \(meetingStaleRestarts)번, 녹음 다시 설정 \(meetingRecordingRestarts)번), \(answers), 이어 붙인 말 \(bridged)초, 못 붙인 말 \(lost)초, 마이크 최대 소리 크기 \(level), 마지막 인식 오류: \(error).")
     }
 
     /// For a note while the meeting runs: how loud the microphone was since the last look, and the last error
@@ -389,10 +414,11 @@ final class SpeechManager: NSObject, ObservableObject {
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
         request.contextualStrings = WakeWord.contextualStrings
-        if mode == .meeting {
-            // Long free speech with technical words instead of short commands
+        if mode == .meeting, !recovery.plain {
+            // Long free speech with technical words instead of short commands. If a recognition set up like this
+            // stays without words, the meeting goes on with the plain settings above (`MeetingRecovery`)
             request.taskHint = .dictation
-            request.contextualStrings = WakeWord.contextualStrings + MeetingVocabulary.terms
+            request.contextualStrings = MeetingVocabulary.hints(with: WakeWord.contextualStrings)
         }
         if recognizer.supportsOnDeviceRecognition {
             request.requiresOnDeviceRecognition = true // Privacy: speech does not leave the iPhone
@@ -444,7 +470,10 @@ final class SpeechManager: NSObject, ObservableObject {
             let failure = error?.localizedDescription
             Task { @MainActor [weak self] in
                 guard let self, self.generation == session, self.listenMode != nil else { return }
-                if let failure, self.listenMode == .meeting { self.meetingLastError = failure }
+                if self.listenMode == .meeting {
+                    self.meetingCallbacks += 1
+                    if let failure { self.meetingLastError = failure }
+                }
                 if let text { self.handleTranscript(text, isFinal: isFinal) }
                 // A final result has already started the next recognition – the error belongs to the old one
                 guard self.generation == session else { return }
@@ -623,11 +652,18 @@ final class SpeechManager: NSObject, ObservableObject {
             // Nobody spoke and the recognition ended: the next one starts with a growing pause (the recording in
             // between is kept) – started at once every time, an endless silence would keep the iPhone busy
             if isFinal, text.isEmpty {
+                carryUnanswered()
                 handOver(segmenter.finish())
                 if listenMode == .meeting { scheduleStandbyRestart() }
                 return
             }
-            if !text.isEmpty { standbyRetries = 0 }
+            if !text.isEmpty {
+                standbyRetries = 0
+                meetingTextResults += 1
+                meetingLoudCarried = 0
+                recovery.heardText()
+                sink.heardText()
+            }
             // Complete sentences go out right away, without waiting for the speaker to pause
             let pieces = text.isEmpty ? [] : segmenter.update(text)
             // A final result ends this recognition, also an empty one (nobody spoke): without a new recognition
@@ -681,6 +717,7 @@ final class SpeechManager: NSObject, ObservableObject {
             return
         }
         if listenMode == .meeting {
+            carryUnanswered()
             handOver(segmenter.finish())
             if listenMode == .meeting { scheduleStandbyRestart() }
             return
@@ -711,10 +748,23 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// No result for a while although a recognition is running: start a fresh one. In silence this costs nothing
     /// (the recording in between is kept); a recognition that got stuck would otherwise stay deaf for good
-    func refreshMeetingIfStale() {
-        guard listenMode == .meeting, Date().timeIntervalSince(meetingLastResult) > meetingStaleSeconds else { return }
+    /// The same when somebody is talking and no word comes back: then with the plain settings, then with a fresh
+    /// recording (`MeetingRecovery`). What the deaf recognition received is given to the next one.
+    @discardableResult
+    func refreshMeetingIfStale() -> MeetingRecovery.Step {
+        guard listenMode == .meeting else { return .wait }
+        let step = recovery.check(loudSeconds: meetingLoudCarried + sink.loudUnansweredSeconds,
+                                  secondsSinceResult: Date().timeIntervalSince(meetingLastResult))
+        if step == .wait { return step }
+        meetingLoudCarried = 0
         meetingStaleRestarts += 1
-        finishMeetingSegment()
+        if step == .rebuild {
+            restartMeetingRecording()
+        } else {
+            sink.keepUnanswered()
+            finishMeetingSegment()
+        }
+        return step
     }
 
     /// Starting the meeting's listening failed the last time it was tried
@@ -732,6 +782,8 @@ final class SpeechManager: NSObject, ObservableObject {
         meetingRecordingRestarts += 1
         stopListening()
         rebuildEngine()
+        // A recognizer that stopped answering is replaced as well – a new one costs nothing
+        speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: languageCode))
         enterStandby()
     }
 

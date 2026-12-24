@@ -6,7 +6,8 @@ import Speech
 
 // Checks for the meeting listening, run by the build before the app is compiled:
 //   swiftc RayBanClaude/Services/MeetingSegmenter.swift RayBanClaude/Services/RecognitionSink.swift \
-//          RayBanClaude/Services/MeetingCommands.swift Checks/main.swift
+//          RayBanClaude/Services/MeetingCommands.swift RayBanClaude/Services/MeetingRecovery.swift \
+//          RayBanClaude/Services/MeetingVocabulary.swift Checks/main.swift
 // They replay what a speech recognizer delivers (growing text that is rewritten again and again) and make sure
 // that every word is handed over once, whole, and that the recording between two recognitions is not lost.
 
@@ -172,6 +173,43 @@ do {
     check((sink.secondsSinceLastBuffer ?? 99) < 5 && sink.loudestLevel != nil, "the sink knows when the microphone delivered last, and how loud")
 }
 
+// 8b. A deaf recognition: what it received without a word goes to the next one
+do {
+    let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
+    func buffer(seconds: Double, level: Float) -> AVAudioPCMBuffer {
+        let frames = AVAudioFrameCount(seconds * 48_000)
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+        buffer.frameLength = frames
+        (0..<Int(frames)).forEach { buffer.floatChannelData![0][$0] = level }
+        return buffer
+    }
+    print("A recognition that hears sound and returns no words")
+    let sink = RecognitionSink()
+    sink.setHolding(true)
+    sink.resetCounters()
+    sink.set(SFSpeechAudioBufferRecognitionRequest(), replayHeld: true)
+    (0..<50).forEach { _ in sink.append(buffer(seconds: 0.1, level: 0.001)) }
+    check(sink.loudUnansweredSeconds == 0, "a quiet room is not counted as talk")
+    (0..<90).forEach { _ in sink.append(buffer(seconds: 0.1, level: 0.4)) }
+    check(abs(sink.loudUnansweredSeconds - 9) < 0.15, "9 s of talk without a word are counted")
+    sink.heardText()
+    check(sink.loudUnansweredSeconds == 0, "a word clears the count")
+    (0..<100).forEach { _ in sink.append(buffer(seconds: 0.1, level: 0.4)) }
+    sink.keepUnanswered()
+    sink.set(nil)
+    (0..<5).forEach { _ in sink.append(buffer(seconds: 0.1, level: 0.4)) }
+    sink.set(SFSpeechAudioBufferRecognitionRequest(), replayHeld: true)
+    check(abs(sink.counters.replayed - 10.5) < 0.15, "the next recognition gets what the deaf one received (\(sink.counters.replayed) s)")
+    (0..<300).forEach { _ in sink.append(buffer(seconds: 0.1, level: 0.4)) }
+    sink.keepUnanswered()
+    sink.set(SFSpeechAudioBufferRecognitionRequest(), replayHeld: true)
+    check(abs(sink.counters.replayed - 25.5) < 0.3, "at most the last 15 s are given again (\(sink.counters.replayed) s)")
+    sink.setHolding(false)
+    sink.set(SFSpeechAudioBufferRecognitionRequest(), replayHeld: false)
+    (0..<100).forEach { _ in sink.append(buffer(seconds: 0.1, level: 0.4)) }
+    check(sink.loudUnansweredSeconds == 0, "outside a meeting nothing is counted or kept")
+}
+
 #endif
 
 // 9. Only clear words end a meeting – the room is full of other voices
@@ -274,6 +312,62 @@ do {
     check(!MeetingCommands.isEcho("네", of: whispers) && !MeetingCommands.isEcho("단위", of: whispers), "short words are kept")
     check(!MeetingCommands.isEcho("백만 분의 일을 나타내는 농도 단위예요", of: []), "nothing whispered, nothing dropped")
     check(abs(MeetingCommands.speakingTime("틀립니다. 관리감독자 정기교육은 연간 16시간 이상이에요.") - 4.8) < 1.5, "a one-sentence whisper takes about five seconds")
+}
+
+// 12. Reported on the device (24 Dec): a minute of loud talk, and the recognition returned neither a word nor an
+// error. The app must notice by itself, try the plain settings, then a fresh recording, and tell the user.
+do {
+    print("Sound comes in, no words come out")
+    var recovery = MeetingRecovery()
+    check(recovery.check(loudSeconds: 0, secondsSinceResult: 20) == .wait, "a quiet room for 20 s: wait")
+    check(recovery.check(loudSeconds: 2, secondsSinceResult: 26) == .restart && !recovery.plain, "nothing at all for 26 s: fresh recognition, same settings")
+    check(recovery.check(loudSeconds: 7, secondsSinceResult: 7) == .wait, "7 s of talk without a word: still waiting")
+    check(recovery.check(loudSeconds: 8.5, secondsSinceResult: 9) == .restartPlain && recovery.plain, "8 s of talk without a word: plain settings")
+    check(recovery.check(loudSeconds: 10, secondsSinceResult: 10) == .wait, "the next step waits longer")
+    check(recovery.check(loudSeconds: 16, secondsSinceResult: 16) == .rebuild, "still deaf: the recording is set up again")
+    check(!recovery.isDeaf, "the user is not told yet")
+    check(recovery.check(loudSeconds: 20, secondsSinceResult: 26) == .restart && recovery.isDeaf, "no report at all for 26 s, with talk: deaf again, the user is told")
+    check(recovery.check(loudSeconds: 59, secondsSinceResult: 20) == .wait && recovery.check(loudSeconds: 60, secondsSinceResult: 20) == .restart,
+          "after that a fresh recognition once a minute at most")
+    check(recovery.patience == MeetingRecovery.maxPatience, "the waiting time stops growing")
+    recovery.heardText()
+    check(!recovery.isDeaf && recovery.plain && recovery.patience == MeetingRecovery.firstPatience, "a word ends the alarm; the plain settings stay")
+    // The test of 24 Dec, replayed: checks every 5 s, talk all the time, never a word
+    var replay = MeetingRecovery()
+    var loud = 0.0
+    var steps: [(Int, MeetingRecovery.Step)] = []
+    stride(from: 5, through: 65, by: 5).forEach { second in
+        loud += 5
+        let step = replay.check(loudSeconds: loud, secondsSinceResult: loud)
+        if step != .wait {
+            steps.append((second, step))
+            loud = 0
+        }
+    }
+    print("     | \(steps.map { "\($0.0) s: \($0.1)" }.joined(separator: ", "))")
+    check(steps.first?.0 == 10 && steps.first?.1 == .restartPlain, "in that test the plain settings would have started after 10 s")
+    check(replay.isDeaf, "and within the minute the user would have been told")
+}
+
+// 13. Apple: "Limit the total number of phrases to no more than 100." The app had 113.
+do {
+    print("Hint words for the recognition")
+    let wake = (1...12).map { "wake \($0)" }
+    let hints = MeetingVocabulary.hints(with: wake)
+    check(hints.count <= MeetingVocabulary.maxHints, "at most \(MeetingVocabulary.maxHints) phrases (\(hints.count))")
+    check(Array(hints.prefix(wake.count)) == wake, "the wake words are never cut")
+    check(MeetingVocabulary.hints(with: (1...150).map { "w\($0)" }).count == MeetingVocabulary.maxHints, "also with too many wake words")
+    check(Set(MeetingVocabulary.terms).count == MeetingVocabulary.terms.count, "no term twice")
+}
+
+// 14. The test of 24 Dec: a lecture in written style ("… 있다", "… 막는다"), no punctuation
+do {
+    let lecture = "자 이번 수업은 심장의 구조와 혈액순환에 대해 알아보자 사람의 심장은 2개의 심방과 2개의 심실 판막으로 구성되어 있다 심방은 혈액이 들어오는 곳으로 정맥과 연결되어 있으며 심실은 혈액이 나가는 곳으로 동맥과 연결되어 있고 판막은 혈액이 거꾸로 흐르는 것을 막는다 심장의 위쪽에는 우심방과 좌심방이 아래쪽에는 우심실과 좌심실이 위치하고 있다"
+    let pieces = run(grow(lecture) + [.end])
+    show("Lecture in written style", pieces)
+    check(letters(pieces.joined()) == letters(lecture), "every word once")
+    check(pieces.contains { $0.hasSuffix("막는다") } && pieces.contains { $0.hasSuffix("위치하고 있다") }, "cut at the end of a sentence")
+    check(pieces.allSatisfy { $0.count <= 60 }, "no piece longer than 60 characters")
 }
 
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")

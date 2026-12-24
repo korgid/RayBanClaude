@@ -208,6 +208,24 @@ do {
     sink.set(SFSpeechAudioBufferRecognitionRequest(), replayHeld: false)
     (0..<100).forEach { _ in sink.append(buffer(seconds: 0.1, level: 0.4)) }
     check(sink.loudUnansweredSeconds == 0, "outside a meeting nothing is counted or kept")
+
+    // The transcriber for long speech gets the sound instead of a recognition – unless a command is being heard
+    let other = RecognitionSink()
+    other.setHolding(true)
+    other.resetCounters()
+    var fed = 0.0
+    (0..<20).forEach { _ in other.append(buffer(seconds: 0.1, level: 0.4)) }
+    other.setConsumer({ fed += Double($0.frameLength) / 48_000 }, replayHeld: true)
+    (0..<30).forEach { _ in other.append(buffer(seconds: 0.1, level: 0.4)) }
+    check(abs(fed - 5) < 0.15 && abs(other.loudUnansweredSeconds - 3) < 0.15, "the transcriber gets the kept 2 s and the 3 s that follow (\(fed) s)")
+    other.set(SFSpeechAudioBufferRecognitionRequest(), replayHeld: false)
+    (0..<10).forEach { _ in other.append(buffer(seconds: 0.1, level: 0.4)) }
+    check(abs(fed - 5) < 0.15, "while a command is heard, nothing goes to the transcriber")
+    other.set(nil)
+    other.setConsumer(nil)
+    (0..<10).forEach { _ in other.append(buffer(seconds: 0.1, level: 0.4)) }
+    other.setConsumer({ fed += Double($0.frameLength) / 48_000 }, replayHeld: true)
+    check(abs(fed - 6) < 0.15, "what was said while it was detached reaches it afterwards (\(fed) s)")
 }
 
 #endif
@@ -347,6 +365,61 @@ do {
     print("     | \(steps.map { "\($0.0) s: \($0.1)" }.joined(separator: ", "))")
     check(steps.first?.0 == 10 && steps.first?.1 == .restartPlain, "in that test the plain settings would have started after 10 s")
     check(replay.isDeaf, "and within the minute the user would have been told")
+}
+
+// 12b. The transcriber for long speech reports a phrase while it is spoken and once when it is complete
+do {
+    print("Phrases of the long-speech transcriber")
+    let start = Date()
+    func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
+    // As the app does it: every report goes through the gate and then into the cutter; a complete phrase ends it
+    var gate = PhraseGate()
+    var segmenter = MeetingSegmenter()
+    var out: [String] = []
+    func report(_ text: String, final: Bool, listening: Bool = true, second: Double) {
+        guard gate.admit(isFinal: final, listening: listening, now: at(second)) else { return }
+        out += segmenter.update(text)
+        if final { out += segmenter.finish() }
+    }
+    func interrupt(second: Double) {
+        out += segmenter.finish()
+        gate.interrupted(now: at(second))
+    }
+    let first = "사람의 심장은 두 개의 심방과 두 개의 심실로 구성되어 있습니다"
+    grow(first).forEach { if case .text(let text) = $0 { report(text, final: false, second: 1) } }
+    report(first + ".", final: true, second: 2)
+    let second = "심방은 혈액이 들어오는 곳으로 정맥과 연결되어 있습니다"
+    grow(second).forEach { if case .text(let text) = $0 { report(text, final: false, second: 3) } }
+    report(second, final: true, second: 4)
+    show("Two phrases", out)
+    check(letters(out.joined()) == letters(first + second), "every word once, nothing twice")
+
+    // A command in the middle of a phrase: the app hands over what it has; the rest of the phrase stays out
+    out = []
+    report("다음 안건은 위험성평가", final: false, second: 10)
+    interrupt(second: 10.5)
+    let handed = out
+    report("다음 안건은 위험성평가 일정", final: false, listening: false, second: 11)
+    report("다음 안건은 위험성평가 일정입니다", final: false, second: 12)
+    report("다음 안건은 위험성평가 일정입니다.", final: true, second: 13)
+    check(out == handed, "after an interruption the same phrase is not handed over again")
+    report("그리고 교육 일정도 정해야 합니다", final: true, second: 15)
+    check(out.last == "그리고 교육 일정도 정해야 합니다", "the next phrase is heard again")
+
+    // A phrase that never completes must not silence the meeting
+    out = []
+    report("회의를 계속", final: false, second: 20)
+    interrupt(second: 20.5)
+    report("회의를 계속 진행하면서", final: false, second: 22)
+    check(out == ["회의를 계속"], "shortly after the interruption: left out")
+    report("회의를 계속 진행하면서 다음 안건으로 넘어가겠습니다", final: false, second: 30)
+    out += segmenter.finish()
+    check(out.joined().contains("넘어가겠습니다"), "after \(Int(PhraseGate.maxDropSeconds)) s the reports count again")
+
+    // No phrase open at the interruption (a fresh start in silence): nothing is left out
+    var quiet = PhraseGate()
+    quiet.interrupted(now: at(40))
+    check(quiet.admit(isFinal: false, listening: true, now: at(41)), "an interruption between phrases drops nothing")
 }
 
 // 13. Apple: "Limit the total number of phrases to no more than 100." The app had 113.

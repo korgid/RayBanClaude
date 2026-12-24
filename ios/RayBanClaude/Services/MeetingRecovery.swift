@@ -62,3 +62,36 @@ struct MeetingRecovery {
         misses = 0
     }
 }
+
+/// The long-speech transcriber reports a phrase again and again while it is spoken, and once more when it is
+/// complete. When the app has to hand over what it has in the middle of a phrase (a command, a fresh start), the
+/// rest of that phrase must not come a second time: it is left out until the phrase is complete.
+struct PhraseGate {
+    /// A phrase that never completes must not silence the meeting: after this long the next report counts again
+    static let maxDropSeconds: Double = 8
+
+    private var open = false
+    private var droppingSince: Date?
+
+    /// The app handed over what it had and starts over
+    mutating func interrupted(now: Date) {
+        droppingSince = open ? now : nil
+    }
+
+    /// - Parameter listening: The meeting is being listened to right now (not a command, not the app speaking)
+    /// - Returns: Whether this report is to be used
+    mutating func admit(isFinal: Bool, listening: Bool, now: Date) -> Bool {
+        open = !isFinal
+        guard listening else {
+            // Reports from before the interruption: the rest of that phrase is left out as well
+            droppingSince = isFinal ? nil : now
+            return false
+        }
+        guard let since = droppingSince else { return true }
+        if isFinal || now.timeIntervalSince(since) > Self.maxDropSeconds {
+            droppingSince = nil
+            return !isFinal
+        }
+        return false
+    }
+}

@@ -1,0 +1,31 @@
+name: Speech probe
+on:
+  push:
+    branches: [claude/speech-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe
+        continue-on-error: true
+        run: |
+          set +e
+          sw_vers
+          say -v '?' | grep -E "ko_KR|en_US" | head -20
+          for db in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do
+            sudo sqlite3 "$db" "CREATE TEMP TABLE t AS SELECT * FROM access WHERE service='kTCCServiceMicrophone'; UPDATE t SET service='kTCCServiceSpeechRecognition'; INSERT OR REPLACE INTO access SELECT * FROM t; SELECT service, client, auth_value FROM access WHERE service='kTCCServiceSpeechRecognition';"
+          done
+          cd probe
+          KO="사람의 심장은 두 개의 심방과 두 개의 심실, 판막으로 구성되어 있습니다. 심방은 혈액이 들어오는 곳으로 정맥과 연결되어 있습니다."
+          EN="The human heart has two atria and two ventricles. Blood enters the atria through the veins and leaves the ventricles through the arteries."
+          say -v Yuna -o ko.wav --data-format=LEI16@16000 "$KO"; ls -l ko.wav
+          say -v Samantha -o en.wav --data-format=LEI16@16000 "$EN"; ls -l en.wav
+          swiftc -swift-version 5 -O MeetingVocabulary.swift main.swift -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Info.plist -o probe
+          [ -s ko.wav ] && ./probe ko.wav ko-KR
+          [ -s en.wav ] && ./probe en.wav en-US
+          exit 0

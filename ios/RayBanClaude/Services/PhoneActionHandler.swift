@@ -642,7 +642,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         guard let place = places?.places[kind] else {
             return ActionResult(ok: false, message: "No \(kind.rawValue) address is saved. Ask for the address and offer to save it with home_work.")
         }
-        let position = CLLocationCoordinate2D(latitude: place.point.latitude, longitude: place.point.longitude)
+        // Never to the middle of a district: without the exact position KakaoMap searches for the address
+        let position = place.exact ? CLLocationCoordinate2D(latitude: place.point.latitude, longitude: place.point.longitude) : nil
         let target = RouteTarget(name: kind.title, search: place.address, address: place.address, coordinate: position)
         return await navigate(to: target, travel: travel, navi: travel == .car && navigator == Self.naviName)
     }
@@ -725,11 +726,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     /// Coordinates only when the place is certain: a street address (exact), or a search hit whose name
     /// matches what was asked for. Anything else goes to KakaoMap's own search, which knows Korean businesses better.
     private func coordinate(of destination: String) async -> CLLocationCoordinate2D? {
-        if Self.looksLikeAddress(destination),
-           let placemark = try? await CLGeocoder().geocodeAddressString(destination, in: nil, preferredLocale: Locale(identifier: "ko_KR")).first,
-           let location = placemark.location {
-            return location.coordinate
-        }
+        if Self.looksLikeAddress(destination), let position = await geocode(destination) { return position }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = destination
         request.region = Self.koreaRegion

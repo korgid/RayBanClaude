@@ -18,6 +18,8 @@ enum PlacePlanner {
         /// Region down to the neighbourhood ("대구광역시 달서구 월성동") – all that Claude needs for weather or restaurants
         var area: String
         var point: Point
+        /// false: only the district was found – `point` is its middle, routes go by the address
+        var exact = true
     }
 
     // MARK: Which area a question is about
@@ -143,6 +145,13 @@ enum PlacePlanner {
     static func isRegion(_ text: String) -> Bool {
         let all = words(text)
         return !all.isEmpty && all.allSatisfy { level(of: $0) != nil }
+    }
+
+    /// "대구 달서구 성서서로15길 26" → "대구 달서구": enough for weather and restaurants when the map does not know the
+    /// street. nil without at least a city or district.
+    static func district(of address: String) -> String? {
+        let region = regionWords(of: address)
+        return region.contains { (level(of: $0) ?? 0) >= 1 } ? region.joined(separator: " ") : nil
     }
 
     /// The words in front of the road name or the first number

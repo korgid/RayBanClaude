@@ -48,7 +48,9 @@ struct PlacesView: View {
             } else if let result = results[kind], !result.ok, let note = result.note {
                 Text(note).font(.caption).foregroundStyle(Color.hudWarn)
             } else if let place = store.places[kind] {
-                Label(tr("Saved: \(place.area)", "저장됨: \(place.area)"), systemImage: "checkmark.circle").font(.caption).foregroundStyle(Color.hudOK)
+                Label(place.exact ? tr("Saved: \(place.area)", "저장됨: \(place.area)")
+                      : tr("Saved: around \(place.area) (street not on Apple's map)", "저장됨: \(place.area) 기준 (애플 지도에 없는 도로라 구 단위로 계산해요)"),
+                      systemImage: "checkmark.circle").font(.caption).foregroundStyle(Color.hudOK)
             }
         } header: {
             HUDLabel(kind.title)

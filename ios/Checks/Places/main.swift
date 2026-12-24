@@ -59,6 +59,8 @@ do {
     check(P.area(found: ["서울특별시", "종로구", "종로3가"], address: "") == "서울특별시 종로구 종로3가", "종로3가")
     check(P.area(found: ["경기도", "광주시"], address: "") == "경기도 광주시", "광주시 in 경기 is a city")
     check(P.isRegion("서울 강남구") && P.isRegion("대구") && !P.isRegion("수성못") && !P.isRegion("대구 수성못") && !P.isRegion(" "), "a region or a landmark")
+    check(P.district(of: "대구 달서구 학산로 45") == "대구 달서구" && P.district(of: "경북 구미시 송정대로 55") == "경북 구미시", "district of an address")
+    check(P.district(of: "공평로 88") == nil && P.district(of: "대구 공평로 88") == nil, "no district said")
     check(P.agrees(address: "대구 달서구 학산로 45", area: "대구광역시 달서구 월성동"), "same place")
     check(!P.agrees(address: "대구 중구 공평로 88", area: "서울특별시 중구 태평로1가"), "대구 found in 서울")
     check(!P.agrees(address: "대구 중구 공평로 88", area: "대구광역시 달서구 월성동"), "another district")

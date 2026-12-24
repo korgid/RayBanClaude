@@ -160,7 +160,7 @@ final class PlaceStore: ObservableObject {
         places[kind] = place
         persist()
         let before = old.map { $0 == place.address ? "" : " It replaced “\($0)”." } ?? ""
-        return Outcome(ok: true, message: "Saved as \(kind.rawValue): “\(place.address)”, on the map in \(place.area).\(before) Read the address and area back in one short sentence, so the user notices a misheard address.",
+        return Outcome(ok: true, message: "Saved as \(kind.rawValue): “\(place.address)”, on the map in \(place.area).\(place.exact ? "" : " The map does not know the street, so the middle of \(place.area) counts for distances; routes use the address.")\(before) Read the address and area back in one short sentence, so the user notices a misheard address.",
                        note: tr("📍 \(kind.title): \(place.address) (\(place.area))", "📍 \(kind.title): \(place.address) (\(place.area))"))
     }
 
@@ -177,20 +177,20 @@ final class PlaceStore: ObservableObject {
         let isAddress = PhoneActionHandler.looksLikeAddress(query)
         do {
             if let mark = try await CLGeocoder().geocodeAddressString(query, in: nil, preferredLocale: Self.korean).first,
-               let place = Self.place(mark, address: text, exact: isAddress) { return .found(place) }
+               let place = Self.place(mark, address: text, isAddress: isAddress) { return .found(place) }
         } catch let error as CLError where error.code == .network {
             return .offline
         } catch {
             // Not an address the geocoder knows – the map search may know the name
         }
-        guard !isAddress else { return .notFound }
+        guard !isAddress else { return await resolveDistrict(of: text) }
         do {
             let request = MKLocalSearch.Request()
             request.naturalLanguageQuery = text
             request.region = PhoneActionHandler.koreaRegion
             let item = try await MKLocalSearch(request: request).start().mapItems.first
             guard let item, let name = item.name, PhoneActionHandler.samePlace(name, text) else { return .notFound }
-            guard var place = Self.place(item.placemark, address: item.placemark.title ?? "", exact: false) else { return .notFound }
+            guard var place = Self.place(item.placemark, address: item.placemark.title ?? "", isAddress: false) else { return .notFound }
             place.address = PlacePlanner.clean("\(name), \(place.address)")
             return .found(place)
         } catch let error as MKError where error.code == .placemarkNotFound {
@@ -200,11 +200,27 @@ final class PlaceStore: ObservableObject {
         }
     }
 
+    /// The map does not know every Korean street: then the district counts, and KakaoMap gets the address as it is
+    private func resolveDistrict(of address: String) async -> Resolved {
+        guard let district = PlacePlanner.district(of: address) else { return .notFound }
+        do {
+            guard let mark = try await CLGeocoder().geocodeAddressString(district, in: nil, preferredLocale: Self.korean).first,
+                  mark.isoCountryCode ?? "KR" == "KR", let at = mark.location?.coordinate else { return .notFound }
+            let area = PlacePlanner.area(found: [mark.administrativeArea, mark.subAdministrativeArea, mark.locality], address: district)
+            guard !area.isEmpty, PlacePlanner.agrees(address: district, area: area) else { return .notFound }
+            return .found(.init(address: address, area: area, point: .init(latitude: at.latitude, longitude: at.longitude), exact: false))
+        } catch let error as CLError where error.code == .network {
+            return .offline
+        } catch {
+            return .notFound
+        }
+    }
+
     /// nil when only the town was recognized, the place is not in Korea, or it lies elsewhere than the user said
-    private static func place(_ mark: CLPlacemark, address: String, exact: Bool) -> PlacePlanner.Place? {
+    private static func place(_ mark: CLPlacemark, address: String, isAddress: Bool) -> PlacePlanner.Place? {
         guard let location = mark.location, mark.isoCountryCode ?? "KR" == "KR" else { return nil }
         let street = mark.thoroughfare != nil || mark.subThoroughfare != nil || mark.postalCode != nil
-        guard street || (!exact && mark.subLocality != nil), let area = area(of: mark, address: address),
+        guard street || (!isAddress && mark.subLocality != nil), let area = area(of: mark, address: address),
               PlacePlanner.agrees(address: address, area: area) else { return nil }
         return .init(address: address, area: area,
                      point: .init(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude))

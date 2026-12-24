@@ -17,6 +17,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears â€
 ## Home, work and places nearby (branch `claude/home-work-places`, 2026-12-24)
 - Home and work address by voice (tool `home_work`) or in Settings, checked on the map before saving, stored on the iPhone only (`PlaceStore.swift`, decisions in `PlacePlanner.swift`).
 - Every fresh or changed state goes to Claude as a "[Places ...]" block with the district only, never the street. Base: the registered place within 10 km of the iPhone; no position = work on weekdays 8-18, otherwise home; farther away = Claude asks.
+- Address not on Apple's map: the middle of its district counts for distances (`exact` = false), routes go to KakaoMap by the address.
 - Tool `nearby` searches Apple's map around home, work, here or a named area; `phone_action navigate` takes `place` (home/work) and `place_ref` (a hit).
 - Checks: `ios/Checks/Places/main.swift`. Not tested on real hardware yet.
 

@@ -443,5 +443,18 @@ do {
     check(pieces.allSatisfy { $0.count <= 60 }, "no piece longer than 60 characters")
 }
 
+print("15. After the wake word only the first sentence is the command")
+do {
+    let long = MeetingCommands.firstSentence("회의듣기 종료. 그리고 다음 안건은 예산입니다.")
+    check(long.command == "회의듣기 종료" && long.rest == "그리고 다음 안건은 예산입니다", "the command ends at the full stop, the rest is talk (\(long))")
+    check(MeetingCommands.asksToStop(long.command), "and the command is understood")
+    let plain = MeetingCommands.firstSentence("회의듣기 종료")
+    check(plain.command == "회의듣기 종료" && plain.rest.isEmpty, "a command without a full stop stays whole")
+    let question = MeetingCommands.firstSentence("이 용어가 뭐야? 다음으로 넘어가겠습니다.")
+    check(question.command == "이 용어가 뭐야" && question.rest == "다음으로 넘어가겠습니다", "a question ends at its question mark")
+    check(MeetingCommands.firstSentence("").command.isEmpty, "the wake word alone gives an empty command")
+    check(MeetingCommands.asksToStop("회의듣기 종료.") && !MeetingCommands.asksToStop("오늘 회의는 여기서 종료하고 다음 주 화요일에 다시 모이겠습니다."), "a piece that is only the stop words ends the meeting, a long sentence does not")
+}
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

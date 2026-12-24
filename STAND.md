@@ -27,8 +27,17 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - The way there is the user's shortcut (default "듣기시작", renamed by the user on 2026-12-25; before "클로드시작"). Missing, broken or leading back to this app: the Claude app is opened directly, with the question written into it (`TalkHandoff.swift`, checks in `ios/Checks/Handoff`).
 - This app's own shortcut is called "기능듣기" (user, 2026-12-25); "기능" is also an alternative app name for Siri, so "시리야, 기능듣기" may work without a shortcut of the user's own (not tested).
 - Locked iPhone: no other app can be opened, so this app answers briefly itself; and "시리야, 안경 클로드 질문" (`AskIntent`, `SiriAnswer.swift`) lets Siri listen and speak without opening anything - without any personal data, because anyone could ask.
-- Settings → Conversation switches back to the old behaviour. Meeting listening is hidden (`AppFeatures.meetingListening`): on the user's iPhone SE 3 the recognition wrote nothing down.
+- Settings → Conversation switches back to the old behaviour. Meeting listening is back, see the next section.
 - Not tested on real hardware yet: what the shortcut contains, and the Claude app's sound on the glasses.
+
+## Meeting listening with the app's own recognition (branch `claude/meeting-engine`, 2026-12-25)
+- Apple's on-device recognition wrote down nothing from a room on the user's iPhone SE 3 with iOS 18 ("No speech detected", whatever the sound's form). Apple's servers are ruled out by the user, iOS cannot be updated (no storage).
+- Now: SenseVoice (int8, 240 MB, in the app) run by sherpa-onnx v2.0.4 (`MeetingTranscriber.swift`). A recording of that room made with the same iPhone is written down almost word for word. Nothing leaves the iPhone.
+- `MeetingListener.swift` takes the microphone's buffers, `MeetingChunker.swift` cuts them at the first pause after 4 s, at the latest after 12 s. No voice detector: with music under the talk it lost two thirds of the words. Pieces go to the same handler as before (explanations, checks, record, voice commands).
+- A piece that is only "회의듣기 종료" ends the meeting; after the wake word only the first sentence is the command.
+- Build: `ios/Engine/build.sh` builds the engine for the iPhone and for the build's Mac and fetches the model (pinned by checksum); cached in `ios-build.yml`. Checks: `ios/Checks/Engine/main.swift` runs the real model on real Korean speech on the Mac, also through the 48 kHz microphone path.
+- If the model cannot be opened, Apple's recognition takes over and the record says so.
+- Not tested on the iPhone yet: speed and memory there, and whether the wake word is spelled as expected.
 
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.

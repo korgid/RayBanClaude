@@ -30,7 +30,6 @@ jobs:
     name: Build IPA
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 75
-    continue-on-error: true # PROBE: while the engine build is being set up, a failure sends no mail
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

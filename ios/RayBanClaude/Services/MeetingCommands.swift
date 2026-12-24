@@ -24,6 +24,18 @@ enum MeetingCommands {
 
     private static let maxCommandLetters = 20
 
+    /// What follows the wake word in a piece of the meeting: the command is its first sentence, the rest is talk again.
+    /// The app's own recognition hands over up to twelve seconds at once – without this, everything said after
+    /// "클로드야, 회의듣기 종료" in the same piece would count as part of the command.
+    static func firstSentence(_ spoken: String) -> (command: String, rest: String) {
+        guard let end = spoken.firstIndex(where: { sentenceEnds.contains($0) }) else { return (spoken, "") }
+        let command = String(spoken[..<end]).trimmingCharacters(in: .whitespaces)
+        let rest = String(spoken[spoken.index(after: end)...]).trimmingCharacters(in: CharacterSet.whitespaces.union(.punctuationCharacters))
+        return (command, rest)
+    }
+
+    private static let sentenceEnds: Set<Character> = [".", "?", "!", "。", "？", "！"]
+
     /// The microphone on the table can hear the app's own whisper from the glasses. Such a piece is the app's
     /// voice coming back, not the meeting: it would be written down and explained once more.
     /// - Parameter whispers: what the app said in the last moments

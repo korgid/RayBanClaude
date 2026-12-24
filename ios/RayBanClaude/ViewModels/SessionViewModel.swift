@@ -696,13 +696,18 @@ final class SessionViewModel: ObservableObject {
         // The app's own whisper, heard back by the microphone on the table, is not part of the meeting
         recentWhispers.removeAll { Date().timeIntervalSince($0.time) > Self.whisperEchoWindow }
         guard !MeetingCommands.isEcho(text, of: recentWhispers.map { $0.text }) else { return }
-        guard let command = WakeWord.command(in: text) else {
-            meeting.heard(text)
-            saveMeetingProgress()
-            meetingHeardCount = meeting.heardCount
-            meetingLastHeard = meeting.lastHeard?.text ?? ""
+        // A piece that is nothing but "회의듣기 종료": the meeting ends, wake word or not (a long sentence never counts)
+        if MeetingCommands.asksToStop(text) {
+            speak(stopMeeting(because: tr("voice command “\(text)”", "음성 명령 “\(text)”")), audioPath: nil)
             return
         }
+        guard let spoken = WakeWord.command(in: text) else {
+            noteMeetingTalk(text)
+            return
+        }
+        // Only the sentence after the wake word is the command; what follows in the same piece is the meeting again
+        let (command, rest) = MeetingCommands.firstSentence(spoken)
+        if !rest.isEmpty { noteMeetingTalk(rest) }
         if MeetingCommands.asksToStop(command) {
             // Clear words: end it at once, without a detour through Claude
             speak(stopMeeting(because: tr("voice command “\(command)”", "음성 명령 “\(command)”")), audioPath: nil)
@@ -712,6 +717,13 @@ final class SessionViewModel: ObservableObject {
         } else {
             Task { await handleUserSpeech(command) }
         }
+    }
+
+    private func noteMeetingTalk(_ text: String) {
+        meeting.heard(text)
+        saveMeetingProgress()
+        meetingHeardCount = meeting.heardCount
+        meetingLastHeard = meeting.lastHeard?.text ?? ""
     }
 
     /// A term explanation or fact check for the user's ear. It is said on the side voice, so the meeting

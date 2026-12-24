@@ -15,6 +15,12 @@ final class RecognitionSink: @unchecked Sendable {
     private var heldSeconds: Double = 0
     private var replayedSeconds: Double = 0
     private var lostSeconds: Double = 0
+    /// Meeting: what the running recognition received since its last word. If it turns out to be deaf, the next
+    /// recognition gets this recording again
+    private static let maxUnansweredSeconds: Double = 15
+    private var unanswered: [AVAudioPCMBuffer] = []
+    private var unansweredSeconds: Double = 0
+    private var loudSeconds: Double = 0
 
     /// Seconds of kept recording that reached a recognition, and seconds that had to be thrown away
     var counters: (replayed: Double, lost: Double) {
@@ -27,6 +33,7 @@ final class RecognitionSink: @unchecked Sendable {
         lock.lock()
         replayedSeconds = 0
         lostSeconds = 0
+        loudSeconds = 0
         loudest = nil
         recent = nil
         lock.unlock()
@@ -78,7 +85,10 @@ final class RecognitionSink: @unchecked Sendable {
     func setHolding(_ on: Bool) {
         lock.lock()
         holding = on
-        if !on { clearHeld() }
+        if !on {
+            clearHeld()
+            clearUnanswered()
+        }
         lock.unlock()
     }
 
@@ -86,7 +96,39 @@ final class RecognitionSink: @unchecked Sendable {
     func dropHeld() {
         lock.lock()
         clearHeld()
+        clearUnanswered()
         lock.unlock()
+    }
+
+    /// Seconds of talk (level from `MeetingRecovery.loudLevel` on) the running recognition received without a word
+    var loudUnansweredSeconds: Double {
+        lock.lock()
+        defer { lock.unlock() }
+        return loudSeconds
+    }
+
+    /// The running recognition delivered a word: it has heard what it received so far
+    func heardText() {
+        lock.lock()
+        clearUnanswered()
+        lock.unlock()
+    }
+
+    /// The running recognition is given up as deaf: what it received without a word goes to the next one
+    func keepUnanswered() {
+        lock.lock()
+        held = unanswered + held
+        heldSeconds += unansweredSeconds
+        unanswered = []
+        unansweredSeconds = 0
+        loudSeconds = 0
+        lock.unlock()
+    }
+
+    private func clearUnanswered() {
+        unanswered = []
+        unansweredSeconds = 0
+        loudSeconds = 0
     }
 
     /// - Parameter replayHeld: Hand the kept recording to this recognition first (otherwise it is thrown away)
@@ -94,6 +136,8 @@ final class RecognitionSink: @unchecked Sendable {
         lock.lock()
         self.request = request
         if let request {
+            // A recording of another format than the first kept one cannot go into the same recognition
+            if let format = held.first?.format, held.contains(where: { $0.format != format }) { clearHeld() }
             if replayHeld {
                 held.forEach { request.append($0) }
                 replayedSeconds += heldSeconds
@@ -101,6 +145,7 @@ final class RecognitionSink: @unchecked Sendable {
                 held = []
             }
             clearHeld()
+            clearUnanswered()
         }
         lock.unlock()
     }
@@ -116,6 +161,15 @@ final class RecognitionSink: @unchecked Sendable {
         }
         if let request {
             request.append(buffer)
+            guard holding else { return }
+            if let level, level >= MeetingRecovery.loudLevel { loudSeconds += Self.seconds(buffer) }
+            guard let copy = Self.copy(buffer) else { return }
+            unanswered.append(copy)
+            unansweredSeconds += Self.seconds(copy)
+            while unansweredSeconds > Self.maxUnansweredSeconds, let oldest = unanswered.first {
+                unansweredSeconds -= Self.seconds(oldest)
+                unanswered.removeFirst()
+            }
             return
         }
         guard holding, let copy = Self.copy(buffer) else { return }

@@ -35,6 +35,8 @@ struct MeetingSegmenter {
     private static let koreanEndings: [[Character]] = [
         "니다", "니까", "어요", "아요", "해요", "에요", "예요", "세요", "네요", "군요", "지요", "까요", "데요", "래요", "게요",
         "고요", "구요", "든요", "죠",
+        // Written style, as in a lecture or a text read aloud
+        "있다", "없다", "한다", "된다", "는다", "었다", "았다", "였다", "했다", "이다", "않다",
     ].map { Array($0) }
 
     private var chars: [Character] = []

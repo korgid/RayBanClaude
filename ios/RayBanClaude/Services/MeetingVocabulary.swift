@@ -3,6 +3,15 @@ import Foundation
 /// Words the speech recognizer should expect in a meeting: environment, health and safety terms it otherwise
 /// writes by sound or replaces with everyday words. Apple advises to stay at about a hundred phrases.
 enum MeetingVocabulary {
+    /// Apple's limit for the phrases of one recognition ("no more than 100")
+    static let maxHints = 100
+
+    /// The phrases for a meeting recognition: the wake words first (they must never be cut), then as many terms
+    /// as the limit leaves room for
+    static func hints(with wakeWords: [String]) -> [String] {
+        Array((wakeWords + terms).prefix(maxHints))
+    }
+
     static let terms: [String] = [
         // Laws
         "산업안전보건법", "중대재해처벌법", "화학물질관리법", "화관법", "화평법", "대기환경보전법", "물환경보전법",

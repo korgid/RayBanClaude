@@ -46,7 +46,17 @@ let odd = TalkHandoff.shortcutURL(name: "A&B=1 #2?+").flatMap { URLComponents(ur
 check(odd?.queryItems?.first { $0.name == "name" }?.value == "A&B=1 #2?+" && odd?.queryItems?.count == 2, "special characters stay in the name")
 check(TalkHandoff.shortcutURL(name: "  ") == nil, "no name: no link")
 check(URL(string: "raybanclaude://claude-talk-failed?errorMessage=x")?.host == TalkHandoff.failedHost, "error link is recognized")
-check(TalkHandoff.appURL != nil && TalkHandoff.appLink != nil, "direct links are valid")
+check(TalkHandoff.appURL()?.absoluteString == "claude://claude.ai/new", "Claude app without a question")
+check(TalkHandoff.appLink(question: "  ")?.absoluteString == "https://claude.ai/new", "blank question: plain link")
+func written(_ url: URL?) -> String? {
+    url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems.flatMap { $0.count == 1 && $0[0].name == "q" ? $0[0].value : nil }
+}
+for question in ["내일 대구 날씨 어때?", "R&D 세액공제 25%+α = 얼마? #1", "첫 줄\n둘째 줄 😀"] {
+    check(written(TalkHandoff.appURL(question: question)) == question, "question arrives unchanged: \(question)")
+    check(written(TalkHandoff.appLink(question: question)) == question, "also by web link")
+}
+let long = TalkHandoff.appURL(question: String(repeating: "가", count: 5_000))
+check(written(long)?.count == TalkHandoff.maxQuestionLetters && (long?.absoluteString.count ?? .max) < 14_000, "very long question stays under the limit")
 
 print("Did it lead to Claude?")
 let start = Date(timeIntervalSince1970: 1_000)

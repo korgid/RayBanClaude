@@ -1614,8 +1614,9 @@ final class SessionViewModel: ObservableObject {
         talkWithClaude()
     }
 
-    /// Let go of microphone, sound and glasses, then open the conversation in the Claude app
-    private func handOverToClaude(announce: Bool = true, saying line: String? = nil) async {
+    /// Let go of microphone, sound and glasses, then open the conversation in the Claude app. A question that was
+    /// already asked goes along in writing, so nobody has to say it twice.
+    private func handOverToClaude(announce: Bool = true, saying line: String? = nil, question: String? = nil) async {
         guard !callWatch.inProgress else {
             notice = tr("Not during a phone call", "통화 중에는 열지 않아요")
             if callPause == nil { goIdle() }
@@ -1645,7 +1646,7 @@ final class SessionViewModel: ObservableObject {
         guard !speechManager.isListening, !isProcessing, !meeting.isActive else { return }
         releaseEverything()
         try? await Task.sleep(nanoseconds: Self.handoffPause)
-        await openTalk()
+        await openTalk(question: question)
     }
 
     /// "Inactive" is only a passage (Siri closing, the iPhone being locked): wait until it is one or the other
@@ -1657,12 +1658,17 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
-    private func openTalk() async {
+    private func openTalk(question: String? = nil) async {
         let name = config.talkShortcut.trimmingCharacters(in: .whitespacesAndNewlines)
         var trust = ShortcutTrust.load()
         // The last time it did lead to Claude (nothing came back): earlier returns no longer count
         if handoff != nil, handoffShortcut == name { trust.reset(); trust.save() }
         handoff = nil
+        // The voice shortcut always starts an empty chat: a question can only go along with the app's own link
+        if let question {
+            await openClaudeApp(question: question)
+            return
+        }
         if trust.usable(name), let url = TalkHandoff.shortcutURL(name: name) {
             handoff = TalkHandoff(startedAt: Date())
             handoffShortcut = name
@@ -1676,11 +1682,15 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// Without the shortcut: the Claude app itself
-    private func openClaudeApp() async {
+    private func openClaudeApp(question: String? = nil) async {
         var opened = false
-        if let url = TalkHandoff.appURL { opened = await UIApplication.shared.open(url) }
-        if !opened, let link = TalkHandoff.appLink { opened = await UIApplication.shared.open(link, options: [.universalLinksOnly: true]) }
-        if opened {
+        if let url = TalkHandoff.appURL(question: question) { opened = await UIApplication.shared.open(url) }
+        if !opened, let link = TalkHandoff.appLink(question: question) { opened = await UIApplication.shared.open(link, options: [.universalLinksOnly: true]) }
+        if opened, question != nil {
+            transcript.append(TranscriptMessage(role: .system, text: tr(
+                "💬 Question written into the Claude app. Tap send there; to hear the answer, use Read aloud below it.",
+                "💬 질문을 클로드 앱에 적어 두었어요. 거기서 보내기를 누르고, 답 아래 스피커(소리 내어 읽기)를 누르면 들려줘요.")))
+        } else if opened {
             transcript.append(TranscriptMessage(role: .system, text: tr(
                 "💬 Claude app opened directly. Tap the sound-wave button there to talk.",
                 "💬 클로드 앱을 바로 열었어요. 거기서 음성(물결 모양) 버튼을 한 번 누르면 대화가 시작돼요.")))
@@ -1973,7 +1983,7 @@ final class SessionViewModel: ObservableObject {
             await task.value
             if handoffRequested {
                 handoffRequested = false
-                await handOverToClaude()
+                await handOverToClaude(saying: tr("Question goes to Claude. Just tap send.", "클로드에 질문을 적어 둘게요. 보내기만 눌러 주세요."), question: text)
             }
         } else if viaChannel {
             do {

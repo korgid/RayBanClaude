@@ -56,17 +56,32 @@ struct TalkHandoff {
     static func shortcutURL(name: String) -> URL? {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return nil }
+        guard let encoded = encode(name) else { return nil }
+        return URL(string: "shortcuts://x-callback-url/run-shortcut?name=\(encoded)&x-error=raybanclaude%3A%2F%2F\(failedHost)")
+    }
+
+    private static func encode(_ text: String) -> String? {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
         // alphanumerics also covers Hangul: only ASCII may stay as it is
         allowed.formIntersection(CharacterSet(charactersIn: Unicode.Scalar(0)...Unicode.Scalar(127)))
-        guard let encoded = name.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-        return URL(string: "shortcuts://x-callback-url/run-shortcut?name=\(encoded)&x-error=raybanclaude%3A%2F%2F\(failedHost)")
+        return text.addingPercentEncoding(withAllowedCharacters: allowed)
     }
 
-    /// The Claude app itself, without a shortcut (opens the app; the voice button is one tap there)
-    static let appURL = URL(string: "claude://claude.ai/new")
-    static let appLink = URL(string: "https://claude.ai/new")
+    /// Anthropic cuts the text off at about 14,000 characters of the link; one Hangul syllable takes nine of them
+    static let maxQuestionLetters = 1_400
+
+    /// The Claude app itself, without a shortcut. With a question the new chat has it already written in the message
+    /// field; the link never sends it, the user does.
+    static func appURL(question: String? = nil) -> URL? { newChat("claude://claude.ai/new", question) }
+    /// The same as a web link, for when the app does not answer to its own scheme
+    static func appLink(question: String? = nil) -> URL? { newChat("https://claude.ai/new", question) }
+
+    private static func newChat(_ base: String, _ question: String?) -> URL? {
+        let words = (question ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, let encoded = encode(String(words.prefix(maxQuestionLetters))) else { return URL(string: base) }
+        return URL(string: "\(base)?q=\(encoded)")
+    }
 
     // MARK: - Did the shortcut lead to Claude?
 

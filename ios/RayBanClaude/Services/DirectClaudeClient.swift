@@ -55,6 +55,8 @@ final class DirectClaudeClient {
     private var sessionSignature = ""
     /// State of the memory that Claude already knows in the current history (nil = nothing sent yet)
     private var knownMemory: String?
+    /// Home, work and the area in question, as Claude already knows them in the current history
+    private var knownPlaces: String?
     /// Fixed phrases (no answer, refusal) in Korean instead of English
     var korean = false
     /// Called with every raw API response (and the requested model) – the cost guard reads `usage` from it
@@ -70,14 +72,18 @@ final class DirectClaudeClient {
         history.removeAll()
         userTurns = 0
         lastModeId = nil
+        knownMemory = nil
+        knownPlaces = nil
         recap.removeAll()
     }
 
     // MARK: - Asking a question
 
-    /// - Parameter memory: Memory list (nil = memory switched off)
+    /// - Parameters:
+    ///   - memory: Memory list (nil = memory switched off)
+    ///   - places: Home, work and the area in question (`PlaceStore.promptBlock`)
     func ask(_ question: String, image: Data?, moreImages: [Data] = [], mode: VisionMode, config: ClaudeConfig, memory: [String]?,
-             executeTool: ToolExecutor) async throws -> Answer {
+             places: String, executeTool: ToolExecutor) async throws -> Answer {
         let apiKey = config.anthropicAPIKey
         guard !apiKey.isEmpty else { throw DirectError.missingKey }
 
@@ -86,7 +92,7 @@ final class DirectClaudeClient {
             startFreshSession(signature: signature)
         }
 
-        history.append(["role": "user", "content": userContent(question, images: [image].compactMap { $0 } + moreImages, mode: mode, memory: memory)])
+        history.append(["role": "user", "content": userContent(question, images: [image].compactMap { $0 } + moreImages, mode: mode, memory: memory, places: places)])
         userTurns += 1
 
         do {
@@ -113,6 +119,7 @@ final class DirectClaudeClient {
         userTurns = 0
         lastModeId = nil
         knownMemory = nil
+        knownPlaces = nil
         sessionSignature = signature
         if !summary.isEmpty {
             pendingRecap = "Summary of the conversation so far:\n\(summary)\n\n"
@@ -126,7 +133,7 @@ final class DirectClaudeClient {
         knownMemory = texts.joined(separator: "\n")
     }
 
-    private func userContent(_ question: String, images: [Data], mode: VisionMode, memory: [String]?) -> [[String: Any]] {
+    private func userContent(_ question: String, images: [Data], mode: VisionMode, memory: [String]?, places: String) -> [[String: Any]] {
         var content: [[String: Any]] = images.compactMap(downscaled).map { jpeg in
             [
                 "type": "image",
@@ -143,6 +150,10 @@ final class DirectClaudeClient {
                 text += MemoryStore.promptBlock(memory)
             }
             knownMemory = key
+        }
+        if places != knownPlaces {
+            text += places
+            knownPlaces = places
         }
         if mode.id != lastModeId {
             text += "[Mode “\(mode.name)”: \(mode.systemPrompt)]\n"
@@ -398,6 +409,20 @@ final class DirectClaudeClient {
     business name is enough ("한국댓와일러 가자", "성서서로 15길 26") – pass it as spoken. KakaoMap opens at once, without asking: \
     with the route when the place is certain, otherwise with its search results; only with the iPhone locked a card \
     waits on the iPhone instead. Never guess or complete an address yourself. Say what the tool result tells you.
+    - Around home and work: the newest "[Places ...]" block says where the user's home and work are and which area counts \
+    right now. Everyday questions that depend on the place and name no area (weather, fine dust, restaurants, cafés, \
+    pharmacies, hospitals, petrol, shops, events, traffic) are answered for that area without asking, and you name the area \
+    briefly ("회사 근처인 달서구는 ..."). If the user names an area or says home, work, "여기" or "이 근처", that one counts. When \
+    the block says to ask, or the user hints at another place without saying which ("거기", "다른 데", "출장 가는데"), ask one \
+    short question first, for example "지금 계신 곳 주변으로 볼까요, 집이나 회사 주변으로 볼까요?" or "어느 지역으로 찾아 드릴까요?", and \
+    keep the answer for the rest of the conversation. Never ask when the area is clear. Questions that do not depend on a \
+    place get no area.
+    - Restaurants, cafés, shops and services nearby: use the nearby tool with a plain category or name ("한식당", "카페", "약국") \
+    for what exists and how far it is, and web_search for ratings, opening hours or what is good ("맛집", "추천"). Recommend at \
+    most three, with the distance. State opening hours or ratings only when a source says so. "거기로 안내해 줘", "두 번째로 가자" -> \
+    phone_action navigate with place_ref. For weather use web_search with the city and district of the area.
+    - Home and work address ("우리 집 주소는 ...", "회사 주소 바꿔 줘", "여기를 회사로 저장해 줘"): home_work, not remember. Only when \
+    the user asks for it. "집으로 가자", "회사까지 길 안내" -> phone_action navigate with place.
     - Calendar ("오늘 일정 알려 줘", "내일 3시 회의 넣어 줘", "다음 치과 언제야?"): use the calendar tool - it is the user's Google \
     calendar through the iPhone. Work out the day from the local time in the message. Reading: give the entries in order of \
     time with 오전/오후, at most the five most relevant in short sentences, then say how many more there are; the 1-3 sentence \
@@ -459,6 +484,8 @@ final class DirectClaudeClient {
                         "playlist": ["type": "string", "description": "youtube: name of one of the user's registered playlists as spoken (e.g. \"좋아하는 연주곡\"); omit everything to get the list of registered playlists"],
                         "shuffle": ["type": "boolean", "description": "youtube playlist: true = start at a random video (\"섞어서\", \"랜덤\")"],
                         "event_ref": ["type": "string", "description": "navigate: ref of a calendar entry from the calendar tool (e.g. \"e3\") - goes to the place of that entry; omit destination"],
+                        "place": ["type": "string", "enum": ["home", "work"], "description": "navigate: to the user's registered home or work address; omit destination"],
+                        "place_ref": ["type": "string", "description": "navigate: ref of a hit from the nearby tool (e.g. \"p2\"); omit destination"],
                         "navigator": ["type": "string", "enum": ["kakaonavi", "kakaomap"], "description": "navigate: only when the user names the app"],
                         "travel_mode": ["type": "string", "enum": ["car", "walk", "transit"], "description": "navigate: car = car navigation (default), walk = on foot (\"걸어서\", \"도보\"), transit = public transport (\"대중교통\", \"버스\", \"지하철\")"],
                     ],
@@ -498,6 +525,33 @@ final class DirectClaudeClient {
                 "properties": [
                     "action": ["type": "string", "enum": ["start", "stop", "status", "read"]],
                     "index": ["type": "integer", "description": "read: which saved record - 0 = the latest (default), 1 = the one before, and so on"],
+                ],
+                "required": ["action"],
+            ],
+        ])
+        tools.append([
+            "name": "nearby",
+            "description": "Search the map for shops, restaurants, cafés, pharmacies and other places around an area: names, addresses and distance, nearest first. No ratings or opening hours (web_search has those). Without around and area it searches where the user is according to the [Places] block.",
+            "input_schema": [
+                "type": "object",
+                "properties": [
+                    "query": ["type": "string", "description": "category or name in Korean, without the area (e.g. \"한식당\", \"카페\", \"약국\", \"스타벅스\")"],
+                    "around": ["type": "string", "enum": ["home", "work", "here"], "description": "when the user names one of them; here = where the user is now"],
+                    "area": ["type": "string", "description": "another area or landmark the user named, with its city (e.g. \"서울 강남구\", \"동대구역\")"],
+                ],
+                "required": ["query"],
+            ],
+        ])
+        tools.append([
+            "name": "home_work",
+            "description": "The user's home and work address on this iPhone. save = store or replace one (it is checked on the map first); read = both full addresses, only when the user asks for them; remove = delete one.",
+            "input_schema": [
+                "type": "object",
+                "properties": [
+                    "action": ["type": "string", "enum": ["save", "read", "remove"]],
+                    "place": ["type": "string", "enum": ["home", "work"], "description": "save/remove"],
+                    "address": ["type": "string", "description": "save: the address or company name exactly as the user said it, never completed by you"],
+                    "here": ["type": "boolean", "description": "save: true for the place where the user is now (\"여기를 회사로 저장해 줘\"); omit address"],
                 ],
                 "required": ["action"],
             ],

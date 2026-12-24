@@ -36,6 +36,10 @@ struct PhoneAction: Identifiable {
     var eventRef: String?
     /// navigate: "kakaonavi" or "kakaomap" when the user names the app
     var navigator: String?
+    /// navigate: "home" or "work" – the registered address
+    var place: String?
+    /// navigate: ref of a search hit of the `nearby` tool
+    var placeRef: String?
     /// youtube: name of one of the user's registered playlists, as spoken
     var playlist: String?
     /// youtube playlist: start at a random video instead of the first
@@ -102,6 +106,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     var latestPhoto: (() async -> Data?)?
     /// Memory for “Remember where I parked”
     weak var memory: MemoryStore?
+    /// Home, work and the last search hits around them
+    weak var places: PlaceStore?
 
     private let center = UNUserNotificationCenter.current()
     private let contactStore = CNContactStore()
@@ -144,6 +150,12 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             let travel = TravelMode(rawValue: action.travelMode ?? "") ?? .car
             if let ref = action.eventRef, !ref.isEmpty {
                 return await navigateToEvent(ref: ref, travel: travel, navigator: action.navigator)
+            }
+            if let ref = action.placeRef, !ref.isEmpty {
+                return await navigateToHit(ref: ref, travel: travel, navigator: action.navigator)
+            }
+            if let kind = action.place.flatMap(PlacePlanner.Kind.init(rawValue:)) ?? action.destination.flatMap(PlacePlanner.kind(named:)) {
+                return await navigate(toRegistered: kind, travel: travel, navigator: action.navigator)
             }
             guard let destination = action.destination, !destination.isEmpty else {
                 return ActionResult(ok: false, message: "Destination missing")
@@ -554,7 +566,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     var korean = false
     private var pendingTravelMode: TravelMode = .car
     /// Search area for destinations: South Korea
-    private static let koreaRegion = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 36.3, longitude: 127.8),
+    static let koreaRegion = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 36.3, longitude: 127.8),
                                                         span: MKCoordinateSpan(latitudeDelta: 7, longitudeDelta: 6))
 
     enum RouteOutcome {
@@ -585,7 +597,9 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         }
         var search = URLComponents(string: "kakaomap://search")
         // Example: kakaomap://search?q=한국댓와일러&p=35.8562,128.4896
-        search?.queryItems = [URLQueryItem(name: "q", value: destination)] + (from.map { [URLQueryItem(name: "p", value: $0)] } ?? [])
+        // Without a position the search looks around home or work
+        let centre = from ?? places?.fallbackCentre.map { "\($0.latitude),\($0.longitude)" }
+        search?.queryItems = [URLQueryItem(name: "q", value: destination)] + (centre.map { [URLQueryItem(name: "p", value: $0)] } ?? [])
         if let url = search?.url, await UIApplication.shared.open(url) { return .search }
 
         var web = URLComponents(string: "https://map.kakao.com/")
@@ -621,6 +635,26 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         let name = place?.name ?? place?.address ?? event.title
         let target = RouteTarget(name: name, search: place?.address ?? place?.name ?? event.title, address: place?.address, coordinate: event.coordinate)
         return await navigate(to: target, travel: travel, navi: travel == .car && navigator != "kakaomap")
+    }
+
+    /// "집으로 안내해 줘", "회사로 가자"
+    private func navigate(toRegistered kind: PlacePlanner.Kind, travel: TravelMode, navigator: String?) async -> ActionResult {
+        guard let place = places?.places[kind] else {
+            return ActionResult(ok: false, message: "No \(kind.rawValue) address is saved. Ask for the address and offer to save it with home_work.")
+        }
+        // Never to the middle of a district: without the exact position KakaoMap searches for the address
+        let position = place.exact ? CLLocationCoordinate2D(latitude: place.point.latitude, longitude: place.point.longitude) : nil
+        let target = RouteTarget(name: kind.title, search: place.address, address: place.address, coordinate: position)
+        return await navigate(to: target, travel: travel, navi: travel == .car && navigator == Self.naviName)
+    }
+
+    /// A shop or restaurant the `nearby` tool found
+    private func navigateToHit(ref: String, travel: TravelMode, navigator: String?) async -> ActionResult {
+        guard let hit = places?.destination(ref: ref) else {
+            return ActionResult(ok: false, message: "That search hit is not known any more. Search again with nearby and use the new ref.")
+        }
+        let target = RouteTarget(name: hit.name, search: hit.name, address: hit.address, coordinate: hit.coordinate)
+        return await navigate(to: target, travel: travel, navi: travel == .car && navigator == Self.naviName)
     }
 
     private func navigate(to target: RouteTarget, travel: TravelMode, navi: Bool) async -> ActionResult {
@@ -692,11 +726,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     /// Coordinates only when the place is certain: a street address (exact), or a search hit whose name
     /// matches what was asked for. Anything else goes to KakaoMap's own search, which knows Korean businesses better.
     private func coordinate(of destination: String) async -> CLLocationCoordinate2D? {
-        if Self.looksLikeAddress(destination),
-           let placemark = try? await CLGeocoder().geocodeAddressString(destination, in: nil, preferredLocale: Locale(identifier: "ko_KR")).first,
-           let location = placemark.location {
-            return location.coordinate
-        }
+        if Self.looksLikeAddress(destination), let position = await geocode(destination) { return position }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = destination
         request.region = Self.koreaRegion
@@ -707,14 +737,14 @@ final class PhoneActionHandler: NSObject, ObservableObject {
 
     /// "성서서로 15길 26", "달서구 월암동 123-4" – a street or lot number after 로/길/동/리/가
     /// Regex example: https://regex101.com/?regex=(%EB%A1%9C%7C%EA%B8%B8%7C%EB%8F%99%7C%EB%A6%AC%7C%EA%B0%80)%5Cs%3F%5Cd%2B
-    private static func looksLikeAddress(_ text: String) -> Bool {
+    static func looksLikeAddress(_ text: String) -> Bool {
         text.range(of: "(로|길|동|리|가)\\s?\\d+", options: .regularExpression) != nil
     }
 
     /// Same place only when the names agree: equal, or the request is the longer, more specific one
     /// ("한국댓와일러 성서공장" for "한국댓와일러"). A hit that is longer than the request ("스타벅스 성서점" for
     /// "스타벅스") is one of many – KakaoMap's search shows the nearby ones instead.
-    private static func samePlace(_ found: String, _ asked: String) -> Bool {
+    static func samePlace(_ found: String, _ asked: String) -> Bool {
         let a = compact(withoutCompanyForm(found)), b = compact(withoutCompanyForm(asked))
         guard !a.isEmpty, !b.isEmpty else { return false }
         return a == b || b.contains(a)

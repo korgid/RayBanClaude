@@ -60,6 +60,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/ListeningPlace.swift RayBanClaude/Services/SpokenCommand.swift Checks/Listening/main.swift -o "$RUNNER_TEMP/listening-checks"
           "$RUNNER_TEMP/listening-checks"
 
+      - name: Checks for home, work and places nearby
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/PlacePlanner.swift Checks/Places/main.swift -o "$RUNNER_TEMP/place-checks"
+          "$RUNNER_TEMP/place-checks"
+
       - name: Install XcodeGen
         env:
           GH_TOKEN: ${{ github.token }}

@@ -118,6 +118,8 @@ final class SessionViewModel: ObservableObject {
     private var heldQuestion: String?
     /// What Claude remembers about you – in demo mode only in memory
     let memory = MemoryStore(persistent: !DemoMode.isActive)
+    /// Home and work address, and the area a question is about
+    let places = PlaceStore(persistent: !DemoMode.isActive)
 
     private var cancellables = Set<AnyCancellable>()
     private var watchdog: Task<Void, Never>?
@@ -832,6 +834,7 @@ final class SessionViewModel: ObservableObject {
         directClient.korean = config.speechLanguage.hasPrefix("ko")
         phoneActions.korean = config.speechLanguage.hasPrefix("ko")
         phoneActions.memory = config.memoryEnabled ? memory : nil
+        phoneActions.places = places
         phoneActions.kakaoKey = config.kakaoNativeKey.trimmingCharacters(in: .whitespacesAndNewlines)
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
@@ -1232,6 +1235,7 @@ final class SessionViewModel: ObservableObject {
         case .active:
             Task { await phoneActions.refreshTimers() }
             refreshListeningPlace()
+            places.refresh() // which area counts is known when the question comes
             phoneActions.calendar.refresh() // new Google entries are there when the question comes
             refreshReinstallReminder()
             // If the glasses were released before suspending, the gestures come back now
@@ -1761,6 +1765,8 @@ final class SessionViewModel: ObservableObject {
         }
 
         if currentRoute == .direct {
+            places.refresh()
+            await places.settle()
             let note = delay != nil && image != nil ? "\n(The app already counted down \(delay ?? 0) s and took the attached photo.)" : ""
             phoneActions.calendar.beginTurn()
             let question = text + note + pictureNote + phoneActions.calendar.pendingNote + meetingNote(typed: silentAnswer)
@@ -1873,7 +1879,7 @@ final class SessionViewModel: ObservableObject {
         armStallWatch()
         do {
             let answer = try await directClient.ask(text, image: image, moreImages: moreImages, mode: modeManager.activeMode, config: directConfig,
-                                                    memory: config.memoryEnabled ? memory.texts : nil) { [weak self] name, input in
+                                                    memory: config.memoryEnabled ? memory.texts : nil, places: places.promptBlock) { [weak self] name, input in
                 await self?.executeDirectTool(name: name, input: input)
                     ?? DirectClaudeClient.ToolOutput(text: "App not available", isError: true)
             }
@@ -2017,6 +2023,8 @@ final class SessionViewModel: ObservableObject {
                 travelMode: input["travel_mode"] as? String,
                 eventRef: input["event_ref"] as? String,
                 navigator: input["navigator"] as? String,
+                place: input["place"] as? String,
+                placeRef: input["place_ref"] as? String,
                 playlist: input["playlist"] as? String,
                 shuffle: (input["shuffle"] as? NSNumber)?.boolValue
             )
@@ -2030,6 +2038,10 @@ final class SessionViewModel: ObservableObject {
             return notebookTool(input)
         case "calendar":
             return await calendarTool(input)
+        case "nearby":
+            return placeOutput(await places.nearby(input["query"] as? String ?? "", around: input["around"] as? String, area: input["area"] as? String))
+        case "home_work":
+            return await homeWorkTool(input)
         case "meeting":
             switch input["action"] as? String {
             case "start": return DirectClaudeClient.ToolOutput(text: startMeeting())
@@ -2083,6 +2095,26 @@ final class SessionViewModel: ObservableObject {
         default:
             return DirectClaudeClient.ToolOutput(text: "Unknown tool \(name)", isError: true)
         }
+    }
+
+    private func homeWorkTool(_ input: [String: Any]) async -> DirectClaudeClient.ToolOutput {
+        let action = input["action"] as? String
+        if action == "read" { return placeOutput(places.describe()) }
+        guard let kind = (input["place"] as? String).flatMap(PlacePlanner.Kind.init(rawValue:)) else {
+            return DirectClaudeClient.ToolOutput(text: "Say which one: home or work", isError: true)
+        }
+        switch action {
+        case "save":
+            let here = (input["here"] as? NSNumber)?.boolValue ?? false
+            return placeOutput(here ? await places.saveHere(as: kind) : await places.save(input["address"] as? String ?? "", as: kind))
+        case "remove": return placeOutput(places.remove(kind))
+        default: return DirectClaudeClient.ToolOutput(text: "Unknown home_work action", isError: true)
+        }
+    }
+
+    private func placeOutput(_ outcome: PlaceStore.Outcome) -> DirectClaudeClient.ToolOutput {
+        if let note = outcome.note { transcript.append(TranscriptMessage(role: .system, text: note)) }
+        return DirectClaudeClient.ToolOutput(text: outcome.message, isError: !outcome.ok)
     }
 
     private func calendarTool(_ input: [String: Any]) async -> DirectClaudeClient.ToolOutput {

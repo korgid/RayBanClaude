@@ -3,8 +3,8 @@ import Foundation
 /// Decides what to do when the meeting's recognition stays without words. Reported on the device: the microphone
 /// delivered loud sound for a minute, and the recognition returned neither a word nor an error – with any
 /// settings. Nobody can tell from the outside why a recognition is deaf, so the app works its way down: first the
-/// plain settings (no dictation hint, no meeting vocabulary), then one way after the other of how the iPhone
-/// prepares the microphone's sound (`MeetingSound`), each with a fresh recording and recognizer.
+/// plain settings (no dictation hint, no meeting vocabulary), then one way after the other of handing the
+/// microphone's sound to the recognition (`MeetingSound`).
 struct MeetingRecovery {
     enum Step: Equatable {
         case wait
@@ -12,7 +12,7 @@ struct MeetingRecovery {
         case restart
         /// A fresh recognition with the plain settings; they stay for the rest of the meeting
         case restartPlain
-        /// The next way of preparing the microphone's sound, with a fresh recording and recognizer
+        /// The next way of handing the microphone's sound to the recognition
         case nextSound
     }
 
@@ -69,41 +69,43 @@ struct MeetingRecovery {
     }
 }
 
-/// How the iPhone prepares the microphone's sound for the meeting. Which one the recognition can work with is not
-/// known beforehand (it differs with the room, the distance and the loudness), so a deaf recognition tries them
-/// in turn, and the one that brought words is used first the next time.
+/// How the microphone's sound is handed to the meeting's recognition. Measured on the device: the recognizer wrote
+/// down a sentence the iPhone had synthesized, and returned nothing for the microphone's sound, although that came
+/// in at a normal level and undistorted (48 kHz, as the iPhone microphone delivers it). Spoken commands, which do
+/// work, come from the glasses at 16 kHz. Which of the differences matters cannot be told from the outside, so a
+/// deaf recognition tries the ways in turn, and the one that brought words is used first the next time.
 enum MeetingSound: Int, CaseIterable {
-    /// The iPhone's usual processing (levels the loudness)
-    case standard
-    /// No processing at all – nothing is boosted, so a loud source is not driven into distortion
-    case unprocessed
-    /// The processing for video recordings: made for sound from further away
-    case farField
-    /// The processing for spoken content
-    case spoken
+    /// Converted to 16 kHz mono – the form in which spoken commands reach the recognition
+    case voice
+    /// The same, and quiet sound raised to the level of a voice close to the microphone
+    case voiceLevelled
+    /// As the microphone delivers it, but every piece as a copy of its own (the recording reuses its memory)
+    case copy
+    /// As the microphone delivers it
+    case direct
 
     /// So many answers with text are needed before a way counts as working (a single stray one is no proof)
     static let textsToTrust = 3
 
     var next: MeetingSound {
-        MeetingSound(rawValue: (rawValue + 1) % Self.allCases.count) ?? .standard
+        MeetingSound(rawValue: (rawValue + 1) % Self.allCases.count) ?? .voice
     }
 
     var english: String {
         switch self {
-        case .standard: return "standard"
-        case .unprocessed: return "unprocessed"
-        case .farField: return "far field"
-        case .spoken: return "spoken"
+        case .voice: return "16 kHz"
+        case .voiceLevelled: return "16 kHz, levelled"
+        case .copy: return "48 kHz copy"
+        case .direct: return "as delivered"
         }
     }
 
     var korean: String {
         switch self {
-        case .standard: return "표준"
-        case .unprocessed: return "가공 없음"
-        case .farField: return "먼 소리용"
-        case .spoken: return "말소리용"
+        case .voice: return "16kHz 변환"
+        case .voiceLevelled: return "16kHz 변환+음량 보정"
+        case .copy: return "원래 형식 복사본"
+        case .direct: return "원래 형식 그대로"
         }
     }
 }

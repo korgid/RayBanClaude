@@ -218,6 +218,39 @@ do {
     check((meter.soundStats?.clipped ?? 1) == 0 && abs((meter.soundStats?.loudness ?? 0) - 0.2) < 0.01, "normal sound: nothing at the limit, loudness 20 %")
     meter.resetSoundStats()
     check(meter.soundStats == nil, "no numbers without sound")
+
+    // The forms in which the recognition gets the sound
+    func loudness(_ buffer: AVAudioPCMBuffer) -> Float {
+        let samples = UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength))
+        return (samples.reduce(Float(0)) { $0 + $1 * $1 } / Float(max(1, samples.count))).squareRoot()
+    }
+    let piece = buffer(seconds: 0.1, level: 0.02)
+    check(SoundShaper(.direct).shape(piece) === piece, "as delivered: the piece itself")
+    let copied = SoundShaper(.copy).shape(piece)
+    check(copied !== piece && copied.frameLength == piece.frameLength && copied.format == piece.format, "copy: another piece, same sound")
+    let voice = SoundShaper(.voice)
+    let converted = (0..<10).map { _ in voice.shape(piece) }
+    let frames = converted.reduce(0) { $0 + Int($1.frameLength) }
+    check(converted.allSatisfy { $0.format.sampleRate == SoundShaper.voiceRate && $0.format.channelCount == 1 }, "16 kHz: every piece is 16 kHz mono")
+    check(abs(frames - 16_000) < 800, "16 kHz: 1 s stays 1 s (\(frames) frames)")
+    check(abs(loudness(converted[5]) - 0.02) < 0.005, "16 kHz: the loudness stays (\(loudness(converted[5])))")
+    let levelled = SoundShaper(.voiceLevelled)
+    let raised = (0..<10).map { _ in levelled.shape(piece) }
+    check(abs(loudness(raised[5]) - SoundShaper.targetLoudness) < 0.03, "levelled: quiet sound is raised to a voice's level (\(loudness(raised[5])))")
+    let loudPiece = buffer(seconds: 0.1, level: 0.5)
+    let kept = SoundShaper(.voiceLevelled).shape(loudPiece)
+    check(abs(loudness(kept) - 0.5) < 0.05, "levelled: loud sound is left alone (\(loudness(kept)))")
+    let faint = SoundShaper(.voiceLevelled).shape(buffer(seconds: 0.1, level: 0.0005))
+    check(loudness(faint) <= 0.0005 * SoundShaper.maxGain + 0.001, "levelled: silence is not blown up without limit (\(loudness(faint)))")
+
+    // A recognition gets the kept recording and the live sound in its form
+    let formed = RecognitionSink()
+    formed.setHolding(true)
+    (0..<10).forEach { _ in formed.append(piece) }
+    check(formed.heldRecording.count == 10, "the kept recording can be looked at for a test")
+    formed.set(SFSpeechAudioBufferRecognitionRequest(), replayHeld: true, sound: .voice)
+    (0..<10).forEach { _ in formed.append(piece) }
+    check(abs(formed.counters.replayed - 1) < 0.15 && formed.heldRecording.isEmpty, "handing it over in another form loses nothing")
 }
 
 #endif
@@ -360,23 +393,23 @@ do {
     check(replay.isDeaf, "and within the minute the user would have been told")
 }
 
-// 12c. The ways of preparing the microphone's sound are tried in turn, all of them, again and again
+// 12c. The ways of handing the microphone's sound to the recognition are tried in turn, all of them
 do {
-    print("Ways of preparing the sound")
+    print("Ways of handing over the sound")
     var seen: [MeetingSound] = []
-    var sound = MeetingSound.standard
+    var sound = MeetingSound.voice
     (0..<MeetingSound.allCases.count).forEach { _ in
         seen.append(sound)
         sound = sound.next
     }
-    check(Set(seen).count == MeetingSound.allCases.count && sound == .standard, "every way once, then from the start: \(seen.map { $0.english })")
-    check(MeetingSound(rawValue: 0) == .standard && MeetingSound(rawValue: 99) == nil, "an unknown stored value falls back to the standard")
+    check(Set(seen).count == MeetingSound.allCases.count && sound == .voice, "every way once, then from the start: \(seen.map { $0.english })")
+    check(MeetingSound(rawValue: 0) == .voice && MeetingSound(rawValue: 99) == nil, "nothing stored means 16 kHz first; an unknown value is refused")
     check(MeetingSound.allCases.allSatisfy { !$0.english.isEmpty && !$0.korean.isEmpty }, "each has a name for the record")
     // The test of 24 Dec again: in 80 s every way has had its turn
     var replay = MeetingRecovery()
     var loud = 0.0
-    var tried: Set<MeetingSound> = [.standard]
-    var current = MeetingSound.standard
+    var tried: Set<MeetingSound> = [.voice]
+    var current = MeetingSound.voice
     stride(from: 5, through: 80, by: 5).forEach { _ in
         loud += 5
         let step = replay.check(loudSeconds: loud, secondsSinceResult: loud)

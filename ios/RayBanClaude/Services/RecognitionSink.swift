@@ -1,6 +1,84 @@
 import AVFoundation
 import Speech
 
+/// Brings the microphone's sound into the form in which it is handed to the meeting's recognition (`MeetingSound`).
+/// Not safe for several threads at once: one per recognition, used under the sink's lock (or by one test).
+final class SoundShaper {
+    /// The rate at which spoken commands reach the recognition
+    static let voiceRate: Double = 16_000
+    /// Quiet sound is raised until its average loudness is here (a voice close to the microphone) …
+    static let targetLoudness: Float = 0.12
+    /// … but never by more than this factor (noise is not to be blown up without limit)
+    static let maxGain: Float = 8
+    private static let minLoudness: Float = 0.001
+    private static let loudnessMemory: Float = 0.9
+    /// Room for the frames a sample rate conversion may add at the edges
+    private static let extraFrames: AVAudioFrameCount = 64
+
+    let sound: MeetingSound
+    private var converter: AVAudioConverter?
+    private var source: AVAudioFormat?
+    private var loudness: Float = 0
+
+    init(_ sound: MeetingSound) {
+        self.sound = sound
+    }
+
+    /// The piece as the recognition gets it. If the conversion is not possible, the piece itself.
+    func shape(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer {
+        switch sound {
+        case .direct:
+            return buffer
+        case .copy:
+            return RecognitionSink.copy(buffer) ?? buffer
+        case .voice:
+            return convert(buffer) ?? buffer
+        case .voiceLevelled:
+            guard let voice = convert(buffer) else { return buffer }
+            level(voice)
+            return voice
+        }
+    }
+
+    private func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard buffer.frameLength > 0, buffer.format.sampleRate > 0,
+              let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.voiceRate, channels: 1, interleaved: false) else { return nil }
+        if source != buffer.format {
+            converter = AVAudioConverter(from: buffer.format, to: target)
+            source = buffer.format
+        }
+        guard let converter else { return nil }
+        let ratio = Self.voiceRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + Self.extraFrames
+        guard let converted = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
+        var given = false
+        var failure: NSError?
+        let status = converter.convert(to: converted, error: &failure) { _, inputStatus in
+            if given {
+                inputStatus.pointee = .noDataNow
+                return nil
+            }
+            given = true
+            inputStatus.pointee = .haveData
+            return buffer
+        }
+        guard status != .error, converted.frameLength > 0 else { return nil }
+        return converted
+    }
+
+    private func level(_ buffer: AVAudioPCMBuffer) {
+        guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return }
+        let samples = UnsafeMutableBufferPointer(start: data[0], count: Int(buffer.frameLength))
+        let squares = samples.reduce(Float(0)) { $0 + $1 * $1 }
+        let now = (squares / Float(samples.count)).squareRoot()
+        // Follows the loudness slowly: the gain must not pump with every syllable
+        loudness = loudness == 0 ? now : Self.loudnessMemory * loudness + (1 - Self.loudnessMemory) * now
+        let gain = min(max(Self.targetLoudness / max(loudness, Self.minLoudness), 1), Self.maxGain)
+        guard gain > 1 else { return }
+        samples.indices.forEach { samples[$0] = min(max(samples[$0] * gain, -1), 1) }
+    }
+}
+
 /// Passes the audio buffers of the continuous recording on to the currently active recognition.
 /// Called from the audio thread – hence a lock instead of the main actor.
 final class RecognitionSink: @unchecked Sendable {
@@ -10,6 +88,8 @@ final class RecognitionSink: @unchecked Sendable {
 
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
+    /// Brings the sound into the form the running recognition is to get (nil: as the microphone delivers it)
+    private var shaper: SoundShaper?
     private var holding = false
     private var held: [AVAudioPCMBuffer] = []
     private var heldSeconds: Double = 0
@@ -151,6 +231,13 @@ final class RecognitionSink: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// The recording that is kept for the next recognition, as copies (for a test of what the room sounds like)
+    var heldRecording: [AVAudioPCMBuffer] {
+        lock.lock()
+        defer { lock.unlock() }
+        return held.compactMap { Self.copy($0) }
+    }
+
     /// The running recognition is given up as deaf: what it received without a word goes to the next one
     func keepUnanswered() {
         lock.lock()
@@ -169,14 +256,16 @@ final class RecognitionSink: @unchecked Sendable {
     }
 
     /// - Parameter replayHeld: Hand the kept recording to this recognition first (otherwise it is thrown away)
-    func set(_ request: SFSpeechAudioBufferRecognitionRequest?, replayHeld: Bool = false) {
+    /// - Parameter sound: In which form this recognition gets the sound (nil: as the microphone delivers it)
+    func set(_ request: SFSpeechAudioBufferRecognitionRequest?, replayHeld: Bool = false, sound: MeetingSound? = nil) {
         lock.lock()
         self.request = request
+        shaper = request == nil ? nil : sound.map { SoundShaper($0) }
         if let request {
             // A recording of another format than the first kept one cannot go into the same recognition
             if let format = held.first?.format, held.contains(where: { $0.format != format }) { clearHeld() }
             if replayHeld {
-                held.forEach { request.append($0) }
+                held.forEach { request.append(shaper?.shape($0) ?? $0) }
                 replayedSeconds += heldSeconds
                 heldSeconds = 0
                 held = []
@@ -204,7 +293,7 @@ final class RecognitionSink: @unchecked Sendable {
             recent = max(recent ?? 0, level)
         }
         if let request {
-            request.append(buffer)
+            request.append(shaper?.shape(buffer) ?? buffer)
             guard holding else { return }
             if let level, level >= MeetingRecovery.loudLevel { loudSeconds += Self.seconds(buffer) }
             guard let copy = Self.copy(buffer) else { return }
@@ -241,7 +330,7 @@ final class RecognitionSink: @unchecked Sendable {
     }
 
     /// The recording hands out its buffers only for the moment of the call – what is kept is a copy
-    private static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
         guard buffer.frameLength > 0,
               let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else { return nil }
         copy.frameLength = buffer.frameLength

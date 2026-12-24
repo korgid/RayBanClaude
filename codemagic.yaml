@@ -4,7 +4,7 @@ workflows:
   ios-ipa:
     name: Meta Adventurer Claude (IPA)
     instance_type: mac_mini_m2
-    max_build_duration: 30
+    max_build_duration: 60
     environment:
       xcode: 26.4 # Swift 6.3+ for the Meta DAT SDK 1.x
     triggering:
@@ -29,6 +29,9 @@ workflows:
           run listening $S/ListeningPlace.swift $S/SpokenCommand.swift Checks/Listening/main.swift
           run handoff $S/TalkHandoff.swift Checks/Handoff/main.swift
           run places $S/PlacePlanner.swift Checks/Places/main.swift
+      - name: Engine for the meeting listening (sherpa-onnx + model, about 15 minutes)
+        working_directory: ios
+        script: bash Engine/build.sh
       - name: Generate the Xcode project
         working_directory: ios
         script: |

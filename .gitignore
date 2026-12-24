@@ -70,3 +70,8 @@ npm-debug.log*
 # Temporary
 tmp/
 *.tmp
+
+# The meeting's own recognition: built and downloaded by ios/Engine/build.sh
+ios/Engine/out/
+ios/Engine/work/
+ios/RayBanClaude/Resources/MeetingModel/

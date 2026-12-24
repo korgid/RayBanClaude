@@ -160,6 +160,10 @@ final class SpeechManager: NSObject, ObservableObject {
                 selfTestDone = false
                 soundTexts = 0
                 meetingSound = MeetingSound(rawValue: UserDefaults.standard.integer(forKey: Self.meetingSoundKey)) ?? .voice
+                engineNoted = false
+                if usesMeetingEngine { meetingListener.begin() }
+            } else {
+                meetingListener.end()
             }
             updateHolding()
         }
@@ -195,6 +199,13 @@ final class SpeechManager: NSObject, ObservableObject {
     private var meetingStartFailures = 0
     private let meetingFailureNoteEvery = 5
     private let sink = RecognitionSink()
+    /// The meeting's own recognition (`MeetingTranscriber`): Apple's wrote down nothing from the room
+    private let meetingListener = MeetingListener()
+    /// The model could not be opened: the meeting goes on with Apple's recognition
+    private var engineFailed = false
+    private var engineNoted = false
+    /// The meeting is written down by the app's own recognition instead of Apple's
+    var usesMeetingEngine: Bool { MeetingTranscriber.isBundled && !engineFailed }
     private var tapInstalled = false
     /// Format the recording was set up with – a different microphone has a different one
     private var tapFormat: AVAudioFormat?
@@ -231,7 +242,7 @@ final class SpeechManager: NSObject, ObservableObject {
     /// What to do when sound comes in and no words come out
     private var recovery = MeetingRecovery()
     /// The recognition stayed without words through several fresh starts although somebody is talking
-    var meetingIsDeaf: Bool { recovery.isDeaf }
+    var meetingIsDeaf: Bool { usesMeetingEngine ? meetingListener.counts.isDeaf : recovery.isDeaf }
     // MARK: Meeting: which way of preparing the sound brings words, and whether the recognizer works at all
 
     private static let meetingSoundKey = "RayBanClaudeMeetingSoundForm"
@@ -478,6 +489,34 @@ final class SpeechManager: NSObject, ObservableObject {
         appleSynthesizer.delegate = self
         setLanguage(languageCode)
         observeEngine()
+        meetingListener.onText = { [weak self] text in
+            MainActor.assumeIsolated { self?.handleEngineText(text) }
+        }
+        meetingListener.onFailure = { [weak self] in
+            MainActor.assumeIsolated { self?.engineDidFail() }
+        }
+    }
+
+    /// The app's own recognition wrote down a piece of the meeting
+    private func handleEngineText(_ text: String) {
+        guard meetingMode, usesMeetingEngine else { return }
+        meetingLastResult = Date()
+        meetingTextResults += 1
+        handOver([text])
+    }
+
+    /// The model could not be opened (damaged app, no memory): Apple's recognition takes over, and the record says so
+    private func engineDidFail() {
+        guard !engineFailed else { return }
+        engineFailed = true
+        updateHolding()
+        guard meetingMode else { return }
+        onVoiceNote?(tr("The app's own recognition could not be started – going on with the iPhone's recognition.",
+                        "앱 내장 받아쓰기를 시작하지 못해 아이폰 기본 받아쓰기로 계속해요."))
+        if listenMode == .meeting {
+            stopListening()
+            enterStandby()
+        }
     }
 
     /// Glasses connected/disconnected, phone call, etc.: the input format changes, the recording must be set up again
@@ -492,11 +531,13 @@ final class SpeechManager: NSObject, ObservableObject {
     /// recognition. Not while the app itself speaks out loud – its own voice is no part of the meeting.
     private func updateHolding() {
         let ownVoiceInRoom = isSpeaking && !AudioSessionManager.shared.outputIsPrivate
-        sink.setHolding(meetingMode && !ownVoiceInRoom)
+        // The app's own recognition gets the sound directly; only Apple's needs the recording kept between two runs
+        sink.setHolding(meetingMode && !usesMeetingEngine && !ownVoiceInRoom)
     }
 
     /// One line for the end of a meeting: how the listening went. Read it before the microphone is released
     var meetingListeningNote: String {
+        if usesMeetingEngine { return engineNote }
         let counters = sink.counters
         let bridged = Int(counters.replayed.rounded())
         let lost = Int(counters.lost.rounded())
@@ -508,6 +549,17 @@ final class SpeechManager: NSObject, ObservableObject {
         let sound = soundReport
         return tr("Listening: \(meetingRecognitions) recognitions (\(meetingStaleRestarts) restarted for no result, recording set up again \(meetingRecordingRestarts) times), \(answers), \(bridged) s carried over, \(lost) s not carried over, loudest microphone level \(level), last recognition error: \(error). \(sound).",
                   "듣기 진단: 인식 \(meetingRecognitions)번 (결과가 없어 다시 시작 \(meetingStaleRestarts)번, 녹음 다시 설정 \(meetingRecordingRestarts)번), \(answers), 이어 붙인 말 \(bridged)초, 못 붙인 말 \(lost)초, 마이크 최대 소리 크기 \(level), 마지막 인식 오류: \(error). \(sound).")
+    }
+
+    private var engineNote: String {
+        let counts = meetingListener.counts
+        let level = sink.loudestLevel.map { "\(Int(($0 * 100).rounded()))%" } ?? "?"
+        let heard = Int(counts.heardSeconds.rounded())
+        let work = String(format: "%.1f", counts.workSeconds)
+        let slowest = String(format: "%.1f", counts.slowestPiece)
+        let format = sink.soundStats?.format ?? "?"
+        return tr("Listening (app's own recognition): \(counts.pieces) pieces written down, \(counts.withText) with words, \(counts.letters) letters; \(counts.silent) silent pieces left out, \(counts.skipped) left out because writing fell behind, \(meetingListener.unusablePieces) unusable; \(heard) s of sound took \(work) s to write (slowest piece \(slowest) s); recording set up again \(meetingRecordingRestarts) times, loudest microphone level \(level), \(format).",
+                  "듣기 진단(앱 내장 받아쓰기): 받아쓴 조각 \(counts.pieces)개, 그중 글이 나온 조각 \(counts.withText)개, 글자 \(counts.letters)자; 조용해서 건너뛴 조각 \(counts.silent)개, 처리가 밀려 건너뛴 조각 \(counts.skipped)개, 형식이 맞지 않은 소리 \(meetingListener.unusablePieces)개; 소리 \(heard)초를 받아쓰는 데 \(work)초 (가장 느린 조각 \(slowest)초); 녹음 다시 설정 \(meetingRecordingRestarts)번, 마이크 최대 소리 크기 \(level), \(format).")
     }
 
     /// For a note while the meeting runs: how loud the microphone was since the last look, and the last error
@@ -630,6 +682,32 @@ final class SpeechManager: NSObject, ObservableObject {
         stopBargeListening()
         stopListening()
 
+        if mode == .meeting, usesMeetingEngine {
+            // No recognition of Apple's: the recording goes to the app's own, piece by piece, for as long as the
+            // listening runs. Nothing ends by itself here, so nothing has to be restarted
+            try ensureEngineRunning()
+            generation += 1
+            pauseHandled = false
+            viaWakeWord = false
+            transcribedText = ""
+            segmenter.reset()
+            meetingRecognitions += 1
+            meetingLastResult = Date()
+            standbyRetries = 0
+            routeRestarts = 0
+            commandTimeout = nil
+            commandDeadline = nil
+            commandPrefix = ""
+            listenMode = .meeting
+            meetingListener.start()
+            if !engineNoted {
+                engineNoted = true
+                onVoiceNote?(tr("Writing down with the app's own recognition (on this iPhone, nothing is sent anywhere).",
+                                "앱 내장 받아쓰기로 받아써요 (이 아이폰 안에서만 처리하고 어디로도 보내지 않아요)."))
+            }
+            return
+        }
+
         guard let recognizer = speechRecognizer, recognizer.isAvailable else {
             throw SpeechError.recognizerUnavailable(languageCode)
         }
@@ -716,6 +794,7 @@ final class SpeechManager: NSObject, ObservableObject {
         standbyRefreshTimer?.invalidate()
         standbyRefreshTimer = nil
         if bargeRequest == nil { sink.set(nil) } // recording continues but no longer goes to any recognition
+        meetingListener.pause() // what the meeting's own recognition heard so far is still written down
         commandPrefix = ""
         recognitionRequest?.endAudio()
         recognitionRequest = nil
@@ -743,8 +822,9 @@ final class SpeechManager: NSObject, ObservableObject {
                 throw SpeechError.inputNotReady
             }
             // format nil = whatever the microphone delivers right now; a stated format that no longer fits crashes
-            inputNode.installTap(onBus: 0, bufferSize: 4096, format: nil) { [sink] buffer, _ in
+            inputNode.installTap(onBus: 0, bufferSize: 4096, format: nil) { [sink, meetingListener] buffer, _ in
                 sink.append(buffer)
+                meetingListener.append(buffer)
             }
             tapInstalled = true
             tapFormat = format
@@ -978,7 +1058,8 @@ final class SpeechManager: NSObject, ObservableObject {
     /// recording (`MeetingRecovery`). What the deaf recognition received is given to the next one.
     @discardableResult
     func refreshMeetingIfStale() -> MeetingRecovery.Step {
-        guard listenMode == .meeting else { return .wait }
+        // The app's own recognition never ends by itself and has no settings to fall back to
+        guard listenMode == .meeting, !usesMeetingEngine else { return .wait }
         let step = recovery.check(loudSeconds: meetingLoudCarried + sink.loudUnansweredSeconds,
                                   secondsSinceResult: Date().timeIntervalSince(meetingLastResult))
         if step == .wait { return step }
@@ -1001,6 +1082,9 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Speech is transcribed on the iPhone itself, nothing goes to Apple's servers
     var transcribesOnDevice: Bool { speechRecognizer?.supportsOnDeviceRecognition == true }
+
+    /// A meeting can be written down without anything leaving the iPhone
+    var canHearMeetings: Bool { usesMeetingEngine || transcribesOnDevice }
 
     /// Seconds since the microphone delivered sound for the last time (nil: never in this recording)
     var microphoneSilentFor: TimeInterval? { sink.secondsSinceLastBuffer }

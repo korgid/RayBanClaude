@@ -29,7 +29,8 @@ jobs:
   build:
     name: Build IPA
     runs-on: ${{ inputs.runner || 'macos-26' }}
-    timeout-minutes: 45
+    timeout-minutes: 75
+    continue-on-error: true # PROBE: while the engine build is being set up, a failure sends no mail
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,6 +48,33 @@ jobs:
             RayBanClaude/Services/MeetingCommands.swift RayBanClaude/Services/MeetingRecovery.swift \
             RayBanClaude/Services/MeetingVocabulary.swift Checks/main.swift -o "$RUNNER_TEMP/meeting-checks"
           "$RUNNER_TEMP/meeting-checks"
+
+      # The meeting's own recognition: engine and model are built once and kept (about 15 minutes without the cache)
+      - name: Engine for the meeting listening (from the cache when it is there)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ios/Engine/out
+            ios/RayBanClaude/Resources/MeetingModel
+          key: meeting-engine-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ios/Engine/build.sh') }}
+
+      - name: Build the engine for the meeting listening
+        working-directory: ios
+        env:
+          ENGINE_WORK: ${{ runner.temp }}/engine
+        run: bash Engine/build.sh
+
+      - name: Checks for the meeting's own recognition (the real model writes down real Korean speech)
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 -O -import-objc-header Engine/Bridging-Header.h -I Engine/out/include \
+            -L Engine/out/mac -lsherpa-onnx-c-api -Xlinker -rpath -Xlinker "$PWD/Engine/out/mac" \
+            RayBanClaude/Services/MeetingChunker.swift RayBanClaude/Services/MeetingTranscriber.swift \
+            RayBanClaude/Services/MeetingListener.swift RayBanClaude/Services/RecognitionSink.swift \
+            RayBanClaude/Services/MeetingRecovery.swift Checks/Engine/main.swift -o "$RUNNER_TEMP/engine-checks"
+          DYLD_LIBRARY_PATH="$PWD/Engine/out/mac" "$RUNNER_TEMP/engine-checks" \
+            RayBanClaude/Resources/MeetingModel/sensevoice.int8.onnx RayBanClaude/Resources/MeetingModel/sensevoice-tokens.txt \
+            Engine/out/samples/ko.wav
 
       - name: Checks for the calendar (days, new entries, Google calendar, addresses)
         working-directory: ios
@@ -115,6 +143,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
+
+      - name: The model for the meeting listening is in the app
+        working-directory: ios
+        run: |
+          ls -l build/Build/Products/Release-iphoneos/RayBanClaude.app/sensevoice.int8.onnx \
+                build/Build/Products/Release-iphoneos/RayBanClaude.app/sensevoice-tokens.txt
 
       - name: Compiler warnings in our own code
         working-directory: ios

@@ -2,9 +2,10 @@ import Foundation
 
 /// Parts of the app that are kept in the code but not offered.
 enum AppFeatures {
-    /// Meeting listening ("회의듣기"): off since 2026-12-24 – on the user's iPhone SE 3 (iOS 18) the recognition wrote
-    /// down nothing from the room. `true` brings back the button, the banner and the voice command.
-    static let meetingListening = false
+    /// Meeting listening ("회의듣기"). Was off on 2026-12-24: on the user's iPhone SE 3 (iOS 18) Apple's recognition wrote
+    /// down nothing from the room. Back since the app brings its own recognition (`MeetingTranscriber`), which wrote
+    /// down a recording of that room made with the same iPhone.
+    static let meetingListening = true
 }
 
 /// During a meeting the iPhone microphone hears the whole room – other people, a video, a loudspeaker. Something that

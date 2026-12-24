@@ -607,7 +607,7 @@ final class SessionViewModel: ObservableObject {
         }
         // The user's decision: meeting speech never goes to Apple's servers. Without on-device transcription
         // there is no meeting listening
-        guard speechManager.transcribesOnDevice else {
+        guard speechManager.canHearMeetings else {
             return korean
                 ? "이 아이폰은 지금 받아쓰기를 기기 안에서 할 수 없어 회의듣기를 시작하지 않았어요. 아이폰 설정의 일반, 키보드에서 받아쓰기를 켜고 한국어가 내려받아졌는지 확인해 주세요."
                 : "This iPhone cannot transcribe on the device right now, so meeting listening was not started. Switch on Dictation under Settings, General, Keyboard."

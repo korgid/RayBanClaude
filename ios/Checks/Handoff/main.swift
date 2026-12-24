@@ -19,6 +19,12 @@ for no in ["", "안경 클로드 불러 줘", "대화 종료", "클로드 대화
     check(!TalkHandoff.asksToTalk(no), "no: \(no)")
 }
 
+check(TalkHandoff.asksToTalk("듣기 시작"), "yes: the shortcut's own name")
+check(!TalkHandoff.asksToTalk("안경으로 듣기 시작"), "no: 안경으로 듣기 시작")
+check(TalkHandoff.currentName(stored: nil) == "듣기시작", "fresh install: the user's shortcut")
+check(TalkHandoff.currentName(stored: "클로드시작") == "듣기시작", "old default follows the new name")
+check(TalkHandoff.currentName(stored: "내 대화") == "내 대화", "a name of one's own stays")
+
 print("Meeting listening asked for while it is off")
 for yes in ["회의듣기 시작", "회의 듣기", "회의듣기 켜 줘", "회의 들어 줘", "회의 브리핑 시작해"] { check(TalkHandoff.asksForMeeting(yes), "yes: \(yes)") }
 for no in ["", "내일 3시 회의 넣어 줘", "회의 들어가기 전에 알려 줘", "회의듣기 기록 보여 줘", "오늘 회의 몇 시야", "회의듣기 종료", "회의실로 안내해 줘"] {

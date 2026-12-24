@@ -245,21 +245,25 @@ final class DirectClaudeClient {
 
     /// One self-contained question outside the conversation (meeting aide, summaries): no tools, no history.
     /// Returns the answer text; the cost guard still sees the usage.
-    func complete(system: String, user: String, model: String, apiKey: String, maxTokens: Int) async throws -> String {
+    func complete(system: String, user: String, model: String, apiKey: String, maxTokens: Int, webSearch: Bool = false) async throws -> String {
         guard !apiKey.isEmpty else { throw DirectError.missingKey }
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": model,
             "max_tokens": maxTokens,
             "system": system,
             "messages": [["role": "user", "content": user]],
             "output_config": ["effort": "low"],
         ]
+        if webSearch { body["tools"] = [["type": "web_search_20260209", "name": "web_search", "max_uses": 1]] }
         let response = try await post(body, apiKey: apiKey, usesFallback: false)
         onUsage?(response, model)
         guard response["stop_reason"] as? String != "refusal" else { return "" }
-        let content = response["content"] as? [[String: Any]] ?? []
+        var content = response["content"] as? [[String: Any]] ?? []
+        // After a search only what follows its result is the answer; cited text comes in pieces of one sentence
+        let result = content.lastIndex { ($0["type"] as? String)?.hasSuffix("_tool_result") == true }
+        if let result { content = Array(content[(result + 1)...]) }
         return content.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
-            .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            .joined(separator: result == nil ? "\n" : "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func makeRequest(_ body: [String: Any], apiKey: String, usesFallback: Bool) throws -> URLRequest {

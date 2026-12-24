@@ -15,6 +15,14 @@ final class ShortcutBridge {
         handler()
     }
 
+    /// A question asked through Siri – answered by the running session, or without one
+    var askHandler: ((String) async -> String)?
+
+    func ask(_ question: String) async -> String {
+        if let askHandler { return await askHandler(question) }
+        return await SiriAnswer.answerWithoutSession(question)
+    }
+
     /// Nothing to do: running this already brought the app's process up
     func noteWarm() {
         print("[Shortcut] App kept ready in the background")
@@ -47,6 +55,23 @@ struct StartListeningIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         ShortcutBridge.shared.requestListening()
         return .result()
+    }
+}
+
+/// "질문하기": Siri asks for the question and speaks the answer. The app is not opened, so it works on a locked iPhone.
+struct AskIntent: AppIntent {
+    static let title: LocalizedStringResource = "질문하기"
+    static let description = IntentDescription("아이폰이 잠겨 있어도 시리가 질문을 듣고 짧은 답을 읽어 줘요.")
+    static let openAppWhenRun = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+
+    @Parameter(title: "질문", requestValueDialog: "무엇이 궁금하세요?")
+    var question: String
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let answer = await ShortcutBridge.shared.ask(question)
+        return .result(dialog: IntentDialog(stringLiteral: answer))
     }
 }
 
@@ -119,6 +144,17 @@ struct ClaudeShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "듣기 시작",
             systemImageName: "mic.fill"
+        )
+        AppShortcut(
+            intent: AskIntent(),
+            phrases: [
+                "\(.applicationName) 질문",
+                "\(.applicationName) 질문할게",
+                "\(.applicationName)에게 질문",
+                "Question for \(.applicationName)",
+            ],
+            shortTitle: "질문하기",
+            systemImageName: "questionmark.bubble"
         )
         AppShortcut(
             intent: ListenOnGlassesIntent(),

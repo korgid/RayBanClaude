@@ -24,6 +24,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 ## Functions only, conversations in the Claude app (branch `claude/functions-only`, 2026-12-24)
 - The official Claude app holds every conversation (its own voice); this app carries out functions and answers questions about photos. Claude decides with the tool `open_claude`; "클로드랑 대화할래" goes there without the API.
 - The way there is the user's shortcut (default "클로드시작"). Missing, broken or leading back to this app: the Claude app is opened directly (`TalkHandoff.swift`, checks in `ios/Checks/Handoff`).
+- Locked iPhone: no other app can be opened, so this app answers briefly itself; and "시리야, 안경 클로드 질문" (`AskIntent`, `SiriAnswer.swift`) lets Siri listen and speak without opening anything - without any personal data, because anyone could ask.
 - Settings → Conversation switches back to the old behaviour. Meeting listening is hidden (`AppFeatures.meetingListening`): on the user's iPhone SE 3 the recognition wrote nothing down.
 - Not tested on real hardware yet: what the shortcut contains, and the Claude app's sound on the glasses.
 

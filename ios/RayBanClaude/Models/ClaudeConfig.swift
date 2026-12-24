@@ -226,6 +226,14 @@ struct ClaudeConfig: Codable, Equatable {
     private static let longerPauseKey = "longerSpeechPauseApplied"
     private static let budgetRuleKey = "budgetRule50Applied"
 
+    /// The settings as they are, without writing anything (safe while the iPhone is locked)
+    static func peek() -> ClaudeConfig {
+        var config = UserDefaults.standard.data(forKey: storageKey)
+            .flatMap { try? JSONDecoder().decode(ClaudeConfig.self, from: $0) } ?? ClaudeConfig()
+        config.anthropicAPIKey = KeychainStore.get(.anthropicAPIKey)
+        return config
+    }
+
     static func load() -> ClaudeConfig {
         var config = UserDefaults.standard.data(forKey: storageKey)
             .flatMap { try? JSONDecoder().decode(ClaudeConfig.self, from: $0) } ?? ClaudeConfig()

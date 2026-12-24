@@ -79,8 +79,8 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Conversation", "대화"))
         } footer: {
-            Text(tr("On: this app only carries out functions (routes, YouTube, calendar, glasses photos …) and hands every other question to the Claude app, which has its own voice. If the shortcut does not lead to Claude, the Claude app is opened directly. Off: this app answers questions itself again, with the iPhone voice.",
-                    "켜면 이 앱은 기능(길 안내, 유튜브, 일정, 안경 사진 등)만 하고, 그 밖의 질문은 클로드 앱으로 넘겨 클로드 목소리로 대화해요. 단축어가 클로드로 이어지지 않으면 클로드 앱을 바로 열어요. 끄면 예전처럼 이 앱이 아이폰 음성으로 직접 답해요."))
+            Text(tr("On: this app only carries out functions (routes, YouTube, calendar, glasses photos …) and hands every other question to the Claude app, which has its own voice. If the shortcut does not lead to Claude, the Claude app is opened directly. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “안경 클로드 질문”. Off: this app answers questions itself again, with the iPhone voice.",
+                    "켜면 이 앱은 기능(길 안내, 유튜브, 일정, 안경 사진 등)만 하고, 그 밖의 질문은 클로드 앱으로 넘겨 클로드 목소리로 대화해요. 단축어가 클로드로 이어지지 않으면 클로드 앱을 바로 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “안경 클로드 질문”이라고 해도 돼요. 끄면 예전처럼 이 앱이 아이폰 음성으로 직접 답해요."))
         }
     }
 

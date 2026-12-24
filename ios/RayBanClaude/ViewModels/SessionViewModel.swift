@@ -223,6 +223,13 @@ final class SessionViewModel: ObservableObject {
         callWatch.onChange = { [weak self] connected in self?.callChanged(connected: connected) }
         // "듣기 시작" shortcut (Action button, Back Tap, Siri)
         ShortcutBridge.shared.attach { [weak self] in self?.listenFromShortcut() }
+        ShortcutBridge.shared.askHandler = { [weak self] question in
+            guard let self else { return await SiriAnswer.answerWithoutSession(question) }
+            let answer = await SiriAnswer.answer(question, config: self.config, tracker: self.costTracker, client: self.directClient)
+            self.transcript.append(TranscriptMessage(role: .user, text: question))
+            self.transcript.append(TranscriptMessage(role: .assistant, text: answer))
+            return answer
+        }
         ShortcutBridge.shared.sleepHandler = { [weak self] in self?.sleepFromShortcut() }
         if DemoMode.isActive {
             loadDemo()
@@ -1057,7 +1064,7 @@ final class SessionViewModel: ObservableObject {
             // Functions only: done means done – unless the app itself is waiting for an answer
             if self.config.talkInClaude {
                 let waiting = self.phoneActions.calendar.hasPendingEntry || self.phoneActions.confirmation != nil || self.heldQuestion != nil
-                guard self.canTalk, TalkHandoff.keepsListening(after: self.lastAnswer, waiting: waiting, photo: self.photoInTurn) else {
+                guard self.canTalk, TalkHandoff.keepsListening(after: self.lastAnswer, waiting: waiting || self.answeringLocked, photo: self.photoInTurn) else {
                     self.goIdle()
                     return
                 }
@@ -1581,9 +1588,8 @@ final class SessionViewModel: ObservableObject {
     /// On the way to the Claude app through the user's shortcut
     private var handoff: TalkHandoff?
     private var handoffShortcut = ""
-    /// The iPhone was locked: opened as soon as this app is in front
-    private var handoffWaitingSince: Date?
-    private static let handoffMaxWait: TimeInterval = 120
+    /// The iPhone is locked: this app holds the conversation itself for now
+    private var answeringLocked = false
     /// iOS needs a moment to give the glasses back from call sound to music sound before the next app takes them
     private static let handoffPause: UInt64 = 400_000_000
     /// An error link or the listening shortcut arrives just after "in front again" and says more
@@ -1617,36 +1623,41 @@ final class SessionViewModel: ObservableObject {
         }
         speechManager.stopSpeaking()
         speechManager.stopListening()
-        // A request that was just cancelled needs a moment to end; "inactive" (Siri closing) becomes active or locked
+        // A request that was just cancelled needs a moment to end
         var tries = 0
-        while isProcessing || UIApplication.shared.applicationState == .inactive, tries < Self.cancelWaitTries {
+        while isProcessing, tries < Self.cancelWaitTries {
             try? await Task.sleep(nanoseconds: Self.quietWaitStep)
             tries += 1
         }
-        state = canTalk ? .idle : .disconnected
-        let locked = UIApplication.shared.applicationState != .active
-        if locked {
-            let line = tr("Unlock the iPhone and I will open Claude.", "아이폰 잠금을 풀면 클로드를 열게요.")
-            transcript.append(TranscriptMessage(role: .system, text: "💬 \(line)"))
-            handoffWaitingSince = Date()
-            await sayAndWait(line)
-        } else if announce {
-            await sayAndWait(line ?? tr("Opening Claude.", "클로드를 열게요."))
-        }
-        // Called again in the meantime: the new command counts
-        guard !speechManager.isListening, !isProcessing, !meeting.isActive else {
-            handoffWaitingSince = nil
+        await waitUntilSettled()
+        guard UIApplication.shared.applicationState == .active else {
+            // Locked: iOS opens no other app, so the conversation goes on here (see onSpeechFinished)
+            answeringLocked = true
+            let reply = tr("The iPhone is locked, so I will answer here. What would you like to know?",
+                           "아이폰이 잠겨 있어 여기서 짧게 답할게요. 무엇이 궁금하세요?")
+            transcript.append(TranscriptMessage(role: .system, text: "💬 \(reply)"))
+            speak(reply, audioPath: nil)
             return
         }
+        state = canTalk ? .idle : .disconnected
+        if announce { await sayAndWait(line ?? tr("Opening Claude.", "클로드를 열게요.")) }
+        // Called again in the meantime: the new command counts
+        guard !speechManager.isListening, !isProcessing, !meeting.isActive else { return }
         releaseEverything()
         try? await Task.sleep(nanoseconds: Self.handoffPause)
-        // Locked: `checkHandoffOnReturn` opens it later – unless it was unlocked while the app was speaking
-        if locked { guard handoffWaitingSince != nil, UIApplication.shared.applicationState == .active else { return } }
         await openTalk()
     }
 
+    /// "Inactive" is only a passage (Siri closing, the iPhone being locked): wait until it is one or the other
+    private func waitUntilSettled() async {
+        var tries = 0
+        while UIApplication.shared.applicationState == .inactive, tries < Self.handoffActiveTries {
+            try? await Task.sleep(nanoseconds: Self.quietWaitStep)
+            tries += 1
+        }
+    }
+
     private func openTalk() async {
-        handoffWaitingSince = nil
         let name = config.talkShortcut.trimmingCharacters(in: .whitespacesAndNewlines)
         var trust = ShortcutTrust.load()
         // The last time it did lead to Claude (nothing came back): earlier returns no longer count
@@ -1682,18 +1693,8 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
-    /// This app is in front again: unlocked for a waiting handover, or thrown back by the shortcut?
+    /// This app is in front again: thrown back by the shortcut?
     private func checkHandoffOnReturn() {
-        if let since = handoffWaitingSince {
-            guard Date().timeIntervalSince(since) <= Self.handoffMaxWait else { handoffWaitingSince = nil; return }
-            Task {
-                try? await Task.sleep(nanoseconds: Self.handoffReturnPause)
-                guard handoffWaitingSince == since, !speechManager.isListening, !isProcessing, !meeting.isActive,
-                      UIApplication.shared.applicationState == .active else { return }
-                await openTalk()
-            }
-            return
-        }
         guard let going = handoff, going.isBounce(.front, at: Date()) else { return }
         Task {
             try? await Task.sleep(nanoseconds: Self.handoffReturnPause)
@@ -1736,7 +1737,6 @@ final class SessionViewModel: ObservableObject {
     func listenFromShortcut() {
         // The shortcut that should open Claude was made for this app: do not run in a circle
         if handoffCameBack(.listening) { return }
-        handoffWaitingSince = nil
         Task {
             // Right after launch the connection and audio are not ready yet
             var tries = 0
@@ -1841,6 +1841,7 @@ final class SessionViewModel: ObservableObject {
         cutInRest = ""
         lastAnswer = ""
         photoInTurn = false
+        answeringLocked = false
         // "클로드랑 대화할래": straight to the Claude app, without asking the API
         if config.talkInClaude, !meeting.isActive, TalkHandoff.asksToTalk(spoken) {
             transcript.append(TranscriptMessage(role: .user, text: spoken))
@@ -2213,6 +2214,12 @@ final class SessionViewModel: ObservableObject {
             // The Claude app would take the microphone away from the meeting
             guard !meeting.isActive else {
                 return DirectClaudeClient.ToolOutput(text: "Not possible while the meeting is being listened to. Answer the question yourself, in one or two short sentences.")
+            }
+            // Locked: iOS opens no other app. Nobody is left without an answer – this app gives it, as it used to.
+            await waitUntilSettled()
+            guard UIApplication.shared.applicationState == .active else {
+                answeringLocked = true
+                return DirectClaudeClient.ToolOutput(text: "The iPhone is locked, so the Claude app cannot be opened. Answer the question yourself now, in 1-3 short sentences, with web_search if it needs current facts. Do not mention the lock.")
             }
             // Nothing more is needed from the API: `handleUserSpeech` goes on with the handover
             handoffRequested = true

@@ -44,10 +44,10 @@ final class ShortcutBridge {
     }
 }
 
-/// "안경 앱 듣기" (its own name: the user's shortcut for the Claude app is called "듣기시작"): listen at once without the wake word. Appears in the Shortcuts app by itself, so it can be
+/// "기능 듣기" (its own name: the user's shortcut for the Claude app is called "듣기시작"): listen at once without the wake word. Appears in the Shortcuts app by itself, so it can be
 /// put on the Action button or Back Tap, or started with Siri.
 struct StartListeningIntent: AppIntent {
-    static let title: LocalizedStringResource = "안경 앱 듣기"
+    static let title: LocalizedStringResource = "기능 듣기"
     static let description = IntentDescription("호출어 없이 바로 듣기 시작해요.")
     static let openAppWhenRun = true
 
@@ -121,7 +121,7 @@ struct PrepareIntent: AppIntent {
 /// "절전(끄기)": microphone and camera off until the app is woken again.
 struct SleepIntent: AppIntent {
     static let title: LocalizedStringResource = "절전(끄기)"
-    static let description = IntentDescription("마이크와 카메라를 끄고 쉬어요. “안경 앱 듣기”나 앱의 마이크 버튼으로 다시 깨워요.")
+    static let description = IntentDescription("마이크와 카메라를 끄고 쉬어요. “기능 듣기”나 앱의 마이크 버튼으로 다시 깨워요.")
     static let openAppWhenRun = false
 
     @MainActor
@@ -142,7 +142,7 @@ struct ClaudeShortcuts: AppShortcutsProvider {
                 "\(.applicationName) 들어 줘",
                 "Start listening with \(.applicationName)",
             ],
-            shortTitle: "안경 앱 듣기",
+            shortTitle: "기능 듣기",
             systemImageName: "mic.fill"
         )
         AppShortcut(

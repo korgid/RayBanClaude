@@ -16,6 +16,12 @@
 			<key>INAlternativeAppNamePronunciationHint</key>
 			<string>안경 클로드</string>
 		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>기능</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>기능</string>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
@@ -27,15 +33,6 @@
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>ko</string>
-	<key>INAlternativeAppNames</key>
-	<array>
-		<dict>
-			<key>INAlternativeAppName</key>
-			<string>클로드</string>
-			<key>INAlternativeAppNamePronunciationHint</key>
-			<string>클로드</string>
-		</dict>
-	</array>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>LSRequiresIPhoneOS</key>

@@ -66,6 +66,14 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/PlacePlanner.swift Checks/Places/main.swift -o "$RUNNER_TEMP/place-checks"
           "$RUNNER_TEMP/place-checks"
 
+      - name: Map probe (information only)
+        continue-on-error: true
+        timeout-minutes: 3
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Probe/main.swift -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+
       - name: Install XcodeGen
         env:
           GH_TOKEN: ${{ github.token }}

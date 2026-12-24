@@ -1,0 +1,17 @@
+name: Places probe
+on:
+  push:
+    branches: [claude/places-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          xcrun swiftc -swift-version 5 ios/RayBanClaude/Services/PlacePlanner.swift ios/RayBanClaude/Services/CalendarPlanner.swift probe/main.swift -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"

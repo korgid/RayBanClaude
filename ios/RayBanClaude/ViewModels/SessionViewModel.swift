@@ -590,6 +590,7 @@ final class SessionViewModel: ObservableObject {
     /// Starts listening to the meeting. Returns a sentence about what happened.
     @discardableResult
     func startMeeting() -> String {
+        guard AppFeatures.meetingListening else { return tr("Meeting listening is switched off in this version.", "이 버전에서는 회의듣기를 꺼 두었어요.") }
         let korean = usesKorean
         guard config.hasDirectKey else {
             return korean ? "회의듣기에는 Anthropic API 키가 필요해요." : "The meeting briefing needs an Anthropic API key."
@@ -1608,7 +1609,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// Let go of microphone, sound and glasses, then open the conversation in the Claude app
-    private func handOverToClaude(announce: Bool = true) async {
+    private func handOverToClaude(announce: Bool = true, saying line: String? = nil) async {
         guard !callWatch.inProgress else {
             notice = tr("Not during a phone call", "통화 중에는 열지 않아요")
             if callPause == nil { goIdle() }
@@ -1630,7 +1631,7 @@ final class SessionViewModel: ObservableObject {
             handoffWaitingSince = Date()
             await sayAndWait(line)
         } else if announce {
-            await sayAndWait(tr("Opening Claude.", "클로드를 열게요."))
+            await sayAndWait(line ?? tr("Opening Claude.", "클로드를 열게요."))
         }
         // Called again in the meantime: the new command counts
         guard !speechManager.isListening, !isProcessing, !meeting.isActive else {
@@ -1845,6 +1846,12 @@ final class SessionViewModel: ObservableObject {
             transcript.append(TranscriptMessage(role: .user, text: spoken))
             directTask?.cancel()
             await handOverToClaude()
+            return
+        }
+        if config.talkInClaude, !AppFeatures.meetingListening, TalkHandoff.asksForMeeting(spoken) {
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            directTask?.cancel()
+            await handOverToClaude(saying: tr("Meeting listening is switched off. Opening Claude.", "회의듣기는 꺼 두었어요. 클로드를 열게요."))
             return
         }
         var text = spoken

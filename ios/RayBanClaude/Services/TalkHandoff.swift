@@ -28,6 +28,16 @@ struct TalkHandoff {
         return claudeWords.contains { compact.contains($0) } && talkWords.contains { compact.contains($0) }
     }
 
+    private static let meetingRequests = ["회의듣기", "회의들어줘", "회의브리핑", "미팅브리핑", "meetingbriefing"]
+    private static let meetingOtherMeaning = ["기록", "요약", "일정", "종료", "끝", "그만", "메모"]
+
+    /// "회의듣기 시작" while meeting listening is switched off: the user is told so and taken to the Claude app
+    static func asksForMeeting(_ text: String) -> Bool {
+        let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+        guard !compact.isEmpty, compact.count <= maxCommandLetters else { return false }
+        return meetingRequests.contains { compact.contains($0) } && !meetingOtherMeaning.contains { compact.contains($0) }
+    }
+
     // MARK: - After a function
 
     /// Keep the microphone after an answer? Only when the app itself waits for something: it asked a question, a

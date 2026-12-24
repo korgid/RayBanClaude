@@ -79,8 +79,8 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Conversation", "대화"))
         } footer: {
-            Text(tr("On: this app only carries out functions (meeting listening, routes, YouTube, calendar, glasses photos …) and hands every other question to the Claude app, which has its own voice. If the shortcut does not lead to Claude, the Claude app is opened directly. Off: this app answers questions itself again, with the iPhone voice.",
-                    "켜면 이 앱은 기능(회의듣기, 길 안내, 유튜브, 일정, 안경 사진 등)만 하고, 그 밖의 질문은 클로드 앱으로 넘겨 클로드 목소리로 대화해요. 단축어가 클로드로 이어지지 않으면 클로드 앱을 바로 열어요. 끄면 예전처럼 이 앱이 아이폰 음성으로 직접 답해요."))
+            Text(tr("On: this app only carries out functions (routes, YouTube, calendar, glasses photos …) and hands every other question to the Claude app, which has its own voice. If the shortcut does not lead to Claude, the Claude app is opened directly. Off: this app answers questions itself again, with the iPhone voice.",
+                    "켜면 이 앱은 기능(길 안내, 유튜브, 일정, 안경 사진 등)만 하고, 그 밖의 질문은 클로드 앱으로 넘겨 클로드 목소리로 대화해요. 단축어가 클로드로 이어지지 않으면 클로드 앱을 바로 열어요. 끄면 예전처럼 이 앱이 아이폰 음성으로 직접 답해요."))
         }
     }
 
@@ -252,17 +252,22 @@ struct SettingsView: View {
     private var meetingSection: some View {
         let korean = viewModel.usesKorean
         return Section {
-            Button {
-                if viewModel.meetingActive { viewModel.stopMeeting() } else { viewModel.notice = viewModel.startMeeting() }
-            } label: {
-                Label(viewModel.meetingActive ? (korean ? "회의듣기 끝내기" : "End meeting briefing")
-                                              : (korean ? "회의듣기 시작" : "Start meeting briefing"),
-                      systemImage: viewModel.meetingActive ? "stop.circle" : "waveform.badge.mic")
+            if AppFeatures.meetingListening {
+                Button {
+                    if viewModel.meetingActive { viewModel.stopMeeting() } else { viewModel.notice = viewModel.startMeeting() }
+                } label: {
+                    Label(viewModel.meetingActive ? (korean ? "회의듣기 끝내기" : "End meeting briefing")
+                                                  : (korean ? "회의듣기 시작" : "Start meeting briefing"),
+                          systemImage: viewModel.meetingActive ? "stop.circle" : "waveform.badge.mic")
+                }
             }
-            NavigationLink {
-                MeetingsView(store: viewModel.meetingStore, korean: korean)
-            } label: {
-                Label(korean ? "회의 기록" : "Meeting records", systemImage: "doc.text")
+            // Records written earlier stay readable
+            if AppFeatures.meetingListening || !viewModel.meetingStore.records.isEmpty {
+                NavigationLink {
+                    MeetingsView(store: viewModel.meetingStore, korean: korean)
+                } label: {
+                    Label(korean ? "회의 기록" : "Meeting records", systemImage: "doc.text")
+                }
             }
             NavigationLink {
                 NotebookView(store: viewModel.notebook, korean: korean)
@@ -271,11 +276,11 @@ struct SettingsView: View {
                       systemImage: "book.closed")
             }
         } header: {
-            HUDLabel(korean ? "회의듣기 · 노트" : "Meeting briefing · Notebooks")
+            HUDLabel(!AppFeatures.meetingListening ? (korean ? "노트" : "Notebooks") : korean ? "회의듣기 · 노트" : "Meeting briefing · Notebooks")
         } footer: {
-            Text(korean
+            if AppFeatures.meetingListening { Text(korean
                 ? "회의 중 어려운 용어를 한 문장으로 설명하고, 법 조항·수치·기준값 같은 말이 맞는지 바로 확인해 “맞습니다 / 틀립니다 / 확인이 필요합니다”로 알려 줘요. 의견에는 끼어들지 않아요. 회의 중에는 아이폰 마이크로 들으니 아이폰을 탁자 위에 두세요. 설명은 안경으로만 들려요(안경이 없으면 화면에만 표시). 음성은 저장하지 않고 받아쓴 글만 이 아이폰에 남겨요. 50분이 지나면 자동으로 끝나요."
-                : "Explains difficult terms in one sentence and checks stated facts at once (correct / wrong / needs checking); opinions are left alone. The iPhone microphone listens during a meeting, so put the iPhone on the table; notes are spoken on the glasses only (shown on screen without them). No audio is stored, only the transcript on this iPhone. Ends by itself after 50 minutes.")
+                : "Explains difficult terms in one sentence and checks stated facts at once (correct / wrong / needs checking); opinions are left alone. The iPhone microphone listens during a meeting, so put the iPhone on the table; notes are spoken on the glasses only (shown on screen without them). No audio is stored, only the transcript on this iPhone. Ends by itself after 50 minutes.") }
         }
     }
 

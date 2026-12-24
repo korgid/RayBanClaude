@@ -1,5 +1,6 @@
 import CoreLocation
 import Foundation
+import UIKit
 
 /// One-time location request for “Where am I?” and “Remember where I parked”.
 /// On demand only – the app never tracks the location in the background.
@@ -7,36 +8,55 @@ import Foundation
 final class LocationProvider: NSObject {
     private let manager = CLLocationManager()
     private var locationWaiter: CheckedContinuation<CLLocation, Error>?
+    private var requestCount = 0
     private var authorizationWaiter: CheckedContinuation<Void, Never>?
     private let timeout: UInt64 = 15_000_000_000 // 15 s
 
-    override init() {
+    /// - Parameter coarse: a hundred metres are enough (which area the user is in) – found faster
+    init(coarse: Bool = false) {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        manager.desiredAccuracy = coarse ? kCLLocationAccuracyHundredMeters : kCLLocationAccuracyNearestTenMeters
     }
+
+    var isAllowed: Bool { [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) }
+    var isDenied: Bool { [.denied, .restricted].contains(manager.authorizationStatus) }
 
     /// Readable address (“5 Main Street, 10115 Berlin”) – the coordinates if there is no address
     func currentAddress() async throws -> String {
+        await Self.address(for: try await current())
+    }
+
+    /// One new fix; asks for permission the first time
+    func current() async throws -> CLLocation {
+        if manager.authorizationStatus == .notDetermined {
+            // iOS shows the question only over the app itself – behind the lock screen the wait would never end
+            guard UIApplication.shared.applicationState == .active else { throw LocationError.unavailable }
+        }
         if manager.authorizationStatus == .notDetermined {
             await withCheckedContinuation { continuation in
                 authorizationWaiter = continuation
                 manager.requestWhenInUseAuthorization()
             }
         }
-        guard [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) else {
-            throw LocationError.denied
-        }
-        let location = try await withCheckedThrowingContinuation { continuation in
+        guard isAllowed else { throw LocationError.denied }
+        return try await fix()
+    }
+
+    private func fix() async throws -> CLLocation {
+        try await withCheckedThrowingContinuation { continuation in
             locationWaiter?.resume(throwing: LocationError.unavailable)
             locationWaiter = continuation
+            requestCount += 1
+            let request = requestCount
             manager.requestLocation()
             Task { [weak self, timeout] in
                 try? await Task.sleep(nanoseconds: timeout)
-                self?.finish(.failure(LocationError.unavailable))
+                // Only its own request – a later one has its own time limit
+                guard let self, self.requestCount == request else { return }
+                self.finish(.failure(LocationError.unavailable))
             }
         }
-        return await Self.address(for: location)
     }
 
     /// A position from the last minutes is good enough as the start of a route – no waiting for a new fix
@@ -45,17 +65,9 @@ final class LocationProvider: NSObject {
     /// Where the route starts: the last known position when it is fresh, otherwise one new fix.
     /// nil when the location is not allowed or cannot be found – the caller then goes on without it.
     func startPoint() async -> CLLocationCoordinate2D? {
-        guard [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) else { return nil }
+        guard isAllowed else { return nil }
         if let last = manager.location, abs(last.timestamp.timeIntervalSinceNow) < Self.recentEnough { return last.coordinate }
-        let location = try? await withCheckedThrowingContinuation { (continuation: CheckedContinuation<CLLocation, Error>) in
-            locationWaiter?.resume(throwing: LocationError.unavailable)
-            locationWaiter = continuation
-            manager.requestLocation()
-            Task { [weak self, timeout] in
-                try? await Task.sleep(nanoseconds: timeout)
-                self?.finish(.failure(LocationError.unavailable))
-            }
-        }
+        let location = try? await fix()
         return location?.coordinate ?? manager.location?.coordinate
     }
 

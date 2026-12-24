@@ -24,6 +24,7 @@ struct SettingsView: View {
                     directSection
                     appearanceSection
                     memorySection
+                    placesSection
                     meetingSection
                     youTubeSection
                     routeSection
@@ -317,6 +318,20 @@ struct SettingsView: View {
             HUDLabel(tr("Directions", "길 안내"))
         } footer: {
             Text(tr("With the key, the way to a calendar entry opens in KakaoNavi; without it, in KakaoMap. Enter the bundle ID above for the native app key at Kakao Developers.", "키를 넣으면 일정 장소까지의 길 안내가 카카오내비로 열리고, 없으면 카카오맵으로 열려요. 카카오 개발자 사이트의 [플랫폼 키] → [네이티브 앱 키]에 위 번들 ID를 등록해 주세요."))
+        }
+    }
+
+    private var placesSection: some View {
+        Section {
+            NavigationLink {
+                PlacesView(store: viewModel.places)
+            } label: {
+                Label(tr("Home and work address", "집·회사 주소"), systemImage: "house")
+            }
+        } header: {
+            HUDLabel(tr("Home and work", "집·회사"))
+        } footer: {
+            Text(tr("Weather, restaurants and other everyday questions are answered for the area around home or work.", "날씨, 맛집 같은 일상 질문에 집이나 회사 주변을 기준으로 답해요."))
         }
     }
 

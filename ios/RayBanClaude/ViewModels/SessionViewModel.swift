@@ -548,8 +548,6 @@ final class SessionViewModel: ObservableObject {
                     if step == .restartPlain {
                         self.logMeeting(tr("Sound comes in but no words come back – going on with the plain recognition settings.",
                                            "소리는 들어오는데 글이 오지 않아 기본 인식 설정으로 다시 받아써요."), show: false)
-                    } else if step == .rebuild {
-                        self.logMeeting(tr("Still no words – setting the recording up again.", "여전히 글이 오지 않아 녹음을 다시 설정해요."), show: false)
                     }
                     // Never let the user sit through a meeting that is not written down
                     if speech.meetingIsDeaf != deafTold {

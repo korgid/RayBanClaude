@@ -156,6 +156,11 @@ final class SpeechManager: NSObject, ObservableObject {
                 recovery = MeetingRecovery()
                 meetingLoudCarried = 0
                 sink.resetCounters()
+                sink.resetSoundStats()
+                selfTestDone = false
+                soundTexts = 0
+                meetingSound = MeetingSound(rawValue: UserDefaults.standard.integer(forKey: Self.meetingSoundKey)) ?? .standard
+                AudioSessionManager.shared.meetingSound = meetingSound
             }
             updateHolding()
         }
@@ -228,6 +233,164 @@ final class SpeechManager: NSObject, ObservableObject {
     private var recovery = MeetingRecovery()
     /// The recognition stayed without words through several fresh starts although somebody is talking
     var meetingIsDeaf: Bool { recovery.isDeaf }
+    // MARK: Meeting: which way of preparing the sound brings words, and whether the recognizer works at all
+
+    private static let meetingSoundKey = "RayBanClaudeMeetingSound"
+    private var meetingSound: MeetingSound = .standard
+    /// Answers with text since this way of preparing the sound is in use
+    private var soundTexts = 0
+
+    private func soundName(_ sound: MeetingSound) -> String { tr(sound.english, sound.korean) }
+
+    /// What the microphone delivered with the way in use, in words for the meeting's diagnostics
+    private var soundReport: String {
+        guard let stats = sink.soundStats else { return tr("sound not measured", "소리 측정값 없음") }
+        let clipped = String(format: "%.1f", stats.clipped * 100)
+        let loudness = Int((stats.loudness * 100).rounded())
+        return tr("sound “\(soundName(meetingSound))”: \(clipped)% of it at the limit, average loudness \(loudness)%, \(stats.format), \(soundTexts) answers with text",
+                  "소리 방식 ‘\(soundName(meetingSound))’: 한계에 닿아 찌그러진 비율 \(clipped)%, 평균 크기 \(loudness)%, \(stats.format), 글이 있는 응답 \(soundTexts)번")
+    }
+
+    /// A word arrived. Once enough came with a way of preparing the sound, the next meeting starts with it
+    private func noteSoundWorks() {
+        soundTexts += 1
+        guard soundTexts == MeetingSound.textsToTrust, UserDefaults.standard.integer(forKey: Self.meetingSoundKey) != meetingSound.rawValue else { return }
+        UserDefaults.standard.set(meetingSound.rawValue, forKey: Self.meetingSoundKey)
+        onVoiceNote?(tr("Words come with the sound “\(soundName(meetingSound))” – the next meeting starts with it.",
+                        "소리 방식 ‘\(soundName(meetingSound))’에서 글이 나와요. 다음 회의부터 이 방식으로 시작해요."))
+    }
+
+    /// Talk and no words with this way of preparing the sound: on to the next one, with a fresh recording and recognizer
+    private func switchMeetingSound() {
+        let before = soundReport
+        meetingSound = meetingSound.next
+        AudioSessionManager.shared.meetingSound = meetingSound
+        soundTexts = 0
+        sink.resetSoundStats()
+        meetingRouteNoted = false
+        onVoiceNote?(tr("No words (\(before)) – trying the sound “\(soundName(meetingSound))”.",
+                        "글이 오지 않아요 (\(before)). 소리 방식을 ‘\(soundName(meetingSound))’(으)로 바꿔 봐요."))
+        restartMeetingRecording()
+    }
+
+    private var selfTestDone = false
+    private var selfTestToken = 0
+    private var selfTestRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var selfTestTask: SFSpeechRecognitionTask?
+    private var selfTestSynthesizer: AVSpeechSynthesizer?
+    private var selfTestFeed: SelfTestFeed?
+    private var selfTestHeard = ""
+    private var selfTestError: String?
+    private let selfTestTimeout: TimeInterval = 8
+    private static let selfTestSentence = "오늘 회의는 안전보건 교육 일정부터 확인하겠습니다"
+
+    /// Is the recognizer itself all right? The iPhone makes a spoken sentence (nothing is played anywhere) and hands
+    /// it to a recognition. Words come back: the recognizer works, and the trouble is the sound of the room.
+    /// None: the recognizer itself is the trouble. Once per meeting, when the meeting stays without words; the room
+    /// is recorded meanwhile and handed on afterwards.
+    private func runSelfTest() {
+        selfTestDone = true
+        guard let recognizer = speechRecognizer, recognizer.isAvailable, recognizer.supportsOnDeviceRecognition,
+              let voice = AVSpeechSynthesisVoice(language: languageCode) else {
+            onVoiceNote?(tr("Self-test of the recognizer not possible (no voice or recognizer for \(languageCode)).",
+                            "인식기 자체 시험을 할 수 없어요 (\(languageCode) 음성 또는 인식기 없음)."))
+            finishMeetingSegment()
+            return
+        }
+        stopListening()
+        selfTestToken += 1
+        let token = selfTestToken
+        // Keeps the watch from starting the listening in between
+        isRestartPending = true
+        selfTestHeard = ""
+        selfTestError = nil
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.requiresOnDeviceRecognition = true
+        selfTestRequest = request
+        selfTestTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            let text = result?.bestTranscription.formattedString
+            let isFinal = result?.isFinal ?? false
+            let failure = error?.localizedDescription
+            Task { @MainActor [weak self] in
+                guard let self, token == self.selfTestToken, self.selfTestRequest != nil else { return }
+                if let text, !text.isEmpty { self.selfTestHeard = text }
+                if let failure { self.selfTestError = failure }
+                if isFinal || failure != nil { self.finishSelfTest() }
+            }
+        }
+        let synthesizer = AVSpeechSynthesizer()
+        selfTestSynthesizer = synthesizer
+        let utterance = AVSpeechUtterance(string: Self.selfTestSentence)
+        utterance.voice = voice
+        let feed = SelfTestFeed(request)
+        selfTestFeed = feed
+        synthesizer.write(utterance, toBufferCallback: Self.selfTestCallback(feed))
+        DispatchQueue.main.asyncAfter(deadline: .now() + selfTestTimeout) { [weak self] in
+            guard let self, token == self.selfTestToken, self.selfTestRequest != nil else { return }
+            self.finishSelfTest()
+        }
+    }
+
+    /// Hands the synthesizer's sentence to the recognition. The synthesizer calls on its own thread and may still
+    /// do so when the test is over – nothing is appended to a recognition that was closed
+    private final class SelfTestFeed: @unchecked Sendable {
+        private let lock = NSLock()
+        private let request: SFSpeechAudioBufferRecognitionRequest
+        private var closed = false
+
+        init(_ request: SFSpeechAudioBufferRecognitionRequest) {
+            self.request = request
+        }
+
+        /// The spoken sentence, piece by piece; an empty piece marks the end
+        func take(_ buffer: AVAudioBuffer) {
+            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+            lock.lock()
+            defer { lock.unlock() }
+            guard !closed else { return }
+            guard pcm.frameLength > 0 else {
+                closed = true
+                request.endAudio()
+                return
+            }
+            request.append(pcm)
+        }
+
+        func close() {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !closed else { return }
+            closed = true
+            request.endAudio()
+        }
+    }
+
+    nonisolated private static func selfTestCallback(_ feed: SelfTestFeed) -> (AVAudioBuffer) -> Void {
+        { buffer in feed.take(buffer) }
+    }
+
+    private func finishSelfTest() {
+        guard selfTestRequest != nil else { return }
+        selfTestFeed?.close()
+        selfTestFeed = nil
+        selfTestRequest = nil
+        selfTestTask?.cancel()
+        selfTestTask = nil
+        selfTestSynthesizer = nil
+        isRestartPending = false
+        let failure = selfTestError ?? "-"
+        if meetingMode {
+            onVoiceNote?(selfTestHeard.isEmpty
+                ? tr("Self-test: the recognizer did NOT write down a sentence spoken by the iPhone itself (error: \(failure)). The recognizer is the trouble, not the room.",
+                     "자체 시험: 아이폰이 만든 음성 문장을 인식기가 받아쓰지 못했어요 (오류: \(failure)). 방 소리가 아니라 인식기 쪽 문제예요.")
+                : tr("Self-test: the recognizer wrote down a sentence spoken by the iPhone itself (“\(selfTestHeard)”). The recognizer works; the trouble is the sound of the room.",
+                     "자체 시험: 아이폰이 만든 음성 문장을 인식기가 받아썼어요 (“\(selfTestHeard)”). 인식기는 정상이고, 방에서 들어오는 소리 쪽 문제예요."))
+        }
+        guard meetingMode, listenMode == nil, !isSpeaking else { return }
+        enterStandby()
+    }
+
     /// Seconds of talk that earlier recognitions received and ended without a word
     private var meetingLoudCarried: Double = 0
     private let minLoudToCarry: Double = 1
@@ -281,8 +444,9 @@ final class SpeechManager: NSObject, ObservableObject {
         let settings = recovery.plain ? tr("plain", "기본") : tr("meeting", "회의용")
         let answers = tr("answers \(meetingCallbacks), with text \(meetingTextResults), settings \(settings)",
                          "인식기 응답 \(meetingCallbacks)번, 그중 글이 있는 응답 \(meetingTextResults)번, 인식 설정 \(settings)")
-        return tr("Listening: \(meetingRecognitions) recognitions (\(meetingStaleRestarts) restarted for no result, recording set up again \(meetingRecordingRestarts) times), \(answers), \(bridged) s carried over, \(lost) s not carried over, loudest microphone level \(level), last recognition error: \(error).",
-                  "듣기 진단: 인식 \(meetingRecognitions)번 (결과가 없어 다시 시작 \(meetingStaleRestarts)번, 녹음 다시 설정 \(meetingRecordingRestarts)번), \(answers), 이어 붙인 말 \(bridged)초, 못 붙인 말 \(lost)초, 마이크 최대 소리 크기 \(level), 마지막 인식 오류: \(error).")
+        let sound = soundReport
+        return tr("Listening: \(meetingRecognitions) recognitions (\(meetingStaleRestarts) restarted for no result, recording set up again \(meetingRecordingRestarts) times), \(answers), \(bridged) s carried over, \(lost) s not carried over, loudest microphone level \(level), last recognition error: \(error). \(sound).",
+                  "듣기 진단: 인식 \(meetingRecognitions)번 (결과가 없어 다시 시작 \(meetingStaleRestarts)번, 녹음 다시 설정 \(meetingRecordingRestarts)번), \(answers), 이어 붙인 말 \(bridged)초, 못 붙인 말 \(lost)초, 마이크 최대 소리 크기 \(level), 마지막 인식 오류: \(error). \(sound).")
     }
 
     /// For a note while the meeting runs: how loud the microphone was since the last look, and the last error
@@ -660,6 +824,7 @@ final class SpeechManager: NSObject, ObservableObject {
             if !text.isEmpty {
                 standbyRetries = 0
                 meetingTextResults += 1
+                noteSoundWorks()
                 meetingLoudCarried = 0
                 recovery.heardText()
                 sink.heardText()
@@ -758,10 +923,13 @@ final class SpeechManager: NSObject, ObservableObject {
         if step == .wait { return step }
         meetingLoudCarried = 0
         meetingStaleRestarts += 1
-        if step == .rebuild {
-            restartMeetingRecording()
+        sink.keepUnanswered()
+        if step == .nextSound {
+            switchMeetingSound()
+        } else if step == .restartPlain, !selfTestDone {
+            handOver(segmenter.finish())
+            runSelfTest()
         } else {
-            sink.keepUnanswered()
             finishMeetingSegment()
         }
         return step

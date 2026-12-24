@@ -24,12 +24,23 @@ final class AudioSessionManager {
     /// the glasses microphone is built for the wearer's voice only) while the sound stays on the glasses.
     /// Takes effect with the next `configureForVoiceChat()`.
     var meetingMic = false
+    /// How the iPhone prepares the microphone's sound in a meeting. Takes effect with the next `configureForVoiceChat()`.
+    var meetingSound: MeetingSound = .standard
+
+    private var meetingMode: AVAudioSession.Mode {
+        switch meetingSound {
+        case .standard: return .default
+        case .unprocessed: return .measurement
+        case .farField: return .videoRecording
+        case .spoken: return .spokenAudio
+        }
+    }
 
     /// Voice chat with Bluetooth microphone (glasses). Idempotent: changes nothing if already suitable.
     func configureForVoiceChat() throws {
         let session = AVAudioSession.sharedInstance()
         // `.voiceChat` filters out everything but a near voice – wrong for a room, so the meeting uses `.default`
-        let mode: AVAudioSession.Mode = meetingMic ? .default : .voiceChat
+        let mode: AVAudioSession.Mode = meetingMic ? meetingMode : .voiceChat
         let wanted = meetingMic ? meetingOptions : options
         let alreadyConfigured = session.category == .playAndRecord
             && session.mode == mode

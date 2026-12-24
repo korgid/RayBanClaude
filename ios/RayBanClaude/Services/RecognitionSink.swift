@@ -75,10 +75,47 @@ final class RecognitionSink: @unchecked Sendable {
         lock.unlock()
     }
 
-    private static func level(of buffer: AVAudioPCMBuffer) -> Float? {
+    /// A sample from here on is at the limit: the sound was too loud for the microphone setting and is distorted
+    private static let clipLevel: Float = 0.98
+    private var sampled = 0
+    private var clipped = 0
+    private var squares: Double = 0
+    private var format = ""
+
+    /// What the microphone delivered since the last reset: share of samples at the limit (0…1), average loudness
+    /// (0…1) and the format – tells a distorted or faint sound from a good one
+    var soundStats: (clipped: Double, loudness: Double, format: String)? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard sampled > 0 else { return nil }
+        return (Double(clipped) / Double(sampled), (squares / Double(sampled)).squareRoot(), format)
+    }
+
+    func resetSoundStats() {
+        lock.lock()
+        sampled = 0
+        clipped = 0
+        squares = 0
+        lock.unlock()
+    }
+
+    private struct Measure {
+        var peak: Float = 0
+        var clipped = 0
+        var count = 0
+        var squares: Double = 0
+    }
+
+    private static func measure(_ buffer: AVAudioPCMBuffer) -> Measure? {
         guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return nil }
         let samples = UnsafeBufferPointer(start: data[0], count: Int(buffer.frameLength))
-        return stride(from: 0, to: samples.count, by: levelStride).reduce(Float(0)) { max($0, abs(samples[$1])) }
+        return stride(from: 0, to: samples.count, by: levelStride).reduce(into: Measure()) { measure, index in
+            let value = abs(samples[index])
+            measure.peak = max(measure.peak, value)
+            measure.clipped += value >= clipLevel ? 1 : 0
+            measure.count += 1
+            measure.squares += Double(value) * Double(value)
+        }
     }
 
     /// Meeting: keep the recording while no recognition is running, so the next one gets it
@@ -151,10 +188,17 @@ final class RecognitionSink: @unchecked Sendable {
     }
 
     func append(_ buffer: AVAudioPCMBuffer) {
-        let level = Self.level(of: buffer)
+        let measure = Self.measure(buffer)
+        let level = measure?.peak
         lock.lock()
         defer { lock.unlock() }
         lastBuffer = Date()
+        if let measure {
+            sampled += measure.count
+            clipped += measure.clipped
+            squares += measure.squares
+            format = "\(Int(buffer.format.sampleRate)) Hz, \(buffer.format.channelCount) ch"
+        }
         if let level {
             loudest = max(loudest ?? 0, level)
             recent = max(recent ?? 0, level)

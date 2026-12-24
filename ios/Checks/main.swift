@@ -208,6 +208,16 @@ do {
     sink.set(SFSpeechAudioBufferRecognitionRequest(), replayHeld: false)
     (0..<100).forEach { _ in sink.append(buffer(seconds: 0.1, level: 0.4)) }
     check(sink.loudUnansweredSeconds == 0, "outside a meeting nothing is counted or kept")
+
+    // Distorted or faint sound shows in the numbers
+    let meter = RecognitionSink()
+    (0..<20).forEach { _ in meter.append(buffer(seconds: 0.1, level: 1.0)) }
+    check((meter.soundStats?.clipped ?? 0) > 0.99 && (meter.soundStats?.format ?? "").contains("48000"), "sound at the limit is reported as distorted, with its format")
+    meter.resetSoundStats()
+    (0..<20).forEach { _ in meter.append(buffer(seconds: 0.1, level: 0.2)) }
+    check((meter.soundStats?.clipped ?? 1) == 0 && abs((meter.soundStats?.loudness ?? 0) - 0.2) < 0.01, "normal sound: nothing at the limit, loudness 20 %")
+    meter.resetSoundStats()
+    check(meter.soundStats == nil, "no numbers without sound")
 }
 
 #endif
@@ -324,11 +334,12 @@ do {
     check(recovery.check(loudSeconds: 7, secondsSinceResult: 7) == .wait, "7 s of talk without a word: still waiting")
     check(recovery.check(loudSeconds: 8.5, secondsSinceResult: 9) == .restartPlain && recovery.plain, "8 s of talk without a word: plain settings")
     check(recovery.check(loudSeconds: 10, secondsSinceResult: 10) == .wait, "the next step waits longer")
-    check(recovery.check(loudSeconds: 16, secondsSinceResult: 16) == .rebuild, "still deaf: the recording is set up again")
+    check(recovery.check(loudSeconds: 16, secondsSinceResult: 16) == .nextSound, "still deaf: the next way of preparing the sound")
     check(!recovery.isDeaf, "the user is not told yet")
-    check(recovery.check(loudSeconds: 20, secondsSinceResult: 26) == .restart && recovery.isDeaf, "no report at all for 26 s, with talk: deaf again, the user is told")
-    check(recovery.check(loudSeconds: 59, secondsSinceResult: 20) == .wait && recovery.check(loudSeconds: 60, secondsSinceResult: 20) == .restart,
-          "after that a fresh recognition once a minute at most")
+    check(recovery.check(loudSeconds: 20, secondsSinceResult: 26) == .nextSound && recovery.isDeaf, "no report at all for 26 s, with talk: deaf again, the user is told")
+    (0..<6).forEach { _ in _ = recovery.check(loudSeconds: 60, secondsSinceResult: 20) }
+    check(recovery.check(loudSeconds: 59, secondsSinceResult: 20) == .wait && recovery.check(loudSeconds: 60, secondsSinceResult: 20) == .nextSound,
+          "once every way had its turn: another try once a minute at most")
     check(recovery.patience == MeetingRecovery.maxPatience, "the waiting time stops growing")
     recovery.heardText()
     check(!recovery.isDeaf && recovery.plain && recovery.patience == MeetingRecovery.firstPatience, "a word ends the alarm; the plain settings stay")
@@ -347,6 +358,35 @@ do {
     print("     | \(steps.map { "\($0.0) s: \($0.1)" }.joined(separator: ", "))")
     check(steps.first?.0 == 10 && steps.first?.1 == .restartPlain, "in that test the plain settings would have started after 10 s")
     check(replay.isDeaf, "and within the minute the user would have been told")
+}
+
+// 12c. The ways of preparing the microphone's sound are tried in turn, all of them, again and again
+do {
+    print("Ways of preparing the sound")
+    var seen: [MeetingSound] = []
+    var sound = MeetingSound.standard
+    (0..<MeetingSound.allCases.count).forEach { _ in
+        seen.append(sound)
+        sound = sound.next
+    }
+    check(Set(seen).count == MeetingSound.allCases.count && sound == .standard, "every way once, then from the start: \(seen.map { $0.english })")
+    check(MeetingSound(rawValue: 0) == .standard && MeetingSound(rawValue: 99) == nil, "an unknown stored value falls back to the standard")
+    check(MeetingSound.allCases.allSatisfy { !$0.english.isEmpty && !$0.korean.isEmpty }, "each has a name for the record")
+    // The test of 24 Dec again: in 80 s every way has had its turn
+    var replay = MeetingRecovery()
+    var loud = 0.0
+    var tried: Set<MeetingSound> = [.standard]
+    var current = MeetingSound.standard
+    stride(from: 5, through: 80, by: 5).forEach { _ in
+        loud += 5
+        let step = replay.check(loudSeconds: loud, secondsSinceResult: loud)
+        if step == .nextSound {
+            current = current.next
+            tried.insert(current)
+        }
+        if step != .wait { loud = 0 }
+    }
+    check(tried.count == MeetingSound.allCases.count, "within 80 s of talk without words all \(MeetingSound.allCases.count) ways were tried (\(tried.count))")
 }
 
 // 13. Apple: "Limit the total number of phrases to no more than 100." The app had 113.

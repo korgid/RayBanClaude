@@ -66,6 +66,16 @@ jobs:
         working-directory: ios
         run: xcodegen generate
 
+      # Downloads from GitHub break off now and then – that must not cost a whole build
+      - name: Download the Swift packages (up to 4 tries)
+        working-directory: ios
+        run: |
+          for try in 1 2 3 4; do
+            xcodebuild -resolvePackageDependencies -project RayBanClaude.xcodeproj -scheme RayBanClaude -derivedDataPath build && exit 0
+            echo "Try $try failed"; rm -rf build/SourcePackages ~/Library/Caches/org.swift.swiftpm; sleep 10
+          done
+          exit 1
+
       - name: Build app (unsigned)
         working-directory: ios
         run: |

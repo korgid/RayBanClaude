@@ -53,7 +53,7 @@ struct ClaudeConfig: Codable, Equatable {
     var connectionMode: ConnectionMode = .direct
     var videoFrameInterval: TimeInterval = 1.0
     var videoJPEGQuality: Double = 0.85
-    var speechPauseThreshold: TimeInterval = 1.5
+    var speechPauseThreshold: TimeInterval = ClaudeConfig.defaultSpeechPause
     var elevenLabsVoiceId: String = "XB0fDUnXU5powFXDhCwa" // Charlotte (multilingual)
     /// Language for speech recognition and voice, e.g. "de-DE"
     var speechLanguage: String = ClaudeConfig.defaultLanguage
@@ -110,6 +110,8 @@ struct ClaudeConfig: Codable, Equatable {
     var hasDirectKey: Bool { anthropicAPIKey.hasPrefix("sk-ant-") && anthropicAPIKey.count >= 20 }
 
     static let defaultPort = 18790
+    /// Pause after which a question counts as finished. 1.5 s cut people off while they were thinking.
+    static let defaultSpeechPause: TimeInterval = 2.5
     static let supportedLanguages: [(code: String, name: String)] = [
         ("ko-KR", "한국어"),
         ("de-DE", "Deutsch"), ("de-AT", "Deutsch (Österreich)"), ("de-CH", "Deutsch (Schweiz)"),
@@ -215,6 +217,7 @@ struct ClaudeConfig: Codable, Equatable {
 
     private static let sonnetDefaultKey = "sonnetDefaultApplied"
     private static let onDemandDefaultKey = "onDemandDefaultApplied"
+    private static let longerPauseKey = "longerSpeechPauseApplied"
     private static let budgetRuleKey = "budgetRule50Applied"
 
     static func load() -> ClaudeConfig {
@@ -244,6 +247,12 @@ struct ClaudeConfig: Codable, Equatable {
             config.monthlyBudgetUSD = CostTracker.baseLimitUSD
             config.save()
             UserDefaults.standard.set(true, forKey: budgetRuleKey)
+        }
+        // One time: the pause became longer – also for installations that still had the short one stored
+        if !UserDefaults.standard.bool(forKey: longerPauseKey) {
+            config.speechPauseThreshold = max(config.speechPauseThreshold, defaultSpeechPause)
+            config.save()
+            UserDefaults.standard.set(true, forKey: longerPauseKey)
         }
         // Always listening was removed: the app is only called by Back Tap or Siri (no clash with Meta's functions)
         config.wakeWordEnabled = false

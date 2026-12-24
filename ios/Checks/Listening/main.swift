@@ -109,5 +109,24 @@ do {
     check(late.step(callInProgress: false, now: at(600)) == .release, "ten minutes later nobody waits for the rest")
 }
 
+do {
+    print("Pauses while speaking")
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    func said(_ steps: [(TimeInterval, String)], prefix: String = "") -> SpokenCommand {
+        var command = SpokenCommand(prefix: prefix, at: start)
+        steps.forEach { command.update($0.1, at: start.addingTimeInterval($0.0)) }
+        return command
+    }
+    check(said([(0.2, "내일"), (0.5, "내일 오후"), (2.4, "내일 오후 세 시에")]).text == "내일 오후 세 시에", "pause, the text goes on")
+    check(said([(0.2, "내일 오후"), (2.2, "세"), (2.5, "세 시에 회의")]).text == "내일 오후 세 시에 회의", "pause, the recognition starts over")
+    check(said([(0.2, "내일"), (2.0, "세 시에"), (4.0, "회의 넣어 줘")]).text == "내일 세 시에 회의 넣어 줘", "starts over twice")
+    check(said([(0.2, "산업 안전"), (0.5, "산업안전보건법")]).text == "산업안전보건법", "a correction is not kept twice")
+    check(said([(0.2, "네 일"), (0.4, "내일 일정")]).text == "내일 일정", "a quick correction of the first letter")
+    check(said([(0.5, "일정 알려 줘"), (2.0, "")]).text == "일정 알려 줘", "an empty final result takes nothing back")
+    check(said([(0.5, "세 시에")], prefix: " 내일 ").text == "내일 세 시에", "words from before a restart stay in front")
+    check(said([], prefix: "내일").text == "내일" && said([]).text.isEmpty, "nothing more was said")
+    check(said([(1, "내일"), (2, "내일")]).quiet(at: start.addingTimeInterval(3)) == 2, "the same text again is no new word")
+}
+
 print(failures == 0 ? "All listening checks passed" : "\(failures) listening checks FAILED")
 exit(failures == 0 ? 0 : 1)

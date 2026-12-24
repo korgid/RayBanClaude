@@ -194,9 +194,9 @@ final class SessionViewModel: ObservableObject {
     /// Without a reply from Claude, "Thinking" ends after this time
     private let replyTimeout: UInt64 = 180_000_000_000
     /// After a reply, wait this long for a follow-up, then go back to the wake word
-    private let followUpTimeout: TimeInterval = 8
+    private let followUpTimeout: TimeInterval = 15
     /// After the double tap, wait this long for the question (as after "Hey Claude")
-    private let gestureListenTimeout: TimeInterval = 7
+    private let gestureListenTimeout: TimeInterval = 15
     /// Question for the capture button – `VisionIntent` recognizes from it that a photo is needed
     static let gesturePhotoQuestion = "What do you see?"
     static let gesturePhotoQuestionKorean = "지금 보이는 장면 설명해 줘"

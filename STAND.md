@@ -11,6 +11,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 ## Car, glasses and phone calls (branch `claude/claude-style-theme`, 2026-12-24)
 - With a car connected (Bluetooth or CarPlay) the app is heard on the car first; "안경으로 듣기" / "차로 듣기" by voice, button on the main screen, or shortcut/Siri moves it. The choice for the glasses ends when the car is gone or after an hour without use (`ListeningPlace.swift`, `AudioSessionManager.swift`).
 - A call that rings into a conversation pauses it. Declined: the rest is spoken on the device used before. Answered: the app lets go of everything (`CallWatch.swift`, `CallPause`).
+- Waiting longer for the user: 2.5 s pause instead of 1.5, 15 s for the first word instead of 7-8; a recognition that ends early no longer ends the question or loses words (`SpokenCommand.swift`).
 - Checks: `ios/Checks/Listening/main.swift`. Not tested in a real car yet. Whenever the car's own microphone is used, the car shows a phone call - iOS offers no other way.
 
 ## Goal

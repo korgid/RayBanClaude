@@ -203,7 +203,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private var silenceTimer: Timer?
     private var noSpeechTimer: Timer?
     private var standbyRefreshTimer: Timer?
-    private var pauseThreshold: TimeInterval = 1.5
+    private var pauseThreshold: TimeInterval = ClaudeConfig.defaultSpeechPause
     private var pauseHandled = false
     /// Command came via the wake word → only the part after it counts
     private var viaWakeWord = false
@@ -417,7 +417,9 @@ final class SpeechManager: NSObject, ObservableObject {
         listenMode = mode
         routeRestarts = 0
         commandTimeout = noSpeechTimeout
+        commandDeadline = noSpeechTimeout.map { Date().addingTimeInterval($0) }
         commandPrefix = mode == .command ? prefix.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        spokenCommand = SpokenCommand(prefix: commandPrefix)
 
         if !commandPrefix.isEmpty {
             // The sentence has already begun – if nothing more follows, it is sent after the usual pause
@@ -532,7 +534,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private func resumeCommand(heard: String, timeout: TimeInterval?, attempt: Int) {
         guard attempt <= maxRouteRestarts else {
             stopListening()
-            onListeningStopped?(heard.isEmpty ? nil : heard)
+            // What was said is never thrown away: it is sent as it is
+            if heard.isEmpty { onListeningStopped?(nil) } else { onSpeechPause?(heard) }
             return
         }
         do {
@@ -549,6 +552,31 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     private var commandTimeout: TimeInterval?
+    /// Until then the app waits for the first word, also when a recognition gives up earlier
+    private var commandDeadline: Date?
+    private var spokenCommand = SpokenCommand()
+    private let minRemainingWait: TimeInterval = 0.5
+
+    /// The recognition ended by itself in the middle of a question or while waiting for one: go on listening
+    private func continueCommand() {
+        let heard = transcribedText
+        guard heard.isEmpty else {
+            // New words since the last start: that was real speech, not a recognition failing again and again
+            resumeCommand(heard: heard, timeout: nil, attempt: heard == commandPrefix ? routeRestarts + 1 : 1)
+            return
+        }
+        guard let left = commandDeadline?.timeIntervalSinceNow, left > minRemainingWait else {
+            stopListening()
+            onListeningStopped?(nil)
+            return
+        }
+        stopListening()
+        let session = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + routeRestartDelay) { [weak self] in
+            guard let self, self.generation == session, self.listenMode == nil, !self.isSpeaking else { return }
+            self.resumeCommand(heard: "", timeout: max(left - self.routeRestartDelay, self.minRemainingWait), attempt: 1)
+        }
+    }
     private var routeRestarts = 0
     private var bargeRestarts = 0
     private let maxRouteRestarts = 4
@@ -573,13 +601,22 @@ final class SpeechManager: NSObject, ObservableObject {
                 resetSilenceTimer()
             }
         case .command:
-            noSpeechTimer?.invalidate()
-            noSpeechTimer = nil
+            // An empty result is not a word yet: the waiting time goes on
+            if !text.isEmpty {
+                noSpeechTimer?.invalidate()
+                noSpeechTimer = nil
+            }
             let heard = viaWakeWord ? (WakeWord.command(in: text) ?? text) : text
-            transcribedText = [commandPrefix, heard].filter { !$0.isEmpty }.joined(separator: " ")
+            let hadWords = !transcribedText.isEmpty
+            spokenCommand.update(heard)
+            transcribedText = spokenCommand.text
+            if isFinal {
+                // The recognition may close a sentence at the first short pause – the user still gets the full one
+                if hadWords || !transcribedText.isEmpty, spokenCommand.quiet() >= pauseThreshold { handlePause() } else { continueCommand() }
+                return
+            }
             guard !transcribedText.isEmpty else { return }
             resetSilenceTimer()
-            if isFinal { handlePause() }
         case .meeting:
             meetingLastResult = Date()
             transcribedText = text
@@ -648,9 +685,7 @@ final class SpeechManager: NSObject, ObservableObject {
             if listenMode == .meeting { scheduleStandbyRestart() }
             return
         }
-        let heard = transcribedText
-        stopListening()
-        onListeningStopped?(heard.isEmpty ? nil : heard)
+        if pauseHandled { stopListening() } else { continueCommand() }
     }
 
     /// Restart standby with a growing pause if recognition fails repeatedly

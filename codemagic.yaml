@@ -1,0 +1,51 @@
+# Second place to build the iPhone app, for when GitHub has no free Mac (.github/workflows/ios-build.yml does the same).
+# Result: MetaAdventurerClaude_<time>.ipa (unsigned) → install on Windows with Sideloadly. No secrets needed.
+workflows:
+  ios-ipa:
+    name: Meta Adventurer Claude (IPA)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: 26.4 # Swift 6.3+ for the Meta DAT SDK 1.x
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: claude/functions-only
+          include: true
+          source: true
+      cancel_previous_builds: true
+    when:
+      changeset:
+        includes: ["ios/", "codemagic.yaml"]
+    scripts:
+      - name: Checks before the build
+        working_directory: ios
+        script: |
+          set -e
+          S=RayBanClaude/Services
+          run() { name="$1"; shift; xcrun swiftc -swift-version 5 "$@" -o "/tmp/$name"; "/tmp/$name"; }
+          run meeting $S/MeetingSegmenter.swift $S/RecognitionSink.swift $S/MeetingCommands.swift $S/MeetingRecovery.swift $S/MeetingVocabulary.swift Checks/main.swift
+          run calendar $S/CalendarPlanner.swift Checks/Calendar/main.swift
+          run listening $S/ListeningPlace.swift $S/SpokenCommand.swift Checks/Listening/main.swift
+          run handoff $S/TalkHandoff.swift Checks/Handoff/main.swift
+          run places $S/PlacePlanner.swift Checks/Places/main.swift
+      - name: Generate the Xcode project
+        working_directory: ios
+        script: |
+          set -e
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build (unsigned) and package
+        working_directory: ios
+        script: |
+          set -eo pipefail
+          STAMP="$(TZ=Asia/Seoul date +%Y%m%d%H%M)"
+          xcodebuild -project RayBanClaude.xcodeproj -scheme RayBanClaude -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build CURRENT_PROJECT_VERSION="$STAMP" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > build.log 2>&1 \
+            || { grep -E -B2 -A6 "error:" build.log | head -300; exit 1; }
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/RayBanClaude.app Payload/
+          zip -qry "MetaAdventurerClaude_$STAMP.ipa" Payload
+    artifacts:
+      - ios/MetaAdventurerClaude_*.ipa

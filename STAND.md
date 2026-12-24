@@ -69,6 +69,7 @@ New in 2.1.0 (from the branches of 20.10., merged into `main` on 24.10.):
 
 ## Important info
 - Tests/build: `cd channel && bun test` · `cd server && npm run build` · iOS via `ios-build.yml` (XcodeGen from `ios/project.yml`).
+- `codemagic.yaml`: the same iOS build at Codemagic (free Mac minutes), for when GitHub assigns no Mac. Not run yet: needs the user's own Codemagic account.
 - Other workflows: `server-tests.yml`, `windows-installer.yml`, `ios-screenshots.yml`, `vibeworks-check.yml`.
 - Start: `start.cmd` (Claude Code with `--dangerously-load-development-channels`, NOT with `--dangerously-skip-permissions`).
 - Port channel/dashboard: 18790. Data on the PC: `%USERPROFILE%\.claude\channels\raybanclaude` (history 30 days, `.env`).

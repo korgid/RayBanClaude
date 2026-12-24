@@ -313,6 +313,12 @@ final class SpeechManager: NSObject, ObservableObject {
         utterance.voice = AVSpeechSynthesisVoice(identifier: id) ?? Self.chosenVoice(id: "", code: languageCode)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         briefSynthesizer.speak(utterance)
+        // The sample ends → let go of the audio again (a car would go on showing a phone call)
+        Task { [weak self] in
+            repeat { try? await Task.sleep(nanoseconds: 300_000_000) } while self?.briefSynthesizer.isSpeaking == true
+            guard let self, self.listenMode == nil, !self.isSpeaking, !self.meetingMode, !self.audioEngine.isRunning else { return }
+            AudioSessionManager.shared.deactivate()
+        }
     }
 
     func configureElevenLabs(apiKey: String, voiceId: String) {
@@ -409,6 +415,8 @@ final class SpeechManager: NSObject, ObservableObject {
             meetingLastResult = Date()
         }
         listenMode = mode
+        routeRestarts = 0
+        commandTimeout = noSpeechTimeout
         commandPrefix = mode == .command ? prefix.trimmingCharacters(in: .whitespacesAndNewlines) : ""
 
         if !commandPrefix.isEmpty {
@@ -508,10 +516,43 @@ final class SpeechManager: NSObject, ObservableObject {
         rebuildEngine()
         switch mode {
         case .standby, .meeting: enterStandby()
-        case .command: handleRecognitionEnd()
-        case nil: break
+        case .command:
+            if pauseHandled { handleRecognitionEnd() } else { resumeCommand(heard: transcribedText, timeout: commandTimeout, attempt: routeRestarts + 1) }
+        case nil:
+            // The answer is being spoken: go on listening for the user cutting in
+            guard isSpeaking, bargeRequest != nil, bargeRestarts < maxRouteRestarts else { return }
+            bargeRestarts += 1
+            stopBargeListening()
+            startBargeListening()
         }
     }
+
+    /// The sound moved to another device (car ↔ glasses) while a question was being spoken: go on listening there
+    /// with the words heard so far. It used to count as silence and ended the conversation.
+    private func resumeCommand(heard: String, timeout: TimeInterval?, attempt: Int) {
+        guard attempt <= maxRouteRestarts else {
+            stopListening()
+            onListeningStopped?(heard.isEmpty ? nil : heard)
+            return
+        }
+        do {
+            try startListening(mode: .command, noSpeechTimeout: heard.isEmpty ? (timeout ?? wakeCommandTimeout) : nil, prefix: heard)
+            routeRestarts = attempt
+        } catch {
+            // The new microphone needs a moment
+            let session = generation
+            DispatchQueue.main.asyncAfter(deadline: .now() + routeRestartDelay) { [weak self] in
+                guard let self, self.generation == session, self.listenMode == nil, !self.isSpeaking else { return }
+                self.resumeCommand(heard: heard, timeout: timeout, attempt: attempt + 1)
+            }
+        }
+    }
+
+    private var commandTimeout: TimeInterval?
+    private var routeRestarts = 0
+    private var bargeRestarts = 0
+    private let maxRouteRestarts = 4
+    private let routeRestartDelay: TimeInterval = 0.4
 
     private func handleTranscript(_ text: String, isFinal: Bool) {
         switch listenMode {
@@ -699,6 +740,7 @@ final class SpeechManager: NSObject, ObservableObject {
         stopSpeaking()
         isSpeaking = true
         noteSpoken(text)
+        unspoken = [text]
         startBargeListening()
         if let client = elevenLabsClient {
             Task {
@@ -760,6 +802,8 @@ final class SpeechManager: NSObject, ObservableObject {
         if appleSynthesizer.isSpeaking { appleSynthesizer.stopSpeaking(at: .immediate) }
         isSpeaking = false
         stopBargeListening()
+        bargeRestarts = 0
+        unspoken.removeAll()
         spokenReference = ""
         speakToken += 1
         streamOpen = false
@@ -853,7 +897,11 @@ final class SpeechManager: NSObject, ObservableObject {
         cutIn(heard: own.joined(separator: " "))
     }
 
+    /// What was left of the answer when the user cut in
+    private(set) var cutOffText = ""
+
     private func cutIn(heard: String) {
+        cutOffText = unspokenText
         stopSpeaking()
         Chime.shared.play()
         onBargeIn?(heard)
@@ -891,6 +939,7 @@ final class SpeechManager: NSObject, ObservableObject {
         let text = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         noteSpoken(text)
+        unspoken.append(text)
         streamQueue.append(text)
         pumpStream()
     }
@@ -932,6 +981,7 @@ final class SpeechManager: NSObject, ObservableObject {
                     AudioDataPlayer.shared.play(data: audio) { [weak self] in
                         guard let self, self.speakToken == token else { return }
                         self.streamBusy = false
+                        self.sentenceSpoken()
                         self.pumpStream()
                     }
                 } catch {
@@ -954,13 +1004,25 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// One utterance of the iPhone voice ended (stale ones from a stopped answer are not in the set)
     fileprivate func utteranceFinished(_ id: ObjectIdentifier) {
-        guard activeUtterances.remove(id) != nil, activeUtterances.isEmpty else { return }
+        guard activeUtterances.remove(id) != nil else { return }
+        sentenceSpoken()
+        guard activeUtterances.isEmpty else { return }
         if streamOpen || !streamQueue.isEmpty || streamBusy {
             pumpStream()
         } else {
             finishSpeaking()
         }
     }
+
+    /// Sentences of the current answer that have not been spoken to the end, in order
+    private var unspoken: [String] = []
+
+    private func sentenceSpoken() {
+        if !unspoken.isEmpty { unspoken.removeFirst() }
+    }
+
+    /// What is left of the answer (a phone call cuts it off) – ask before `stopSpeaking()`
+    var unspokenText: String { isSpeaking ? unspoken.joined(separator: " ") : "" }
 
     private func finishSpeaking() {
         guard isSpeaking else { return }

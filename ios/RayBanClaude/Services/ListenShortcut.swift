@@ -50,6 +50,34 @@ struct StartListeningIntent: AppIntent {
     }
 }
 
+/// "안경으로 듣기": in the car, move the app from the car to the glasses and listen at once.
+struct ListenOnGlassesIntent: AppIntent {
+    static let title: LocalizedStringResource = "안경으로 듣기"
+    static let description = IntentDescription("차에 연결돼 있어도 안경으로 듣고 말해요. 바로 듣기 시작해요.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AudioSessionManager.shared.choose(.glasses)
+        ShortcutBridge.shared.requestListening()
+        return .result()
+    }
+}
+
+/// "차로 듣기": back to the car.
+struct ListenOnCarIntent: AppIntent {
+    static let title: LocalizedStringResource = "차로 듣기"
+    static let description = IntentDescription("다시 차의 스피커와 마이크로 듣고 말해요. 바로 듣기 시작해요.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AudioSessionManager.shared.choose(.car)
+        ShortcutBridge.shared.requestListening()
+        return .result()
+    }
+}
+
 /// "미리 준비": starts the app in the background without showing it and without touching microphone, audio
 /// or glasses. Put into an automation ("when the glasses connect"), the app is already in memory when it is
 /// called – Back Tap then answers without the launch delay.
@@ -91,6 +119,24 @@ struct ClaudeShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "듣기 시작",
             systemImageName: "mic.fill"
+        )
+        AppShortcut(
+            intent: ListenOnGlassesIntent(),
+            phrases: [
+                "\(.applicationName) 안경으로 듣기",
+                "\(.applicationName) 안경으로 들을게",
+            ],
+            shortTitle: "안경으로 듣기",
+            systemImageName: "eyeglasses"
+        )
+        AppShortcut(
+            intent: ListenOnCarIntent(),
+            phrases: [
+                "\(.applicationName) 차로 듣기",
+                "\(.applicationName) 차로 들을게",
+            ],
+            shortTitle: "차로 듣기",
+            systemImageName: "car.fill"
         )
         AppShortcut(
             intent: PrepareIntent(),

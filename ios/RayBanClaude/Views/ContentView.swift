@@ -95,6 +95,7 @@ struct ContentView: View {
         VStack(spacing: 0) {
             topBar.padding(.horizontal, 16).padding(.top, 4)
             modeSelector.padding(.top, 6)
+            listeningPlaceButton.padding(.horizontal, 16).padding(.top, 6)
             if !viewModel.phoneActions.timers.isEmpty {
                 TimersBar(timers: viewModel.phoneActions.timers) { viewModel.phoneActions.cancel($0) }
                     .padding(.top, 6)
@@ -262,6 +263,35 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tr("Mode ", "모드 ") + mode.title(korean: viewModel.usesKorean) + (isActive ? tr(", active", ", 사용 중") : ""))
+    }
+
+    /// Car or glasses: one tap moves the sound, also in the middle of an answer
+    private var listeningPlaceButton: some View {
+        let onGlasses = viewModel.listeningPlace == .glasses
+        return HStack {
+            Button {
+                haptic(.medium)
+                viewModel.toggleListeningPlace()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: onGlasses ? "eyeglasses" : "car.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.hudCyan)
+                    Text(onGlasses ? tr("In the car: glasses", "차에서: 안경으로 듣기") : tr("In the car: car", "차에서: 차로 듣기"))
+                        .font(.hudMono(12, weight: .semibold))
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.hudMuted)
+                }
+                .foregroundStyle(Color.hudInk)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 40)
+                .hudPanel(border: onGlasses ? .hudCyan : .hudLineStrong)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(onGlasses ? tr("Switches to the car", "누르면 차로 바꿔요") : tr("Switches to the glasses", "누르면 안경으로 바꿔요"))
+            Spacer(minLength: 0)
+        }
     }
 
     private var quickActionBar: some View {

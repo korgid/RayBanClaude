@@ -440,7 +440,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Ray-Ban Meta", "Meta 안경"))
         } footer: {
-            Text(tr("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image.", "한 번만 등록하면 돼요. 등록할 때 Meta AI 앱이 열려 확인을 받아요. 그 뒤로는 안경의 카메라·마이크·스피커를 먼저 쓰고, 아이폰은 보조로만 써요. 안경 카메라는 영상이 필요한 질문을 할 때만 켜져요."))
+            Text(tr("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. With a car connected, the car comes first until you say “listen on the glasses” or tap the button on the main screen; after an hour without use the car comes first again.", "한 번만 등록하면 돼요. 등록할 때 Meta AI 앱이 열려 확인을 받아요. 그 뒤로는 안경의 카메라·마이크·스피커를 먼저 쓰고, 아이폰은 보조로만 써요. 안경 카메라는 영상이 필요한 질문을 할 때만 켜져요. 차에 연결되면 처음에는 차로 들려요. “안경으로 듣기”라고 말하거나 첫 화면의 버튼을 누르면 안경으로 바뀌고, 1시간 동안 쓰지 않으면 다시 차부터 시작해요."))
         }
     }
 

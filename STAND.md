@@ -8,6 +8,11 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Route to a calendar entry: KakaoNavi through Kakao's SDK when the native app key is entered in Settings, otherwise KakaoMap.
 - Checks: `ios/Checks/Calendar/main.swift`, run by `ios-build.yml` before the app is compiled. Not tested on real hardware yet.
 
+## Car, glasses and phone calls (branch `claude/claude-style-theme`, 2026-12-24)
+- With a car connected (Bluetooth or CarPlay) the app is heard on the car first; "안경으로 듣기" / "차로 듣기" by voice, button on the main screen, or shortcut/Siri moves it. The choice for the glasses ends when the car is gone or after an hour without use (`ListeningPlace.swift`, `AudioSessionManager.swift`).
+- A call that rings into a conversation pauses it. Declined: the rest is spoken on the device used before. Answered: the app lets go of everything (`CallWatch.swift`, `CallPause`).
+- Checks: `ios/Checks/Listening/main.swift`. Not tested in a real car yet. Whenever the car's own microphone is used, the car shows a phone call - iOS offers no other way.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request – no continuous filming; a photo only when the question needs one.

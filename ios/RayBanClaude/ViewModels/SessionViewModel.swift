@@ -217,6 +217,8 @@ final class SessionViewModel: ObservableObject {
             self?.receivedActivity = true
         }
         setupMeeting()
+        AudioSessionManager.shared.onPlaceChanged = { [weak self] in self?.refreshListeningPlace() }
+        callWatch.onChange = { [weak self] connected in self?.callChanged(connected: connected) }
         // "듣기 시작" shortcut (Action button, Back Tap, Siri)
         ShortcutBridge.shared.attach { [weak self] in self?.listenFromShortcut() }
         ShortcutBridge.shared.sleepHandler = { [weak self] in self?.sleepFromShortcut() }
@@ -233,6 +235,188 @@ final class SessionViewModel: ObservableObject {
 
     /// The app's interface language follows the speech language
     var usesKorean: Bool { config.speechLanguage.hasPrefix("ko") }
+
+    // MARK: - Car or glasses
+
+    /// Where the app is heard while a car is connected (shown on the button)
+    @Published private(set) var listeningPlace = AudioSessionManager.shared.place
+
+    /// The choice for the glasses runs out by itself – then the button shows the car again
+    func refreshListeningPlace() {
+        let place = AudioSessionManager.shared.place
+        if place != listeningPlace { listeningPlace = place }
+    }
+
+    /// Button on the screen: a running answer or question goes on, only on the other device
+    func toggleListeningPlace() {
+        let wanted: ListeningPlace = AudioSessionManager.shared.place == .car ? .glasses : .car
+        let result = AudioSessionManager.shared.choose(wanted)
+        refreshListeningPlace()
+        guard case .selected = result else {
+            notice = switchText(result, wanted: wanted, arrived: true)
+            return
+        }
+        Task {
+            let arrived = await AudioSessionManager.shared.settle()
+            notice = switchText(result, wanted: wanted, arrived: arrived)
+            // Heard on the new device: proof that the switch worked
+            if arrived, state == .listening { Chime.shared.play() }
+        }
+    }
+
+    /// By voice: switch, wait until the other device is really there, and say it there
+    private func switchListening(to wanted: ListeningPlace, spoken: String) async {
+        let rest = cutInRest
+        cutInRest = ""
+        transcript.append(TranscriptMessage(role: .user, text: spoken))
+        let text = await performSwitch(to: wanted)
+        transcript.append(TranscriptMessage(role: .system, text: "🔈 \(text)"))
+        // Said into an answer: the answer goes on, now on the other device
+        speakInSentences([text, rest].filter { !$0.isEmpty }.joined(separator: " "))
+    }
+
+    /// Sentence by sentence, so that after the next interruption only the rest is left, not the whole text
+    private func speakInSentences(_ text: String) {
+        guard !callWatch.inProgress else {
+            if callPause == nil { goIdle() }
+            return
+        }
+        var buffer = text
+        streamSpeaking = false
+        SentenceSplitter.takeSentences(from: &buffer).forEach { speakStreamed($0) }
+        let last = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !last.isEmpty { speakStreamed(last) }
+        streamSpeaking = false
+        speechManager.endStream()
+    }
+
+    private func performSwitch(to wanted: ListeningPlace) async -> String {
+        let result = AudioSessionManager.shared.choose(wanted)
+        refreshListeningPlace()
+        var arrived = true
+        if case .selected = result { arrived = await AudioSessionManager.shared.settle() }
+        return switchText(result, wanted: wanted, arrived: arrived)
+    }
+
+    private func switchText(_ result: AudioSessionManager.SwitchResult, wanted: ListeningPlace, arrived: Bool) -> String {
+        let glasses = wanted == .glasses
+        switch result {
+        case .selected where !arrived:
+            return tr("The iPhone did not switch. I stay on \(AudioSessionManager.shared.currentRouteLabel).",
+                      "아이폰이 소리를 옮기지 못했어요. 지금은 \(AudioSessionManager.shared.currentRouteLabel)로 들려요.")
+        case .selected, .stored:
+            return glasses ? tr("Now on the glasses.", "안경으로 들려 드릴게요.") : tr("Now on the car.", "차로 들려 드릴게요.")
+        case .glassesMissing:
+            return tr("The glasses are not connected, so nothing was changed.", "안경이 연결되어 있지 않아 바꾸지 못했어요.")
+        case .carMissing:
+            return tr("No car is connected, so nothing was changed.", "연결된 차가 없어 그대로 들려 드려요.")
+        case .afterMeeting:
+            return glasses ? tr("After the meeting I will be on the glasses.", "회의듣기가 끝나면 안경으로 들려 드릴게요.")
+                : tr("After the meeting I will be on the car.", "회의듣기가 끝나면 차로 들려 드릴게요.")
+        }
+    }
+
+    /// What was left of the answer when the user cut in – read on after "안경으로 듣기"
+    private var cutInRest = ""
+
+    // MARK: - Phone calls
+
+    private let callWatch = CallWatch()
+    /// A conversation waiting for the end of a ringing call
+    private var callPause: CallPause?
+    private var callTask: Task<Void, Never>?
+    private var callBackgroundTask = UIBackgroundTaskIdentifier.invalid
+    private static let callCheckStep: UInt64 = 300_000_000
+    /// After a declined call iOS needs a moment before it gives the audio back: tried this often (× 300 ms)
+    private static let callResumeTries = 20
+
+    /// iOS took the audio away in the middle of a conversation: keep what is left until it is clear what it was
+    private func pauseForCall() {
+        guard callPause == nil else { return }
+        callPause = CallPause(startedAt: Date(), rest: speechManager.unspokenText, wasListening: speechManager.listenMode == .command)
+        callPause?.noteCalls(ringingOrActive: callWatch.inProgress, connected: callWatch.isConnected)
+        streamSpeaking = false
+        Chime.shared.stopWorkingBeep()
+        speechManager.stopSpeaking()
+        speechManager.releaseMicrophone()
+        state = isProcessing ? .thinking : .idle
+        // With the iPhone locked iOS would put the app to sleep while it rings
+        callBackgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
+            Task { @MainActor in self?.endCallBackgroundTask() }
+        }
+        followCall()
+    }
+
+    private func endCallBackgroundTask() {
+        guard callBackgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(callBackgroundTask)
+        callBackgroundTask = .invalid
+    }
+
+    private func callChanged(connected: Bool) {
+        guard callPause != nil else { return }
+        callPause?.noteCalls(ringingOrActive: true, connected: connected)
+        followCall()
+    }
+
+    private func followCall() {
+        guard callTask == nil else { return }
+        callTask = Task { [weak self] in
+            await self?.waitForCallEnd()
+            self?.callTask = nil
+            self?.endCallBackgroundTask()
+        }
+    }
+
+    private func waitForCallEnd() async {
+        var tries = 0
+        while var pause = callPause {
+            pause.noteCalls(ringingOrActive: callWatch.inProgress, connected: callWatch.isConnected)
+            callPause = pause
+            switch pause.step(callInProgress: callWatch.inProgress, now: Date()) {
+            case .wait:
+                tries = 0
+            case .release:
+                releaseEverything() // also forgets the pause
+                return
+            case .resume:
+                tries += 1
+                // The first look comes right after the call: give iOS one step to restore the audio
+                if tries > 1, (try? AudioSessionManager.shared.configureForVoiceChat()) != nil {
+                    if await continueAfterCall() { return }
+                    tries = 0 // the next call is already ringing
+                }
+                if tries > Self.callResumeTries {
+                    releaseEverything()
+                    return
+                }
+            }
+            try? await Task.sleep(nanoseconds: Self.callCheckStep)
+        }
+    }
+
+    /// Declined: back to the device the user was listening on – iOS itself comes back on the car – and go on there.
+    /// Returns false if another call came in meanwhile
+    private func continueAfterCall() async -> Bool {
+        _ = await AudioSessionManager.shared.settle()
+        guard let pause = callPause else { return true }
+        guard !callWatch.inProgress else { return false }
+        callPause = nil
+        // Sentences that arrived while it rang follow what was left before
+        let arrived = isProcessing ? SentenceSplitter.takeSentences(from: &streamBuffer) : []
+        let rest = ([pause.rest] + arrived).filter { !$0.isEmpty }.joined(separator: " ")
+        if !rest.isEmpty {
+            let text = tr("Going on. ", "이어서 말씀드릴게요. ") + rest
+            if isProcessing { speakStreamed(text) } else { speakInSentences(text) }
+        } else if isProcessing {
+            state = .thinking // the answer is still on its way and will be spoken as usual
+        } else if pause.wasListening {
+            listenWithChime()
+        } else {
+            releaseEverything()
+        }
+        return true
+    }
 
     // MARK: - Meeting briefing
 
@@ -729,6 +913,11 @@ final class SessionViewModel: ObservableObject {
         NotificationCenter.default.publisher(for: .audioInterruptionBegan)
             .sink { [weak self] _ in
                 guard let self else { return }
+                // In the middle of a conversation it may be a call that the user declines – then it goes on afterwards
+                if !self.meeting.isActive, self.callPause != nil || self.isProcessing || self.speechManager.isSpeaking || self.speechManager.listenMode == .command {
+                    self.pauseForCall()
+                    return
+                }
                 self.speechManager.stopListening()
                 self.speechManager.stopSpeaking()
                 // Another app took the audio (music, a call): step back until it is done – do not fight for it
@@ -746,7 +935,7 @@ final class SessionViewModel: ObservableObject {
         // After a call or similar, listen for the wake word again
         NotificationCenter.default.publisher(for: .audioInterruptionEnded)
             .sink { [weak self] _ in
-                guard let self else { return }
+                guard let self, self.callPause == nil else { return } // `followCall` goes on with the conversation
                 if self.musicYield { self.leaveMusicYield() } else { self.goIdle() }
             }
             .store(in: &cancellables)
@@ -889,6 +1078,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Say a short notice and wait until it has been spoken to the end
     private func sayAndWait(_ text: String) async {
+        guard !callWatch.inProgress else { return }
         speechManager.sayBriefly(text)
         var tries = 0
         repeat {
@@ -1001,6 +1191,7 @@ final class SessionViewModel: ObservableObject {
     /// "Only when called": between conversations the app holds nothing – no microphone, no audio session,
     /// no glasses session. Music, touchpad and the Meta AI app then work as if this app were not there.
     private func releaseEverything() {
+        callPause = nil
         resumeMusicAfterTalk = false
         musicYield = false
         Chime.shared.stopWorkingBeep()
@@ -1026,10 +1217,11 @@ final class SessionViewModel: ObservableObject {
             }
         case .active:
             Task { await phoneActions.refreshTimers() }
+            refreshListeningPlace()
             phoneActions.calendar.refresh() // new Google entries are there when the question comes
             refreshReinstallReminder()
             // If the glasses were released before suspending, the gestures come back now
-            if !speechManager.isSpeaking, !speechManager.isListening, state != .disconnected { goIdle() }
+            if callPause == nil, !speechManager.isSpeaking, !speechManager.isListening, state != .disconnected { goIdle() }
         default:
             break
         }
@@ -1177,6 +1369,13 @@ final class SessionViewModel: ObservableObject {
     }
 
     func startListening(noSpeechTimeout: TimeInterval? = nil) {
+        // A phone call has priority: the app neither listens in nor takes the audio
+        guard !callWatch.inProgress else {
+            notice = tr("Not during a phone call", "통화 중에는 듣지 않아요")
+            if callPause == nil { goIdle() }
+            return
+        }
+        callPause = nil
         takeAudio()
         do {
             try speechManager.startListening(mode: .command, noSpeechTimeout: noSpeechTimeout)
@@ -1186,6 +1385,17 @@ final class SessionViewModel: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
             goIdle()
+        }
+    }
+
+    /// Listen, and chime once the sound has reached the device it belongs on. Played earlier, the chime was heard
+    /// on the car (or not at all) while the voice link to the glasses was still opening.
+    private func listenWithChime() {
+        startListening(noSpeechTimeout: gestureListenTimeout)
+        guard state == .listening else { return }
+        Task {
+            _ = await AudioSessionManager.shared.settle()
+            if state == .listening { Chime.shared.play() }
         }
     }
 
@@ -1286,6 +1496,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func askAboutStall() {
+        guard callPause == nil, !callWatch.inProgress else { return } // asked after the call, if still needed
         stallAsked = true
         stallAnswerPending = true
         Chime.shared.stopWorkingBeep()
@@ -1305,6 +1516,11 @@ final class SessionViewModel: ObservableObject {
     // MARK: - Cutting in
 
     private func handleBargeIn(_ heard: String) {
+        cutInRest = speechManager.cutOffText
+        if isProcessing, !stallAnswerPending, !cutInRest.isEmpty {
+            // The answer was still being written and stops here
+            cutInRest += tr(" That is as far as I got.", " 여기까지 답하던 중이었어요. 나머지는 다시 물어봐 주세요.")
+        }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         // The rest of an answer that is still being written is not needed any more – except when the user is
         // just answering "종료할까요?" (then "아니" must keep the request alive)
@@ -1338,8 +1554,11 @@ final class SessionViewModel: ObservableObject {
             speechManager.stopSpeaking()
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             // No spoken notice (it cost three seconds): the chime alone says "I'm listening – speak now"
-            if !meeting.isActive, !isProcessing, state != .listening { Chime.shared.play() }
-            startListening(noSpeechTimeout: gestureListenTimeout)
+            if !meeting.isActive, !isProcessing, state != .listening {
+                listenWithChime()
+            } else {
+                startListening(noSpeechTimeout: gestureListenTimeout)
+            }
         }
     }
 
@@ -1416,6 +1635,12 @@ final class SessionViewModel: ObservableObject {
 
     private func handleUserSpeech(_ spoken: String) async {
         lastCommandText = spoken
+        // "안경으로 듣기" / "차로 듣기": done here at once, without asking Claude
+        if let place = ListeningPlanner.command(in: spoken) {
+            await switchListening(to: place, spoken: spoken)
+            return
+        }
+        cutInRest = ""
         var text = spoken
         // Answer to "API 요금이 한도를 초과할 수 있습니다. 사용할까요?"
         if let held = heldQuestion {
@@ -1658,6 +1883,23 @@ final class SessionViewModel: ObservableObject {
                 streamSpeaking = false
                 return
             }
+            if callPause != nil {
+                // A call is ringing: the answer waits for it (see continueAfterCall)
+                let rest = [callPause?.rest ?? "", answer.streamed ? streamBuffer : answer.text, alert ?? ""]
+                callPause?.rest = rest.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " ")
+                streamBuffer = ""
+                streamSpeaking = false
+                return
+            }
+            if callWatch.inProgress {
+                streamBuffer = ""
+                streamSpeaking = false
+                transcript.append(TranscriptMessage(role: .system, text: tr(
+                    "📞 You are on the phone – the answer is only written down here. Ask for it after the call.",
+                    "📞 통화 중이라 답을 소리 없이 적어 두었어요. 통화가 끝난 뒤 “방금 답 읽어 줘”라고 하세요.")))
+                goIdle()
+                return
+            }
             if streamSpeaking {
                 // The first sentences are already being spoken – add the rest and close the stream
                 if answer.streamed {
@@ -1694,6 +1936,7 @@ final class SessionViewModel: ObservableObject {
     private func handleAnswerDelta(_ text: String) {
         guard isProcessing, processingRoute == .direct, !silentAnswer else { return }
         streamBuffer += text
+        guard callPause == nil, !callWatch.inProgress else { return } // kept until the call is over
         for sentence in SentenceSplitter.takeSentences(from: &streamBuffer) { speakStreamed(sentence) }
     }
 
@@ -1712,6 +1955,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Speak what is left in the buffer even without a sentence end (end of the answer, or a tool starts)
     private func flushAnswerBuffer() {
+        guard callPause == nil, !callWatch.inProgress else { return }
         let rest = streamBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
         streamBuffer = ""
         guard !rest.isEmpty else { return }
@@ -1800,6 +2044,13 @@ final class SessionViewModel: ObservableObject {
             modeManager.setActiveMode(mode)
             // The mode's instructions go out with the next question by themselves (the mode has changed)
             return DirectClaudeClient.ToolOutput(text: "The mode is now “\(mode.title(korean: usesKorean))”. Confirm in one short sentence.")
+        case "audio_output":
+            guard let place = (input["place"] as? String).flatMap(ListeningPlace.init(rawValue:)) else {
+                return DirectClaudeClient.ToolOutput(text: "Unknown place – there are glasses and car", isError: true)
+            }
+            let text = await performSwitch(to: place)
+            transcript.append(TranscriptMessage(role: .system, text: "🔈 \(text)"))
+            return DirectClaudeClient.ToolOutput(text: text)
         case "usage_report":
             return DirectClaudeClient.ToolOutput(text: costTracker.summary(korean: usesKorean, budgetUSD: config.monthlyBudgetUSD))
         case "remember":
@@ -1903,6 +2154,11 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func speak(_ text: String, audioPath: String?, audioData: Data? = nil) {
+        // Never into a phone call – the text is in the transcript
+        guard !callWatch.inProgress else {
+            if callPause == nil { goIdle() }
+            return
+        }
         takeAudio()
         Chime.shared.stopWorkingBeep()
         speechManager.stopListening()

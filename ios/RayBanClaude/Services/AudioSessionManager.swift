@@ -38,13 +38,19 @@ final class AudioSessionManager {
         if !alreadyConfigured {
             try session.setCategory(.playAndRecord, mode: mode, options: wanted)
         }
+        // Say before switching on which device is wanted: otherwise iOS opens the last one first, and the car
+        // shows a phone call for a moment although the sound belongs on the glasses
+        if !sessionActive { routeToBluetoothMicIfAvailable() }
         try session.setActive(true)
         sessionActive = true
+        interrupted = false
+        if place == .glasses { UserDefaults.standard.set(Date(), forKey: Self.placeUsedKey) }
         routeToBluetoothMicIfAvailable()
         recheckRouteSoon()
     }
 
     /// Order for microphone and speaker: Ray-Ban Meta → other Bluetooth headset → iPhone.
+    /// With a car connected the car comes first, until the user asks for the glasses (`choose`).
     /// With Bluetooth voice connections (HFP), the speaker automatically follows the microphone.
     func routeToBluetoothMicIfAvailable() {
         let session = AVAudioSession.sharedInstance()
@@ -59,19 +65,95 @@ final class AudioSessionManager {
             return
         }
 
-        // 1. The glasses always take priority – also over car, AirPods & co.
-        if let glasses = inputs.first(where: isGlasses) {
-            rememberGlasses(glasses)
-            if current?.uid != glasses.uid { setPreferred(glasses, in: session) }
+        if let glasses = inputs.first(where: isGlasses) { rememberGlasses(glasses) }
+        guard let target = ListeningPlanner.target(available: inputs.map(device), current: current.map(device), place: place) else {
+            print("[Audio] No glasses and no Bluetooth microphone – using the iPhone")
             return
         }
-        // 2. Otherwise another Bluetooth headset, if one is already active or available
-        if let current, Self.isBluetooth(current) { return }
-        if let headset = inputs.first(where: { $0.portType == .bluetoothHFP }) ?? inputs.first(where: { $0.portType == .bluetoothLE }) {
-            setPreferred(headset, in: session)
-            return
+        guard current?.uid != target.id, let port = inputs.first(where: { $0.uid == target.id }) else { return }
+        setPreferred(port, in: session)
+    }
+
+    // MARK: - Car or glasses
+
+    private static let placeKey = "RayBanClaudeListeningPlace"
+    private static let placeUsedKey = "RayBanClaudeListeningPlaceUsed"
+    /// The choice changed or has run out (called on the main thread)
+    var onPlaceChanged: (() -> Void)?
+
+    /// Where the user wants to hear the app in the car – every ride starts with the car
+    var place: ListeningPlace {
+        let defaults = UserDefaults.standard
+        return ListeningPlanner.place(stored: defaults.string(forKey: Self.placeKey).flatMap(ListeningPlace.init(rawValue:)),
+                                      lastUsed: defaults.object(forKey: Self.placeUsedKey) as? Date, now: Date())
+    }
+
+    enum SwitchResult {
+        /// Selected; `settle()` tells whether iOS really went there
+        case selected
+        /// Nothing is open right now: it counts from the next conversation on
+        case stored
+        case glassesMissing
+        case carMissing
+        /// A meeting is heard through the iPhone microphone; the choice counts afterwards
+        case afterMeeting
+    }
+
+    @discardableResult
+    func choose(_ wanted: ListeningPlace) -> SwitchResult {
+        guard sessionActive, !interrupted, !meetingMic else {
+            store(wanted)
+            return meetingMic ? .afterMeeting : .stored
         }
-        print("[Audio] No glasses and no Bluetooth microphone – using the iPhone")
+        let kinds = (AVAudioSession.sharedInstance().availableInputs ?? []).map { device($0).kind }
+        // What is not there cannot be chosen – the old choice stays
+        if wanted == .glasses, !kinds.contains(.glasses) { return .glassesMissing }
+        if wanted == .car, !kinds.contains(.car) { return .carMissing }
+        store(wanted)
+        routeToBluetoothMicIfAvailable()
+        return .selected
+    }
+
+    private func store(_ wanted: ListeningPlace) {
+        UserDefaults.standard.set(wanted.rawValue, forKey: Self.placeKey)
+        UserDefaults.standard.set(Date(), forKey: Self.placeUsedKey)
+        DispatchQueue.main.async { [weak self] in self?.onPlaceChanged?() }
+    }
+
+    /// Waits until the sound is where it belongs (a Bluetooth voice link takes a moment to open); false = iOS did not go there
+    func settle() async -> Bool {
+        for step in 0..<Self.settleTries {
+            if isOnTarget { return true }
+            if step % Self.settleRetryEvery == Self.settleRetryEvery - 1 { routeToBluetoothMicIfAvailable() }
+            try? await Task.sleep(nanoseconds: Self.settleStep)
+        }
+        return isOnTarget
+    }
+
+    private static let settleTries = 20
+    private static let settleRetryEvery = 5
+    private static let settleStep: UInt64 = 100_000_000
+
+    private var isOnTarget: Bool {
+        if meetingMic { return true }
+        let session = AVAudioSession.sharedInstance()
+        let current = session.currentRoute.inputs.first
+        let target = ListeningPlanner.target(available: (session.availableInputs ?? []).map(device), current: current.map(device), place: place)
+        return target == nil || target?.id == current?.uid
+    }
+
+    private func device(_ port: AVAudioSessionPortDescription) -> ListeningPlanner.Device {
+        let kind: ListeningPlanner.Kind
+        if isGlasses(port) {
+            kind = .glasses
+        } else if port.portType == .carAudio {
+            kind = .car
+        } else if port.portType == .bluetoothHFP {
+            kind = ListeningPlanner.kindOfVoiceDevice(name: port.portName)
+        } else {
+            kind = port.portType == .bluetoothLE ? .headset : .phone
+        }
+        return ListeningPlanner.Device(id: port.uid, kind: kind)
     }
 
     // MARK: - Recognizing the glasses (name, name from the Meta app, remembered port)
@@ -80,6 +162,8 @@ final class AudioSessionManager {
     private static let glassesHintKey = "RayBanClaudeGlassesNameHint"
     private static let settleDelay: TimeInterval = 0.6
     private var sessionActive = false
+    /// A call or another app has the audio – until it is given back, the app chooses no devices
+    private var interrupted = false
 
     /// Name of the glasses as the Meta SDK reports it – kept, because the SDK session is only open for photos
     var glassesNameHint: String? {
@@ -96,6 +180,7 @@ final class AudioSessionManager {
         if port.uid == UserDefaults.standard.string(forKey: Self.glassesUIDKey) { return true }
         guard let hint = glassesNameHint?.lowercased() else { return false }
         let name = port.portName.lowercased()
+        guard !name.isEmpty else { return false }
         return name.contains(hint) || hint.contains(name)
     }
 
@@ -108,7 +193,9 @@ final class AudioSessionManager {
     /// The car often grabs the route a moment after activation – look once more when things have settled
     private func recheckRouteSoon() {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay) { [weak self] in
-            guard let self, self.sessionActive else { return }
+            guard let self, self.sessionActive, !self.interrupted else { return }
+            let around = (AVAudioSession.sharedInstance().availableInputs ?? []).map(self.device)
+            if self.place == .glasses, ListeningPlanner.rideIsOver(available: around) { self.store(.car) }
             self.routeToBluetoothMicIfAvailable()
         }
     }
@@ -119,6 +206,10 @@ final class AudioSessionManager {
         let route = session.currentRoute
         if meetingMic { return nil } // the iPhone microphone is wanted there
         if route.inputs.contains(where: isGlasses) { return nil }
+        if let car = route.inputs.first(where: { device($0).kind == .car }), (session.availableInputs ?? []).contains(where: isGlasses) {
+            return tr("Sound is on the car (\(car.portName)). Say “listen on the glasses” to switch.",
+                      "차(\(car.portName))로 들려 드려요. “안경으로 듣기”라고 하면 안경으로 바뀌어요.")
+        }
         let outputs = route.outputs.map(\.portName).joined(separator: ", ")
         let around = (session.availableInputs ?? []).filter { $0.portType != .builtInMic }.map(\.portName)
         let foreign = route.outputs.contains { $0.portType != .builtInSpeaker && $0.portType != .builtInReceiver }
@@ -163,6 +254,7 @@ final class AudioSessionManager {
         let route = AVAudioSession.sharedInstance().currentRoute
         guard let input = route.inputs.first else { return "–" }
         if isGlasses(input) { return tr("Glasses (\(input.portName))", "안경 (\(input.portName))") }
+        if device(input).kind == .car { return tr("Car (\(input.portName))", "차 (\(input.portName))") }
         return Self.isBluetooth(input) ? input.portName : "iPhone"
     }
 
@@ -186,9 +278,9 @@ final class AudioSessionManager {
         guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
         // Between conversations the app holds nothing – then routes are none of its business
-        guard sessionActive else { return }
-        // Glasses (back) or route changed externally → take the glasses back
-        if reason == .newDeviceAvailable || reason == .override || reason == .routeConfigurationChange {
+        guard sessionActive, !interrupted else { return }
+        // Glasses or car (back), one of them gone, or route changed externally → back to the wanted device
+        if [.newDeviceAvailable, .oldDeviceUnavailable, .override, .routeConfigurationChange].contains(reason) {
             routeToBluetoothMicIfAvailable()
         }
     }
@@ -198,11 +290,14 @@ final class AudioSessionManager {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
+            interrupted = true
             NotificationCenter.default.post(name: .audioInterruptionBegan, object: nil)
         case .ended:
             let optionsRaw = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             if AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume) {
-                try? configureForVoiceChat()
+                // Only if the app still holds the audio. After a call it used to be switched on again although the
+                // conversation was over – the car then showed a phone call that did not exist
+                if sessionActive { try? configureForVoiceChat() }
                 NotificationCenter.default.post(name: .audioInterruptionEnded, object: nil)
             }
         @unknown default:

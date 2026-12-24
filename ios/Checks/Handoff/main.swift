@@ -1,0 +1,75 @@
+import Foundation
+
+// Checks for handing conversations to the Claude app: the real app code (TalkHandoff.swift), run before every build.
+
+var failures = 0
+
+func check(_ ok: Bool, _ what: String) {
+    print(ok ? "  ok    \(what)" : "  FAIL  \(what)")
+    if !ok { failures += 1 }
+}
+
+print("What counts as \"talk to Claude\"")
+for yes in ["클로드랑 대화할래", "클로드와 대화", "클로드 앱 열어 줘", "클로드 불러 줘", "대화 시작", "대화하자.", "클로드한테 넘겨 줘", "클로드랑 얘기할래", "open Claude"] {
+    check(TalkHandoff.asksToTalk(yes), "yes: \(yes)")
+}
+for no in ["", "안경 클로드 불러 줘", "대화 종료", "클로드 대화 그만", "클로드가 뭐야", "회의듣기 시작", "집으로 가자", "유튜브 틀어 줘",
+           "내일 3시 회의 넣어 줘", "클로드 대화 기록 보여 줘", "클로드랑 대화하지 마", "김 부장님과 대화한 내용 메모해 줘",
+           "클로드 시스템 도입 회의를 다음 주에 열어야 한다고 메모해 줘", "대화", "클로드"] {
+    check(!TalkHandoff.asksToTalk(no), "no: \(no)")
+}
+
+print("Microphone after a function")
+check(!TalkHandoff.keepsListening(after: "카카오내비로 안내할게요.", waiting: false, photo: false), "done: let go")
+check(!TalkHandoff.keepsListening(after: "", waiting: false, photo: false), "nothing said: let go")
+check(TalkHandoff.keepsListening(after: "어떤 재생목록을 재생할까요?", waiting: false, photo: false), "asked back: listen")
+check(TalkHandoff.keepsListening(after: "내일 3시 회의예요. 저장할까요?\" ", waiting: false, photo: false), "question before a quote and a blank: listen")
+check(TalkHandoff.keepsListening(after: "읽어 드렸어요.", waiting: true, photo: false), "entry or card open: listen")
+check(TalkHandoff.keepsListening(after: "소화기예요.", waiting: false, photo: true), "photo: a follow-up is possible")
+
+print("Links")
+let link = TalkHandoff.shortcutURL(name: " 클로드시작 ")
+let parts = link.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+func value(_ name: String) -> String? { parts?.queryItems?.first { $0.name == name }?.value }
+check(link?.scheme == "shortcuts" && link?.host == "x-callback-url" && link?.path == "/run-shortcut", "runs a shortcut")
+check(value("name") == "클로드시작", "Korean name arrives unchanged")
+check(value("x-error") == "raybanclaude://claude-talk-failed", "an error comes back to this app")
+check(value("x-success") == nil, "success must not pull this app back in front")
+check(link?.absoluteString.unicodeScalars.allSatisfy { $0.isASCII } == true, "link is plain ASCII")
+let odd = TalkHandoff.shortcutURL(name: "A&B=1 #2?+").flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+check(odd?.queryItems?.first { $0.name == "name" }?.value == "A&B=1 #2?+" && odd?.queryItems?.count == 2, "special characters stay in the name")
+check(TalkHandoff.shortcutURL(name: "  ") == nil, "no name: no link")
+check(URL(string: "raybanclaude://claude-talk-failed?errorMessage=x")?.host == TalkHandoff.failedHost, "error link is recognized")
+check(TalkHandoff.appURL != nil && TalkHandoff.appLink != nil, "direct links are valid")
+
+print("Did it lead to Claude?")
+let start = Date(timeIntervalSince1970: 1_000)
+func later(_ s: TimeInterval) -> Date { start.addingTimeInterval(s) }
+var go = TalkHandoff(startedAt: start)
+check(!go.isBounce(.front, at: later(1)), "never left the screen: no return")
+go.leftScreen = true
+check(go.isBounce(.front, at: later(3)), "in front again after 3 s: did not lead to Claude")
+check(!go.isBounce(.front, at: later(20)), "back after 20 s: the user came back")
+check(go.isBounce(.listening, at: later(4)), "shortcut listens in this app: a circle")
+check(!go.isBounce(.listening, at: later(30)), "called after 30 s: a normal call")
+check(go.isBounce(.error, at: later(30)), "late error still counts")
+check(!go.isBounce(.error, at: later(3_600)), "an hour old: nothing to do with it")
+check(!go.isBounce(.listening, at: later(-5)), "clock set back: ignored")
+
+print("Trust in the shortcut")
+var trust = ShortcutTrust()
+check(trust.usable("클로드시작"), "fresh: used")
+trust.bounced("클로드시작", way: .front)
+check(trust.usable("클로드시작"), "one quick return: tried again")
+trust.bounced("클로드시작", way: .listening)
+check(!trust.usable("클로드시작"), "two in a row: skipped")
+check(trust.usable("대화 시작"), "another name: used")
+trust.bounced("대화 시작", way: .front)
+check(trust.usable("대화 시작"), "the count starts anew for another name")
+trust.reset()
+check(trust.usable("클로드시작"), "after a reset: used again")
+trust.bounced("클로드시작", way: .error)
+check(!trust.usable("클로드시작"), "an error counts at once")
+
+print(failures == 0 ? "All handoff checks passed" : "\(failures) handoff check(s) FAILED")
+exit(failures == 0 ? 0 : 1)

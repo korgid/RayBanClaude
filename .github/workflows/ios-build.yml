@@ -60,6 +60,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/ListeningPlace.swift RayBanClaude/Services/SpokenCommand.swift Checks/Listening/main.swift -o "$RUNNER_TEMP/listening-checks"
           "$RUNNER_TEMP/listening-checks"
 
+      - name: Checks for handing conversations to the Claude app
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/TalkHandoff.swift Checks/Handoff/main.swift -o "$RUNNER_TEMP/handoff-checks"
+          "$RUNNER_TEMP/handoff-checks"
+
       - name: Checks for home, work and places nearby
         working-directory: ios
         run: |

@@ -1053,6 +1053,16 @@ final class SessionViewModel: ObservableObject {
                 self.goIdle()
                 return
             }
+            // Functions only: done means done – unless the app itself is waiting for an answer
+            if self.config.talkInClaude {
+                let waiting = self.phoneActions.calendar.hasPendingEntry || self.phoneActions.confirmation != nil || self.heldQuestion != nil
+                guard self.canTalk, TalkHandoff.keepsListening(after: self.lastAnswer, waiting: waiting, photo: self.photoInTurn) else {
+                    self.goIdle()
+                    return
+                }
+                self.startListening(noSpeechTimeout: self.followUpTimeout)
+                return
+            }
             // canTalk instead of isConnected – otherwise there was never a follow-up without a PC (direct)
             guard self.config.autoListen && self.canTalk else { self.goIdle(); return }
             // Music is waiting: only a short moment for a follow-up, then the music comes back
@@ -1226,6 +1236,7 @@ final class SessionViewModel: ObservableObject {
     func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .background:
+            handoff?.leftScreen = true
             if !config.listenWhenLocked, !meeting.isActive {
                 speechManager.releaseMicrophone()
                 // End the glasses session cleanly before the app is suspended – otherwise the glasses can get stuck
@@ -1233,6 +1244,7 @@ final class SessionViewModel: ObservableObject {
                 if state == .standby || state == .listening { state = .idle }
             }
         case .active:
+            checkHandoffOnReturn()
             Task { await phoneActions.refreshTimers() }
             refreshListeningPlace()
             places.refresh() // which area counts is known when the question comes
@@ -1280,6 +1292,11 @@ final class SessionViewModel: ObservableObject {
 
     /// Links into the app: pairing (`raybanclaude://pair?…`) or callback from the Meta AI app.
     func handleIncomingURL(_ url: URL) {
+        // The shortcut for the Claude app reported an error
+        if url.host == TalkHandoff.failedHost {
+            handoffCameBack(.error)
+            return
+        }
         // PC pairing was removed from this build – pairing links are ignored
         if PairingRequest(url: url) != nil {
             notice = usesKorean ? "PC 연결은 이 앱에서 쓰지 않아요." : "PC pairing is not used in this app."
@@ -1553,10 +1570,172 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Conversations belong to the Claude app
+
+    /// What was said last, and whether a photo was part of it – decides if the microphone stays on afterwards
+    private var lastAnswer = ""
+    private var photoInTurn = false
+    /// Claude decided that the question is conversation (tool open_claude)
+    private var handoffRequested = false
+    /// On the way to the Claude app through the user's shortcut
+    private var handoff: TalkHandoff?
+    private var handoffShortcut = ""
+    /// The iPhone was locked: opened as soon as this app is in front
+    private var handoffWaitingSince: Date?
+    private static let handoffMaxWait: TimeInterval = 120
+    /// iOS needs a moment to give the glasses back from call sound to music sound before the next app takes them
+    private static let handoffPause: UInt64 = 400_000_000
+    /// An error link or the listening shortcut arrives just after "in front again" and says more
+    private static let handoffReturnPause: UInt64 = 700_000_000
+    private static let handoffActiveTries = 20
+
+    /// Button on the screen and in Settings
+    func talkWithClaude() {
+        guard !meeting.isActive else {
+            notice = tr("End the meeting listening first", "회의듣기를 끝낸 뒤에 열 수 있어요")
+            return
+        }
+        directTask?.cancel()
+        Task { await handOverToClaude(announce: false) }
+    }
+
+    /// Settings: forget that the shortcut did not work, and try it again
+    func retryTalkShortcut() {
+        var trust = ShortcutTrust.load()
+        trust.reset()
+        trust.save()
+        talkWithClaude()
+    }
+
+    /// Let go of microphone, sound and glasses, then open the conversation in the Claude app
+    private func handOverToClaude(announce: Bool = true) async {
+        guard !callWatch.inProgress else {
+            notice = tr("Not during a phone call", "통화 중에는 열지 않아요")
+            if callPause == nil { goIdle() }
+            return
+        }
+        speechManager.stopSpeaking()
+        speechManager.stopListening()
+        // A request that was just cancelled needs a moment to end; "inactive" (Siri closing) becomes active or locked
+        var tries = 0
+        while isProcessing || UIApplication.shared.applicationState == .inactive, tries < Self.cancelWaitTries {
+            try? await Task.sleep(nanoseconds: Self.quietWaitStep)
+            tries += 1
+        }
+        state = canTalk ? .idle : .disconnected
+        let locked = UIApplication.shared.applicationState != .active
+        if locked {
+            let line = tr("Unlock the iPhone and I will open Claude.", "아이폰 잠금을 풀면 클로드를 열게요.")
+            transcript.append(TranscriptMessage(role: .system, text: "💬 \(line)"))
+            handoffWaitingSince = Date()
+            await sayAndWait(line)
+        } else if announce {
+            await sayAndWait(tr("Opening Claude.", "클로드를 열게요."))
+        }
+        // Called again in the meantime: the new command counts
+        guard !speechManager.isListening, !isProcessing, !meeting.isActive else {
+            handoffWaitingSince = nil
+            return
+        }
+        releaseEverything()
+        try? await Task.sleep(nanoseconds: Self.handoffPause)
+        // Locked: `checkHandoffOnReturn` opens it later – unless it was unlocked while the app was speaking
+        if locked { guard handoffWaitingSince != nil, UIApplication.shared.applicationState == .active else { return } }
+        await openTalk()
+    }
+
+    private func openTalk() async {
+        handoffWaitingSince = nil
+        let name = config.talkShortcut.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trust = ShortcutTrust.load()
+        // The last time it did lead to Claude (nothing came back): earlier returns no longer count
+        if handoff != nil, handoffShortcut == name { trust.reset(); trust.save() }
+        handoff = nil
+        if trust.usable(name), let url = TalkHandoff.shortcutURL(name: name) {
+            handoff = TalkHandoff(startedAt: Date())
+            handoffShortcut = name
+            if await UIApplication.shared.open(url) {
+                transcript.append(TranscriptMessage(role: .system, text: tr("💬 Conversation handed to Claude (shortcut “\(name)”)", "💬 클로드 앱으로 넘겼어요 (단축어 ‘\(name)’)")))
+                return
+            }
+            handoff = nil
+        }
+        await openClaudeApp()
+    }
+
+    /// Without the shortcut: the Claude app itself
+    private func openClaudeApp() async {
+        var opened = false
+        if let url = TalkHandoff.appURL { opened = await UIApplication.shared.open(url) }
+        if !opened, let link = TalkHandoff.appLink { opened = await UIApplication.shared.open(link, options: [.universalLinksOnly: true]) }
+        if opened {
+            transcript.append(TranscriptMessage(role: .system, text: tr(
+                "💬 Claude app opened directly. Tap the sound-wave button there to talk.",
+                "💬 클로드 앱을 바로 열었어요. 거기서 음성(물결 모양) 버튼을 한 번 누르면 대화가 시작돼요.")))
+        } else {
+            let line = tr("The Claude app could not be opened.", "클로드 앱을 열지 못했어요. 앱이 설치되어 있는지 확인해 주세요.")
+            transcript.append(TranscriptMessage(role: .system, text: "⚠️ \(line)"))
+            notice = line
+            await sayAndWait(line)
+            goIdle()
+        }
+    }
+
+    /// This app is in front again: unlocked for a waiting handover, or thrown back by the shortcut?
+    private func checkHandoffOnReturn() {
+        if let since = handoffWaitingSince {
+            guard Date().timeIntervalSince(since) <= Self.handoffMaxWait else { handoffWaitingSince = nil; return }
+            Task {
+                try? await Task.sleep(nanoseconds: Self.handoffReturnPause)
+                guard handoffWaitingSince == since, !speechManager.isListening, !isProcessing, !meeting.isActive,
+                      UIApplication.shared.applicationState == .active else { return }
+                await openTalk()
+            }
+            return
+        }
+        guard let going = handoff, going.isBounce(.front, at: Date()) else { return }
+        Task {
+            try? await Task.sleep(nanoseconds: Self.handoffReturnPause)
+            guard handoff?.startedAt == going.startedAt, UIApplication.shared.applicationState == .active else { return }
+            handoffCameBack(.front)
+        }
+    }
+
+    /// The shortcut did not lead to Claude: remember it and open the Claude app directly. False = has nothing to do with it.
+    @discardableResult
+    private func handoffCameBack(_ way: TalkHandoff.Return) -> Bool {
+        guard let going = handoff, going.isBounce(way, at: Date()) else { return false }
+        handoff = nil
+        var trust = ShortcutTrust.load()
+        trust.bounced(handoffShortcut, way: way)
+        trust.save()
+        let why: String
+        switch way {
+        case .error: why = tr("The shortcut “\(handoffShortcut)” reported an error or does not exist.", "단축어 ‘\(handoffShortcut)’이 없거나 오류가 났어요.")
+        case .listening: why = tr("The shortcut “\(handoffShortcut)” starts this app, not Claude.", "단축어 ‘\(handoffShortcut)’은 클로드가 아니라 이 앱을 부르는 단축어예요.")
+        case .front: why = tr("The shortcut “\(handoffShortcut)” came straight back here.", "단축어 ‘\(handoffShortcut)’을 실행했는데 바로 이 앱으로 돌아왔어요.")
+        }
+        transcript.append(TranscriptMessage(role: .system, text: "⚠️ \(why)"))
+        Task {
+            // Right after the return iOS still counts the app as inactive and opens nothing
+            var tries = 0
+            while UIApplication.shared.applicationState != .active, tries < Self.handoffActiveTries {
+                try? await Task.sleep(nanoseconds: Self.quietWaitStep)
+                tries += 1
+            }
+            releaseEverything()
+            await openClaudeApp()
+        }
+        return true
+    }
+
     // MARK: - Shortcut ("듣기 시작": Action button, Back Tap, Siri)
 
     /// Start listening right away, without the wake word – for noisy places where "AI 클로드" is not heard.
     func listenFromShortcut() {
+        // The shortcut that should open Claude was made for this app: do not run in a circle
+        if handoffCameBack(.listening) { return }
+        handoffWaitingSince = nil
         Task {
             // Right after launch the connection and audio are not ready yet
             var tries = 0
@@ -1659,6 +1838,15 @@ final class SessionViewModel: ObservableObject {
             return
         }
         cutInRest = ""
+        lastAnswer = ""
+        photoInTurn = false
+        // "클로드랑 대화할래": straight to the Claude app, without asking the API
+        if config.talkInClaude, !meeting.isActive, TalkHandoff.asksToTalk(spoken) {
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            directTask?.cancel()
+            await handOverToClaude()
+            return
+        }
         var text = spoken
         // Answer to "API 요금이 한도를 초과할 수 있습니다. 사용할까요?"
         if let held = heldQuestion {
@@ -1750,6 +1938,8 @@ final class SessionViewModel: ObservableObject {
         // The photo notice and the countdown silence the beep – it comes back while Claude reads the picture
         if needsImage, isProcessing, !musicYield, !silentAnswer { Chime.shared.startWorkingBeep() }
 
+        photoInTurn = image != nil
+
         var pictureNote = ""
         if !uploads.isEmpty {
             transcript.append(TranscriptMessage(role: .system, text: usesKorean ? "🖼 사진 \(uploads.count)장을 함께 보냈어요" : "🖼 \(uploads.count) picture(s) attached"))
@@ -1773,6 +1963,10 @@ final class SessionViewModel: ObservableObject {
             let task = Task { await self.sendDirect(text: question, image: image, moreImages: Array(uploads.dropFirst())) }
             directTask = task
             await task.value
+            if handoffRequested {
+                handoffRequested = false
+                await handOverToClaude()
+            }
         } else if viaChannel {
             do {
                 armWatchdog(replyTimeout: false)
@@ -1883,6 +2077,7 @@ final class SessionViewModel: ObservableObject {
                 await self?.executeDirectTool(name: name, input: input)
                     ?? DirectClaudeClient.ToolOutput(text: "App not available", isError: true)
             }
+            lastAnswer = answer.text
             transcript.append(TranscriptMessage(role: .assistant, text: answer.text, toolCalls: answer.toolsUsed))
             stallAnswerPending = false
             finishProcessing()
@@ -2005,7 +2200,17 @@ final class SessionViewModel: ObservableObject {
             guard let photo = await takePhoto() else {
                 return DirectClaudeClient.ToolOutput(text: "No camera image available (glasses not ready or iPhone camera off)", isError: true)
             }
+            photoInTurn = true
             return DirectClaudeClient.ToolOutput(text: "Current photo", imageJPEG: photo)
+        case "open_claude":
+            // The Claude app would take the microphone away from the meeting
+            guard !meeting.isActive else {
+                return DirectClaudeClient.ToolOutput(text: "Not possible while the meeting is being listened to. Answer the question yourself, in one or two short sentences.")
+            }
+            // Nothing more is needed from the API: `handleUserSpeech` goes on with the handover
+            handoffRequested = true
+            directTask?.cancel()
+            return DirectClaudeClient.ToolOutput(text: "The Claude app is being opened.")
         case "phone_action":
             guard let kind = (input["action"] as? String).flatMap(PhoneAction.Kind.init(rawValue:)) else {
                 return DirectClaudeClient.ToolOutput(text: "Unknown action", isError: true)

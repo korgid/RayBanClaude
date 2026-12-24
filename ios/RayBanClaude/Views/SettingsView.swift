@@ -22,6 +22,7 @@ struct SettingsView: View {
             List {
                 Group {
                     directSection
+                    talkSection
                     appearanceSection
                     memorySection
                     placesSection
@@ -54,6 +55,32 @@ struct SettingsView: View {
                 }
             }
             .onAppear { portText = String(viewModel.config.gatewayPort) }
+        }
+    }
+
+    // MARK: - Conversations in the Claude app
+
+    private var talkSection: some View {
+        Section {
+            Toggle(tr("Talk in the Claude app", "대화는 클로드 앱에서"), isOn: $viewModel.config.talkInClaude)
+            if viewModel.config.talkInClaude {
+                LabeledContent(tr("Shortcut", "단축어 이름")) {
+                    TextField(TalkHandoff.defaultShortcut, text: $viewModel.config.talkShortcut)
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                }
+                Button {
+                    dismiss()
+                    viewModel.retryTalkShortcut()
+                } label: {
+                    Label(tr("Open it now", "지금 열어 보기"), systemImage: "arrow.up.forward.app")
+                }
+            }
+        } header: {
+            HUDLabel(tr("Conversation", "대화"))
+        } footer: {
+            Text(tr("On: this app only carries out functions (meeting listening, routes, YouTube, calendar, glasses photos …) and hands every other question to the Claude app, which has its own voice. If the shortcut does not lead to Claude, the Claude app is opened directly. Off: this app answers questions itself again, with the iPhone voice.",
+                    "켜면 이 앱은 기능(회의듣기, 길 안내, 유튜브, 일정, 안경 사진 등)만 하고, 그 밖의 질문은 클로드 앱으로 넘겨 클로드 목소리로 대화해요. 단축어가 클로드로 이어지지 않으면 클로드 앱을 바로 열어요. 끄면 예전처럼 이 앱이 아이폰 음성으로 직접 답해요."))
         }
     }
 

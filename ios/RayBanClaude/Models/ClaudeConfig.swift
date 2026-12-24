@@ -92,6 +92,12 @@ struct ClaudeConfig: Codable, Equatable {
     /// Cost guard: once the budget is used up, answer with the cheapest model for the rest of the month
     var costSaver: Bool = true
 
+    /// Conversations are held in the official Claude app (its own voice); this app only carries out functions.
+    /// Off = as before: this app also answers questions itself, with the iPhone voice.
+    var talkInClaude: Bool = true
+    /// The user's shortcut that starts the conversation in the Claude app
+    var talkShortcut: String = TalkHandoff.defaultShortcut
+
     /// Light or dark interface
     var appearanceMode: AppearanceMode = .system
     /// "By time of day": the light interface starts at this minute of the day (07:00) …
@@ -131,7 +137,7 @@ struct ClaudeConfig: Codable, Equatable {
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, systemVoiceId, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, conversationMode, conversationTimeout, powerSave, monthlyBudgetUSD, costSaver, bargeIn
-        case appearanceMode, lightFromMinutes, darkFromMinutes
+        case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
@@ -292,6 +298,8 @@ extension ClaudeConfig {
         monthlyBudgetUSD = try c.decodeIfPresent(Double.self, forKey: .monthlyBudgetUSD) ?? defaults.monthlyBudgetUSD
         costSaver = try c.decodeIfPresent(Bool.self, forKey: .costSaver) ?? defaults.costSaver
         appearanceMode = (try? c.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode)) ?? defaults.appearanceMode
+        talkInClaude = try c.decodeIfPresent(Bool.self, forKey: .talkInClaude) ?? defaults.talkInClaude
+        talkShortcut = try c.decodeIfPresent(String.self, forKey: .talkShortcut) ?? defaults.talkShortcut
         lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes
         darkFromMinutes = try c.decodeIfPresent(Int.self, forKey: .darkFromMinutes) ?? defaults.darkFromMinutes
     }

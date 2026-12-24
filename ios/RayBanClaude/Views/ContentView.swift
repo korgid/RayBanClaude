@@ -94,13 +94,17 @@ struct ContentView: View {
     private var headerSection: some View {
         VStack(spacing: 0) {
             topBar.padding(.horizontal, 16).padding(.top, 4)
-            modeSelector.padding(.top, 6)
+            if viewModel.config.talkInClaude {
+                talkButton.padding(.horizontal, 16).padding(.top, 6)
+            } else {
+                modeSelector.padding(.top, 6)
+            }
             listeningPlaceButton.padding(.horizontal, 16).padding(.top, 6)
             if !viewModel.phoneActions.timers.isEmpty {
                 TimersBar(timers: viewModel.phoneActions.timers) { viewModel.phoneActions.cancel($0) }
                     .padding(.top, 6)
             }
-            if showQuickActions {
+            if showQuickActions, !viewModel.config.talkInClaude {
                 quickActionBar.padding(.top, 6).transition(.opacity)
             }
             if !viewModel.canTalk && !viewModel.config.isConfigured && !viewModel.config.hasDirectKey {
@@ -263,6 +267,34 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tr("Mode ", "모드 ") + mode.title(korean: viewModel.usesKorean) + (isActive ? tr(", active", ", 사용 중") : ""))
+    }
+
+    /// Conversations take place in the Claude app: one tap goes there
+    private var talkButton: some View {
+        HStack {
+            Button {
+                haptic(.medium)
+                viewModel.talkWithClaude()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "bubble.left.and.bubble.right.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.hudCyan)
+                    Text(tr("Talk with Claude", "클로드와 대화"))
+                        .font(.hudMono(12, weight: .semibold))
+                    Image(systemName: "arrow.up.forward.app")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.hudMuted)
+                }
+                .foregroundStyle(Color.hudInk)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 40)
+                .hudPanel(border: .hudLineStrong)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(tr("Opens the Claude app", "누르면 클로드 앱이 열려요"))
+            Spacer(minLength: 0)
+        }
     }
 
     /// Car or glasses: one tap moves the sound, also in the middle of an answer

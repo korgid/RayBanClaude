@@ -1,0 +1,119 @@
+import Foundation
+
+/// Conversations belong to the official Claude app (its own voice), this app keeps the functions. Everything here is
+/// judgement without iPhone or sound, so it is checked before every build (ios/Checks/Handoff).
+///
+/// The way there is the user's own shortcut: Apple documents running a shortcut by link, and the Claude app offers its
+/// voice conversation as a shortcut action. A shortcut can be missing, broken, or open this very app – then the user
+/// must not end up in a circle, and the Claude app is opened directly.
+struct TalkHandoff {
+    static let defaultShortcut = "클로드시작"
+
+    // MARK: - What the user said
+
+    private static let claudeWords = ["클로드", "claude"]
+    private static let talkWords = ["대화", "얘기", "이야기", "열어", "불러", "연결", "바꿔", "넘겨", "넘어", "talk", "open", "switch"]
+    private static let bareCommands: Set<String> = ["대화시작", "대화시작해", "대화시작해줘", "대화하자", "대화할래", "대화할게"]
+    /// This app itself, a question about something, or a file kept here
+    private static let otherMeaning = ["안경", "종료", "끝", "그만", "요약", "기록", "뭐", "무엇", "어떻게", "왜", "?", "검색", "일정", "하지마", "말고"]
+    private static let maxCommandLetters = 18
+
+    /// "클로드랑 대화할래", "클로드 앱 열어 줘", "대화 시작": done at once, without asking the API first
+    static func asksToTalk(_ text: String) -> Bool {
+        let lowered = text.lowercased()
+        let compact = String(lowered.filter { $0.isLetter || $0.isNumber || $0 == "?" })
+        guard !compact.isEmpty, compact.count <= maxCommandLetters else { return false }
+        if bareCommands.contains(compact) { return true }
+        guard !otherMeaning.contains(where: { compact.contains($0) }) else { return false }
+        return claudeWords.contains { compact.contains($0) } && talkWords.contains { compact.contains($0) }
+    }
+
+    // MARK: - After a function
+
+    /// Keep the microphone after an answer? Only when the app itself waits for something: it asked a question, a
+    /// calendar entry or a card is open, or a photo was just discussed. Otherwise everything is let go at once.
+    static func keepsListening(after answer: String, waiting: Bool, photo: Bool) -> Bool {
+        if waiting || photo { return true }
+        let closing = CharacterSet(charactersIn: "\"'”’)」 ").union(.whitespacesAndNewlines)
+        return answer.trimmingCharacters(in: closing).hasSuffix("?")
+    }
+
+    // MARK: - Links
+
+    static let failedHost = "claude-talk-failed"
+
+    /// Runs the user's shortcut. No `x-success`: it would bring this app back in front of the conversation.
+    static func shortcutURL(name: String) -> URL? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        // alphanumerics also covers Hangul: only ASCII may stay as it is
+        allowed.formIntersection(CharacterSet(charactersIn: Unicode.Scalar(0)...Unicode.Scalar(127)))
+        guard let encoded = name.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return URL(string: "shortcuts://x-callback-url/run-shortcut?name=\(encoded)&x-error=raybanclaude%3A%2F%2F\(failedHost)")
+    }
+
+    /// The Claude app itself, without a shortcut (opens the app; the voice button is one tap there)
+    static let appURL = URL(string: "claude://claude.ai/new")
+    static let appLink = URL(string: "https://claude.ai/new")
+
+    // MARK: - Did the shortcut lead to Claude?
+
+    enum Return: Equatable {
+        /// The shortcut reported an error (missing or broken)
+        case error
+        /// The shortcut started listening in this app: it was made for this app, not for Claude
+        case listening
+        /// This app was simply in front again
+        case front
+    }
+
+    /// Back this quickly means the shortcut did not lead to the Claude app
+    static let bounceWindow: TimeInterval = 8
+    static let errorWindow: TimeInterval = 60
+
+    let startedAt: Date
+    /// This app has really left the screen (otherwise "in front again" means nothing)
+    var leftScreen = false
+
+    func isBounce(_ way: Return, at now: Date) -> Bool {
+        let age = now.timeIntervalSince(startedAt)
+        guard age >= 0 else { return false }
+        switch way {
+        case .error: return age <= Self.errorWindow
+        case .listening: return age <= Self.bounceWindow
+        case .front: return leftScreen && age <= Self.bounceWindow
+        }
+    }
+}
+
+/// Remembers a shortcut that does not lead to Claude, so the detour is not taken again and again.
+/// A quick return can also be the user's own doing: only an error, or two returns in a row, count.
+struct ShortcutTrust: Codable, Equatable {
+    private(set) var name = ""
+    private(set) var bounces = 0
+    static let limit = 2
+
+    func usable(_ wanted: String) -> Bool { wanted != name || bounces < Self.limit }
+
+    mutating func bounced(_ used: String, way: TalkHandoff.Return) {
+        if used != name { self = ShortcutTrust(name: used) }
+        bounces = way == .error ? Self.limit : bounces + 1
+    }
+
+    /// It led to Claude, or the user wants to try it again
+    mutating func reset() { self = ShortcutTrust() }
+
+    init(name: String = "") { self.name = name }
+
+    private static let key = "RayBanClaudeTalkShortcutTrust"
+
+    static func load() -> ShortcutTrust {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(ShortcutTrust.self, from: $0) } ?? ShortcutTrust()
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) }
+    }
+}

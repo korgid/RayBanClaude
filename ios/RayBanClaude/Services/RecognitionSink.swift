@@ -10,8 +10,6 @@ final class RecognitionSink: @unchecked Sendable {
 
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
-    /// The meeting's long-speech transcriber. A recognition (a command) comes first while there is one
-    private var consumer: ((AVAudioPCMBuffer) -> Void)?
     private var holding = false
     private var held: [AVAudioPCMBuffer] = []
     private var heldSeconds: Double = 0
@@ -152,36 +150,6 @@ final class RecognitionSink: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// The meeting is transcribed by something else than a recognition (nil: no longer)
-    /// - Parameter replayHeld: Hand it the kept recording first
-    func setConsumer(_ consumer: ((AVAudioPCMBuffer) -> Void)?, replayHeld: Bool = false) {
-        lock.lock()
-        self.consumer = consumer
-        if let consumer {
-            if replayHeld {
-                held.forEach(consumer)
-                replayedSeconds += heldSeconds
-                heldSeconds = 0
-                held = []
-            }
-            clearHeld()
-            clearUnanswered()
-        }
-        lock.unlock()
-    }
-
-    /// What went to the meeting's transcription is counted and kept until a word comes back
-    private func noteUnanswered(_ buffer: AVAudioPCMBuffer, level: Float?) {
-        if let level, level >= MeetingRecovery.loudLevel { loudSeconds += Self.seconds(buffer) }
-        guard let copy = Self.copy(buffer) else { return }
-        unanswered.append(copy)
-        unansweredSeconds += Self.seconds(copy)
-        while unansweredSeconds > Self.maxUnansweredSeconds, let oldest = unanswered.first {
-            unansweredSeconds -= Self.seconds(oldest)
-            unanswered.removeFirst()
-        }
-    }
-
     func append(_ buffer: AVAudioPCMBuffer) {
         let level = Self.level(of: buffer)
         lock.lock()
@@ -193,12 +161,15 @@ final class RecognitionSink: @unchecked Sendable {
         }
         if let request {
             request.append(buffer)
-            if holding { noteUnanswered(buffer, level: level) }
-            return
-        }
-        if let consumer {
-            consumer(buffer)
-            noteUnanswered(buffer, level: level)
+            guard holding else { return }
+            if let level, level >= MeetingRecovery.loudLevel { loudSeconds += Self.seconds(buffer) }
+            guard let copy = Self.copy(buffer) else { return }
+            unanswered.append(copy)
+            unansweredSeconds += Self.seconds(copy)
+            while unansweredSeconds > Self.maxUnansweredSeconds, let oldest = unanswered.first {
+                unansweredSeconds -= Self.seconds(oldest)
+                unanswered.removeFirst()
+            }
             return
         }
         guard holding, let copy = Self.copy(buffer) else { return }

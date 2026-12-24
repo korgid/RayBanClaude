@@ -156,12 +156,6 @@ final class SpeechManager: NSObject, ObservableObject {
                 recovery = MeetingRecovery()
                 meetingLoudCarried = 0
                 sink.resetCounters()
-                longFormOff = false
-                longFormFailures = 0
-                usedLongForm = false
-                prepareLongForm()
-            } else {
-                dropLongForm()
             }
             updateHolding()
         }
@@ -234,134 +228,6 @@ final class SpeechManager: NSObject, ObservableObject {
     private var recovery = MeetingRecovery()
     /// The recognition stayed without words through several fresh starts although somebody is talking
     var meetingIsDeaf: Bool { recovery.isDeaf }
-    // MARK: Meeting: the transcriber for long speech (iOS 26)
-
-    /// Transcribes the meeting instead of the classic recognition, once it is ready (nil: classic recognition)
-    private var longForm: MeetingEngine?
-    /// Reports of an engine that was replaced are ignored
-    private var longFormToken = 0
-    private var longFormPreparing = false
-    /// Not available here, or given up for this meeting
-    private var longFormOff = false
-    private var longFormFailures = 0
-    private let maxLongFormFailures = 2
-    private var usedLongForm = false
-    private var phraseGate = PhraseGate()
-
-    private func prepareLongForm() {
-        guard meetingMode, !longFormOff, longForm == nil, !longFormPreparing else { return }
-        longFormPreparing = true
-        longFormToken += 1
-        let token = longFormToken
-        let code = languageCode
-        let system = ProcessInfo.processInfo.operatingSystemVersionString
-        Task { [weak self] in
-            guard #available(iOS 26.0, *) else {
-                self?.longFormUnavailable(tr("this iOS has none (\(system))", "이 iOS에는 없어요 (\(system))"), token: token)
-                return
-            }
-            do {
-                let engine = try await LongFormTranscriber.make(
-                    languageCode: code,
-                    onDownload: { Task { @MainActor [weak self] in self?.noteLongFormDownload(token: token) } },
-                    onResult: { text, isFinal in Task { @MainActor [weak self] in self?.longFormResult(text, isFinal: isFinal, token: token) } },
-                    onEnd: { failure in Task { @MainActor [weak self] in self?.longFormEnded(failure, token: token) } })
-                self?.longFormReady(engine, token: token, system: system)
-            } catch LongFormUnavailable.device {
-                self?.longFormUnavailable(tr("this iPhone model does not support it (\(system))", "이 아이폰 기종은 지원하지 않아요 (\(system))"), token: token)
-            } catch LongFormUnavailable.language {
-                self?.longFormUnavailable(tr("no support for \(code)", "\(code) 언어를 지원하지 않아요"), token: token)
-            } catch {
-                self?.longFormUnavailable(error.localizedDescription, token: token)
-            }
-        }
-    }
-
-    private func noteLongFormDownload(token: Int) {
-        guard token == longFormToken, meetingMode else { return }
-        onVoiceNote?(tr("Fetching the language model for long speech (once) – listening the classic way until it is there.",
-                        "긴 말 전용 받아쓰기의 언어 자료를 내려받는 중이에요 (한 번만). 그동안은 기존 방식으로 들어요."))
-    }
-
-    private func longFormReady(_ engine: MeetingEngine, token: Int, system: String) {
-        guard token == longFormToken, meetingMode, !longFormOff else {
-            engine.stop()
-            return
-        }
-        longFormPreparing = false
-        longForm = engine
-        usedLongForm = true
-        onVoiceNote?(tr("Transcribing with the transcriber for long speech (\(system)).", "긴 말 전용 받아쓰기로 들어요 (\(system))."))
-        // The classic recognition that listened until now hands over what it has and makes room
-        if listenMode == .meeting { finishMeetingSegment() }
-    }
-
-    private func longFormUnavailable(_ reason: String, token: Int) {
-        guard token == longFormToken else { return }
-        longFormPreparing = false
-        longFormOff = true
-        guard meetingMode else { return }
-        onVoiceNote?(tr("The transcriber for long speech cannot be used: \(reason). Listening the classic way.",
-                        "긴 말 전용 받아쓰기를 쓸 수 없어요: \(reason). 기존 방식으로 들어요."))
-    }
-
-    /// The transcriber stopped by itself: the classic recognition takes over at once, a new transcriber is prepared
-    private func longFormEnded(_ failure: String?, token: Int) {
-        guard token == longFormToken, longForm != nil else { return }
-        if let failure { meetingLastError = failure }
-        longFormFailures += 1
-        let giveUp = longFormFailures > maxLongFormFailures
-        replaceLongForm(giveUp: giveUp)
-        onVoiceNote?(giveUp
-            ? tr("The transcriber for long speech stopped again (\(failure ?? "-")) – listening the classic way.",
-                 "긴 말 전용 받아쓰기가 또 멈췄어요 (\(failure ?? "-")). 기존 방식으로 들어요.")
-            : tr("The transcriber for long speech stopped (\(failure ?? "-")) – starting a new one.",
-                 "긴 말 전용 받아쓰기가 멈췄어요 (\(failure ?? "-")). 새로 시작해요."))
-    }
-
-    private func dropLongForm() {
-        longFormToken += 1
-        longFormPreparing = false
-        sink.setConsumer(nil)
-        longForm?.stop()
-        longForm = nil
-        phraseGate = PhraseGate()
-    }
-
-    /// The classic recognition goes on listening (it gets what the transcriber left unanswered); unless given up,
-    /// a new transcriber is prepared and takes over when it is ready
-    private func replaceLongForm(giveUp: Bool) {
-        sink.keepUnanswered()
-        dropLongForm()
-        if giveUp { longFormOff = true } else { prepareLongForm() }
-        if listenMode == .meeting { finishMeetingSegment() }
-    }
-
-    /// A phrase from the transcriber: again and again while it is spoken, and once when it is complete
-    private func longFormResult(_ text: String, isFinal: Bool, token: Int) {
-        guard token == longFormToken, longForm != nil else { return }
-        meetingCallbacks += 1
-        guard phraseGate.admit(isFinal: isFinal, listening: listenMode == .meeting, now: Date()), !text.isEmpty else { return }
-        meetingLastResult = Date()
-        meetingTextResults += 1
-        meetingLoudCarried = 0
-        standbyRetries = 0
-        recovery.heardText()
-        sink.heardText()
-        transcribedText = text
-        var pieces = segmenter.update(text)
-        if isFinal {
-            // The phrase is complete: the rest goes out, the next phrase starts from nothing
-            pieces += segmenter.finish()
-            transcribedText = ""
-            silenceTimer?.invalidate()
-        }
-        handOver(pieces)
-        // The handler may have started a command – then this is no longer the meeting transcript
-        guard listenMode == .meeting, !isFinal else { return }
-        resetSilenceTimer()
-    }
-
     /// Seconds of talk that earlier recognitions received and ended without a word
     private var meetingLoudCarried: Double = 0
     private let minLoudToCarry: Double = 1
@@ -412,9 +278,7 @@ final class SpeechManager: NSObject, ObservableObject {
         let lost = Int(counters.lost.rounded())
         let level = sink.loudestLevel.map { "\(Int(($0 * 100).rounded()))%" } ?? "?"
         let error = meetingLastError ?? "-"
-        let classic = recovery.plain ? tr("plain", "기본") : tr("meeting", "회의용")
-        let engine = !usedLongForm ? tr("classic", "기존") : (longFormOff ? tr("long speech, then classic", "긴 말 전용 뒤 기존") : tr("long speech", "긴 말 전용"))
-        let settings = "\(classic), " + tr("engine \(engine)", "받아쓰기 엔진 \(engine)")
+        let settings = recovery.plain ? tr("plain", "기본") : tr("meeting", "회의용")
         let answers = tr("answers \(meetingCallbacks), with text \(meetingTextResults), settings \(settings)",
                          "인식기 응답 \(meetingCallbacks)번, 그중 글이 있는 응답 \(meetingTextResults)번, 인식 설정 \(settings)")
         return tr("Listening: \(meetingRecognitions) recognitions (\(meetingStaleRestarts) restarted for no result, recording set up again \(meetingRecordingRestarts) times), \(answers), \(bridged) s carried over, \(lost) s not carried over, loudest microphone level \(level), last recognition error: \(error).",
@@ -546,22 +410,6 @@ final class SpeechManager: NSObject, ObservableObject {
         }
         try ensureEngineRunning()
 
-        if mode == .meeting, let longForm {
-            // The transcriber for long speech runs through the whole meeting: listening only means giving it the sound
-            generation += 1
-            pauseHandled = false
-            viaWakeWord = false
-            transcribedText = ""
-            segmenter.reset()
-            phraseGate.interrupted(now: Date())
-            meetingRecognitions += 1
-            meetingLastResult = Date()
-            commandPrefix = ""
-            listenMode = .meeting
-            sink.setConsumer({ [longForm] buffer in longForm.feed(buffer) }, replayHeld: true)
-            return
-        }
-
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
@@ -643,7 +491,6 @@ final class SpeechManager: NSObject, ObservableObject {
         standbyRefreshTimer?.invalidate()
         standbyRefreshTimer = nil
         if bargeRequest == nil { sink.set(nil) } // recording continues but no longer goes to any recognition
-        sink.setConsumer(nil)
         commandPrefix = ""
         recognitionRequest?.endAudio()
         recognitionRequest = nil
@@ -906,26 +753,9 @@ final class SpeechManager: NSObject, ObservableObject {
     @discardableResult
     func refreshMeetingIfStale() -> MeetingRecovery.Step {
         guard listenMode == .meeting else { return .wait }
-        let missesBefore = recovery.misses
         let step = recovery.check(loudSeconds: meetingLoudCarried + sink.loudUnansweredSeconds,
                                   secondsSinceResult: Date().timeIntervalSince(meetingLastResult))
         if step == .wait { return step }
-        if longForm != nil {
-            // Silence is no reason to replace the transcriber: it reports only when somebody speaks
-            guard recovery.misses > missesBefore else {
-                meetingLastResult = Date()
-                return .wait
-            }
-            meetingLoudCarried = 0
-            meetingStaleRestarts += 1
-            // Talk and no words: first a new transcriber, and if that stays deaf too, the classic recognition
-            let giveUp = step == .rebuild
-            replaceLongForm(giveUp: giveUp)
-            onVoiceNote?(giveUp
-                ? tr("The transcriber for long speech returns no words – listening the classic way.", "긴 말 전용 받아쓰기에서 글이 오지 않아 기존 방식으로 들어요.")
-                : tr("The transcriber for long speech returns no words – starting a new one.", "긴 말 전용 받아쓰기에서 글이 오지 않아 새로 시작해요."))
-            return .wait
-        }
         meetingLoudCarried = 0
         meetingStaleRestarts += 1
         if step == .rebuild {

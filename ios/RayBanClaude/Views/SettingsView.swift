@@ -79,8 +79,8 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Conversation", "대화"))
         } footer: {
-            Text(tr("On: this app only carries out functions (routes, YouTube, calendar, glasses photos …) and writes every other question into a new chat in the Claude app: tap send there, then Read aloud. Say “talk to Claude” for a spoken conversation through the shortcut. If the shortcut does not lead to Claude, the Claude app is opened directly. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “안경 클로드 질문”. Off: this app answers questions itself again, with the iPhone voice.",
-                    "켜면 이 앱은 기능(길 안내, 유튜브, 일정, 안경 사진 등)만 하고, 그 밖의 질문은 클로드 앱의 새 대화에 글로 적어 둬요. 거기서 보내기를 누르고, 답 아래 스피커를 누르면 들려줘요. 말로 계속 대화하려면 “클로드랑 대화할래”라고 하세요(단축어 사용). 단축어가 클로드로 이어지지 않으면 클로드 앱을 바로 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “안경 클로드 질문”이라고 해도 돼요. 끄면 예전처럼 이 앱이 아이폰 음성으로 직접 답해요."))
+            Text(tr("On: this app only carries out functions (routes, YouTube, calendar, glasses photos …) and opens the spoken conversation in the Claude app for everything else. To ask only once, call Claude directly: “Hey Siri” and the name of the shortcut. If the shortcut does not lead to Claude, the Claude app is opened with the question written into it. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “안경 클로드 질문”. Off: this app answers questions itself again, with the iPhone voice.",
+                    "켜면 이 앱은 기능(길 안내, 유튜브, 일정, 안경 사진 등)만 하고, 그 밖의 질문은 클로드 앱의 음성 대화를 열어요. 한 번만 말하려면 “시리야”와 단축어 이름을 말해 클로드를 바로 부르세요. 단축어가 클로드로 이어지지 않으면 질문을 글로 적어 클로드 앱을 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “안경 클로드 질문”이라고 해도 돼요. 끄면 예전처럼 이 앱이 아이폰 음성으로 직접 답해요."))
         }
     }
 

@@ -1588,6 +1588,8 @@ final class SessionViewModel: ObservableObject {
     /// On the way to the Claude app through the user's shortcut
     private var handoff: TalkHandoff?
     private var handoffShortcut = ""
+    /// What was asked, in case the shortcut fails and the question has to go along in writing
+    private var handoffQuestion: String?
     /// The iPhone is locked: this app holds the conversation itself for now
     private var answeringLocked = false
     /// iOS needs a moment to give the glasses back from call sound to music sound before the next app takes them
@@ -1614,8 +1616,8 @@ final class SessionViewModel: ObservableObject {
         talkWithClaude()
     }
 
-    /// Let go of microphone, sound and glasses, then open the conversation in the Claude app. A question that was
-    /// already asked goes along in writing, so nobody has to say it twice.
+    /// Let go of microphone, sound and glasses, then open the conversation in the Claude app. Without a touch that is
+    /// the voice shortcut; `question` is only written into the Claude app when the shortcut does not work.
     private func handOverToClaude(announce: Bool = true, saying line: String? = nil, question: String? = nil) async {
         guard !callWatch.inProgress else {
             notice = tr("Not during a phone call", "통화 중에는 열지 않아요")
@@ -1664,21 +1666,17 @@ final class SessionViewModel: ObservableObject {
         // The last time it did lead to Claude (nothing came back): earlier returns no longer count
         if handoff != nil, handoffShortcut == name { trust.reset(); trust.save() }
         handoff = nil
-        // The voice shortcut always starts an empty chat: a question can only go along with the app's own link
-        if let question {
-            await openClaudeApp(question: question)
-            return
-        }
         if trust.usable(name), let url = TalkHandoff.shortcutURL(name: name) {
             handoff = TalkHandoff(startedAt: Date())
             handoffShortcut = name
+            handoffQuestion = question
             if await UIApplication.shared.open(url) {
                 transcript.append(TranscriptMessage(role: .system, text: tr("💬 Conversation handed to Claude (shortcut “\(name)”)", "💬 클로드 앱으로 넘겼어요 (단축어 ‘\(name)’)")))
                 return
             }
             handoff = nil
         }
-        await openClaudeApp()
+        await openClaudeApp(question: question)
     }
 
     /// Without the shortcut: the Claude app itself
@@ -1736,7 +1734,7 @@ final class SessionViewModel: ObservableObject {
                 tries += 1
             }
             releaseEverything()
-            await openClaudeApp()
+            await openClaudeApp(question: handoffQuestion)
         }
         return true
     }
@@ -1983,7 +1981,7 @@ final class SessionViewModel: ObservableObject {
             await task.value
             if handoffRequested {
                 handoffRequested = false
-                await handOverToClaude(saying: tr("Question goes to Claude. Just tap send.", "클로드에 질문을 적어 둘게요. 보내기만 눌러 주세요."), question: text)
+                await handOverToClaude(saying: tr("Opening Claude. Please ask it again there.", "클로드를 열게요. 거기서 질문을 다시 말해 주세요."), question: text)
             }
         } else if viaChannel {
             do {

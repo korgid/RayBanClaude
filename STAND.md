@@ -23,8 +23,8 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 
 ## Functions only, conversations in the Claude app (branch `claude/functions-only`, 2026-12-24)
 - The official Claude app holds every conversation (its own voice); this app carries out functions and answers questions about photos. Claude decides with the tool `open_claude`; "클로드랑 대화할래" goes there without the API.
-- A question already asked here goes along in writing: `claude://claude.ai/new?q=…` fills the message field of a new chat. The link never sends it (documented for the desktop, on iOS only reported by others), so the user taps send, then Read aloud under the answer. Only "클로드랑 대화할래" and the button take the voice shortcut, which always starts an empty chat.
-- The way there without a question is the user's shortcut (default "클로드시작"). Missing, broken or leading back to this app: the Claude app is opened directly (`TalkHandoff.swift`, checks in `ios/Checks/Handoff`).
+- The user does not want to touch the screen. The Claude app takes no question by voice shortcut (it always starts an empty chat), and a link (`claude://claude.ai/new?q=…`) fills in the text but never sends it. So conversation starts at Claude itself ("시리야, 클로드시작"); a question asked here opens the spoken conversation, where it is asked again.
+- The way there is the user's shortcut (default "클로드시작"). Missing, broken or leading back to this app: the Claude app is opened directly, with the question written into it (`TalkHandoff.swift`, checks in `ios/Checks/Handoff`).
 - Locked iPhone: no other app can be opened, so this app answers briefly itself; and "시리야, 안경 클로드 질문" (`AskIntent`, `SiriAnswer.swift`) lets Siri listen and speak without opening anything - without any personal data, because anyone could ask.
 - Settings → Conversation switches back to the old behaviour. Meeting listening is hidden (`AppFeatures.meetingListening`): on the user's iPhone SE 3 the recognition wrote nothing down.
 - Not tested on real hardware yet: what the shortcut contains, and the Claude app's sound on the glasses.

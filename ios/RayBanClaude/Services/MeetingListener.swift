@@ -14,6 +14,13 @@ final class MeetingListener: @unchecked Sendable {
     private var active = false
     private var shaper = SoundShaper(.voice)
     private var chunker = MeetingChunker()
+
+    /// Shorter pieces while another language is being interpreted (the piece that is growing simply ends sooner)
+    func setQuick(_ quick: Bool) {
+        lock.lock()
+        chunker.quick = quick
+        lock.unlock()
+    }
     private var tally = MeetingEngineCounts()
     private var waiting = 0
     private var wrongFormat = 0
@@ -51,6 +58,7 @@ final class MeetingListener: @unchecked Sendable {
         wrongFormat = 0
         waiting = 0
         chunker.reset()
+        chunker.quick = false
         lock.unlock()
         work.async { [weak self] in self?.load() }
     }

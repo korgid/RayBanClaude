@@ -32,7 +32,7 @@ struct MeetingsView: View {
 
     private func caption(_ record: MeetingRecord) -> String {
         let minutes = max(1, Int(record.end.timeIntervalSince(record.start) / 60))
-        let notes = record.lines.filter { $0.kind != .heard }.count
+        let notes = record.lines.filter { $0.kind == .term || $0.kind == .fact }.count
         return korean ? "\(minutes)분 · 설명·확인 \(notes)건" : "\(minutes) min · \(notes) notes"
     }
 }

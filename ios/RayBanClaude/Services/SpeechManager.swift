@@ -245,6 +245,9 @@ final class SpeechManager: NSObject, ObservableObject {
     /// What to do when sound comes in and no words come out
     private var recovery = MeetingRecovery()
     /// The recognition stayed without words through several fresh starts although somebody is talking
+    /// Shorter pieces of sound while somebody speaks another language (for the interpretation)
+    func setMeetingQuick(_ quick: Bool) { meetingListener.setQuick(quick) }
+
     var meetingIsDeaf: Bool { usesMeetingEngine ? meetingListener.counts.isDeaf : recovery.isDeaf }
     // MARK: Meeting: which way of preparing the sound brings words, and whether the recognizer works at all
 
@@ -1257,14 +1260,17 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     /// A word or two right now on the iPhone voice (countdown) – does not touch the speaking state
-    func sayBriefly(_ text: String) {
+    /// - Parameter brisk: a little faster than usual - an interpretation has to keep up with the speaker
+    func sayBriefly(_ text: String, brisk: Bool = false) {
         briefReference = Self.compact(text)
         try? AudioSessionManager.shared.configureForVoiceChat()
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.chosenVoice(id: appleVoiceId, code: languageCode)
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * (brisk ? Self.briskRate : 1)
         briefSynthesizer.speak(utterance)
     }
+
+    private static let briskRate: Float = 1.12
 
     /// A short notice ("대화를 종료할게요.") is still being said
     var isBriefSpeaking: Bool { briefSynthesizer.isSpeaking }

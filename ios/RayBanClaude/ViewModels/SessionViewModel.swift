@@ -174,6 +174,10 @@ final class SessionViewModel: ObservableObject {
     private var meetingLog: [String] = []
     /// The month's API cost when the meeting began: the difference at its end is what the meeting cost
     private var meetingCostAtStart = 0.0
+    /// The sound that says "the meeting is being heard" was played for this meeting
+    private var meetingChimed = false
+    private static let startChimeStep: UInt64 = 300_000_000
+    private static let startChimeChecks = 15
     private var meetingSavedAt = Date.distantPast
     private var meetingWatch: Task<Void, Never>?
     private static let meetingSaveInterval: TimeInterval = 10
@@ -483,6 +487,10 @@ final class SessionViewModel: ObservableObject {
                                                         apiKey: self.config.anthropicAPIKey, maxTokens: maxTokens)
         }
         meeting.onWhisper = { [weak self] text in self?.whisper(text) }
+        // Interpretation is never left out, however much is waiting to be said
+        meeting.onInterpretation = { [weak self] text in self?.whisper(text, always: true) }
+        meeting.speakingBacklog = { [weak self] in max(0, self?.whisperBusyUntil.timeIntervalSinceNow ?? 0) }
+        meeting.onPace = { [weak self] quick in self?.speechManager.setMeetingQuick(quick) }
         meeting.onTimeLimit = { [weak self] in
             guard let self else { return }
             let text = self.stopMeeting(because: tr("the 90-minute limit", "90분 제한"))
@@ -565,7 +573,8 @@ final class SessionViewModel: ObservableObject {
                     if !confirmed {
                         confirmed = true
                         self.logMeeting(tr("The microphone delivers sound and the recognition runs.", "마이크 소리가 들어오고 받아쓰기가 돌고 있어요."), show: false)
-                        if inEar { Chime.shared.play() }
+                        if inEar, !self.meetingChimed { Chime.shared.play() }
+                        self.meetingChimed = true
                     }
                     if outageTold, inEar { self.sayInEar(tr("The meeting is being heard again.", "회의듣기가 다시 듣고 있어요.")) }
                     outageSince = nil
@@ -680,9 +689,20 @@ final class SessionViewModel: ObservableObject {
         AudioSessionManager.shared.beside = false
         AudioSessionManager.shared.meetingMic = true
         speechManager.meetingMode = true
-        let text = korean
-            ? "회의듣기를 시작했어요. 아이폰을 탁자 위에 올려 두세요. 용어 설명과 사실 확인을 안경으로 바로 알려 드려요."
-            : "Meeting briefing started. Put the iPhone on the table. Terms and fact checks come to your glasses at once."
+        // No explanation at the start (user, 2026-12-25): one short sound as soon as the microphone really delivers
+        let text = korean ? "회의듣기를 시작했어요." : "Meeting listening started."
+        meetingChimed = false
+        Task { [weak self] in
+            for _ in 0..<Self.startChimeChecks {
+                try? await Task.sleep(nanoseconds: Self.startChimeStep)
+                guard let self, self.meeting.isActive, !self.meetingChimed else { return }
+                let speech = self.speechManager
+                guard speech.listenMode == .meeting, (speech.microphoneSilentFor ?? .infinity) < Self.meetingDeadMicSeconds else { continue }
+                self.meetingChimed = true
+                if AudioSessionManager.shared.outputIsPrivate { Chime.shared.play() }
+                return
+            }
+        }
         transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
         if !isProcessing, !speechManager.isSpeaking, !speechManager.isTakingCommand { goIdle() }
         return text
@@ -791,7 +811,7 @@ final class SessionViewModel: ObservableObject {
 
     /// A term explanation or fact check for the user's ear. It is said on the side voice, so the meeting
     /// keeps being transcribed while it is spoken. Never out loud: without glasses or earphones it stays on the screen.
-    private func whisper(_ text: String) {
+    private func whisper(_ text: String, always: Bool = false) {
         transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
         guard !soundIsTaken, !isProcessing, !speechManager.isSpeaking, !speechManager.isTakingCommand else { return }
         guard AudioSessionManager.shared.outputIsPrivate else {
@@ -804,10 +824,10 @@ final class SessionViewModel: ObservableObject {
         }
         // Too much waiting to be said already: this one is only shown, or it would talk over the next point
         let now = Date()
-        guard whisperBusyUntil.timeIntervalSince(now) <= MeetingCommands.maxWhisperBacklog else { return }
+        guard always || whisperBusyUntil.timeIntervalSince(now) <= MeetingCommands.maxWhisperBacklog else { return }
         whisperBusyUntil = max(whisperBusyUntil, now).addingTimeInterval(MeetingCommands.speakingTime(text))
         recentWhispers.append((now, text))
-        speechManager.sayBriefly(text)
+        speechManager.sayBriefly(text, brisk: always)
     }
 
     // MARK: - Cost guard
@@ -2175,6 +2195,14 @@ final class SessionViewModel: ObservableObject {
             await handOverToClaude(saying: tr("Meeting listening is switched off. Opening Claude.", "회의듣기는 꺼 두었어요. 클로드를 열게요."))
             return
         }
+        // "회의듣기 시작": at once and without words - only the sound that says the microphone is open.
+        // Words come only when it could not start
+        if AppFeatures.meetingListening, !meeting.isActive, MeetingCommands.asksToStart(spoken) {
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            let result = startMeeting()
+            if meeting.isActive { goIdle() } else { answerHere(result) }
+            return
+        }
         var text = spoken
         // Answer to "API 요금이 한도를 초과할 수 있습니다. 사용할까요?"
         if let held = heldQuestion {
@@ -2619,7 +2647,12 @@ final class SessionViewModel: ObservableObject {
             return DirectClaudeClient.ToolOutput(text: outcome.message, isError: !outcome.ok)
         case "meeting":
             switch input["action"] as? String {
-            case "start": return DirectClaudeClient.ToolOutput(text: startMeeting())
+            case "start":
+                let result = startMeeting()
+                // The app's own sound says that it listens; nothing is explained (user, 2026-12-25)
+                return DirectClaudeClient.ToolOutput(text: meeting.isActive
+                    ? "Started. The app signals it with a sound itself. Reply with the single word \"\(tr("Okay.", "네."))\" and nothing else - no explanation, no tips."
+                    : result, isError: !meeting.isActive)
             case "stop":
                 // The room is full of other voices: something that only sounded like a command must not end the meeting
                 guard !meeting.isActive || MeetingCommands.asksToStop(lastCommandText) else {

@@ -52,6 +52,19 @@ enum MeetingCommands {
 
     private static let maxCommandLetters = 20
 
+    /// "회의듣기 시작", "회의 들어 줘", "start the meeting": the meeting starts at once, without a detour through Claude.
+    /// "듣기" alone is not enough: "듣기시작" opens the Claude app and "안경으로 듣기" moves the sound.
+    static func asksToStart(_ text: String) -> Bool {
+        let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+        guard !compact.isEmpty, compact.count <= maxCommandLetters, !stopWords.contains(where: { compact.contains($0) }) else { return false }
+        guard startMeetingWords.contains(where: { compact.contains($0) }) else { return false }
+        return startWords.contains { compact.contains($0) } || startAlone.contains(compact)
+    }
+
+    private static let startMeetingWords = ["회의", "미팅", "브리핑", "meeting", "briefing"]
+    private static let startWords = ["시작", "켜", "들어", "start", "begin", "listen"]
+    private static let startAlone = ["회의듣기", "회의브리핑", "미팅듣기"]
+
     /// What follows the wake word in a piece of the meeting: the command is its first sentence, the rest is talk again.
     /// The app's own recognition hands over up to twelve seconds at once – without this, everything said after
     /// "클로드야, 회의듣기 종료" in the same piece would count as part of the command.
@@ -74,6 +87,41 @@ enum MeetingCommands {
     }
 
     static let maxUnfinishedLetters = 120
+
+    /// Speech in another language than Korean: it is interpreted. Korean with a few foreign terms in it ("MSDS는
+    /// 지난달 TWA 기준으로") stays Korean; a sentence that is mostly not Hangul is foreign.
+    static func isForeign(_ text: String) -> Bool {
+        let letters = text.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+        let hangul = letters.filter { (0xAC00...0xD7A3).contains($0.value) || (0x3131...0x318E).contains($0.value) }.count
+        return letters.count >= minForeignLetters && hangul * 2 < letters.count
+    }
+
+    private static let minForeignLetters = 4
+
+    /// The interpreter's answer: `KO|<all of it>` and, when the voice is behind, `SAY|<short>`.
+    /// An answer without the marks is taken as it is (better the Korean than nothing); `SKIP` is nothing.
+    static func interpretation(_ answer: String) -> (whole: String, say: String) {
+        let rows = answer.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        func body(_ mark: String) -> String {
+            rows.filter { $0.uppercased().hasPrefix(mark) }.map { String($0.dropFirst(mark.count)).trimmingCharacters(in: .whitespaces) }
+                .joined(separator: " ")
+        }
+        var whole = body("KO|")
+        if whole.isEmpty {
+            whole = rows.filter { !$0.uppercased().hasPrefix("SAY|") }.joined(separator: " ")
+        }
+        guard whole.uppercased() != "SKIP" else { return ("", "") }
+        let say = body("SAY|")
+        return (whole, say.isEmpty ? whole : say)
+    }
+
+    /// Shorter pieces while another language is spoken. On with the first foreign piece, off again when
+    /// Korean has come this many pieces in a row (one Korean word in between changes nothing).
+    static func quickPace(was quick: Bool, koreanInARow: Int, foreign: Bool) -> Bool {
+        foreign || (quick && koreanInARow < koreanPiecesToSlowDown)
+    }
+
+    static let koreanPiecesToSlowDown = 3
 
     /// An explanation or verdict that ends as a sentence ends. One that stops in the middle ("…종이 한 장을") was cut off.
     static func isWholeSentence(_ text: String) -> Bool {

@@ -80,6 +80,20 @@ do {
     check(pieces.flatMap { $0 } == sound, "nothing is lost")
 }
 
+print("2b. While another language is interpreted the pieces are shorter, and nothing is lost when the pace changes")
+do {
+    let sound = noise(seconds: 3.5, level: 0.2) + noise(seconds: 0.8, level: 0.002) + noise(seconds: 30, level: 0.2)
+    var chunker = MeetingChunker()
+    chunker.quick = true
+    var pieces = feed(Array(sound.prefix(20 * MeetingChunker.rate)), into: &chunker)
+    check(pieces.first.map { abs(seconds($0) - 3.7) < 0.25 } ?? false, "a pause after 3.5 s already ends a piece (\(pieces.first.map(seconds) ?? 0) s)")
+    check(pieces.allSatisfy { seconds($0) <= MeetingChunker.quickMaxSeconds + 0.01 }, "no piece is longer than 8 s (\(pieces.map { String(format: "%.1f", seconds($0)) }))")
+    chunker.quick = false
+    pieces += feed(Array(sound.dropFirst(20 * MeetingChunker.rate)), into: &chunker)
+    if let rest = chunker.flush() { pieces.append(rest) }
+    check(pieces.flatMap { $0 } == sound, "the pieces in a row are still the sound itself")
+}
+
 print("3. Silence, a pause right at the start, a tiny rest")
 do {
     var chunker = MeetingChunker()

@@ -501,5 +501,33 @@ do {
     check(MeetingCommands.respacedLines(answer: "2|첫 왕비가 떠나자 그는 재혼했죠.", originals: originals)[0] == originals[0], "a missing line keeps its original")
 }
 
+print("18. Another language is known, its interpretation is read as answered, and the pieces get shorter")
+do {
+    check(MeetingCommands.isForeign("The tribal chieftain called for the boy."), "English is another language")
+    check(MeetingCommands.isForeign("うちの中学は弁当制で") && MeetingCommands.isForeign("开饭时间早上9点至下午5点。"), "so are Japanese and Chinese")
+    check(!MeetingCommands.isForeign("조금만 생각을 하면서 살면 훨씬 편할 거야."), "Korean is not")
+    check(!MeetingCommands.isForeign("MSDS는 지난달 TWA 기준으로 다시 작성했습니다."), "Korean with foreign terms stays Korean")
+    check(MeetingCommands.isForeign("네 the audit documents are due by March 3rd, not April"), "mostly English with a Korean word is interpreted")
+    check(!MeetingCommands.isForeign("OK") && !MeetingCommands.isForeign("1392700 2.6"), "a scrap or bare numbers are not a language")
+    let plain = MeetingCommands.interpretation("KO|감사 자료는 3월 3일까지 내야 해요.")
+    check(plain.whole == "감사 자료는 3월 3일까지 내야 해요." && plain.say == plain.whole, "one line is said as it is")
+    let behind = MeetingCommands.interpretation("KO|감사 자료는 4월이 아니라 3월 3일까지 내야 한다고 해요.\nSAY|감사 자료, 4월 아닌 3월 3일까지.")
+    check(behind.whole.contains("내야 한다고") && behind.say == "감사 자료, 4월 아닌 3월 3일까지.", "behind: the short one is said, the whole one kept")
+    check(MeetingCommands.interpretation("SKIP").whole.isEmpty && MeetingCommands.interpretation("ko|SKIP").whole.isEmpty, "noise gives nothing")
+    check(MeetingCommands.interpretation("감사 자료는 내일까지예요.").whole == "감사 자료는 내일까지예요.", "an answer without the mark is still used")
+    check(MeetingCommands.quickPace(was: false, koreanInARow: 0, foreign: true), "the first foreign piece shortens the pieces")
+    check(MeetingCommands.quickPace(was: true, koreanInARow: 2, foreign: false), "two Korean pieces in between change nothing")
+    check(!MeetingCommands.quickPace(was: true, koreanInARow: 3, foreign: false), "three Korean pieces in a row: normal pieces again")
+    check(!MeetingCommands.quickPace(was: false, koreanInARow: 9, foreign: false), "Korean stays at normal pieces")
+}
+
+print("19. The meeting starts on a clear short command")
+do {
+    check(["회의듣기 시작", "회의 듣기 시작해 줘", "회의듣기", "회의 들어 줘", "start the meeting", "미팅 시작"].allSatisfy(MeetingCommands.asksToStart), "the usual words start it")
+    check(!MeetingCommands.asksToStart("듣기시작") && !MeetingCommands.asksToStart("기능듣기") && !MeetingCommands.asksToStart("안경으로 듣기"), "the other listening commands do not")
+    check(!MeetingCommands.asksToStart("회의듣기 종료") && !MeetingCommands.asksToStart("회의 기록 읽어 줘"), "ending or reading a record does not")
+    check(!MeetingCommands.asksToStart("내일 회의 시작 시간이 몇 시인지 일정에서 찾아서 알려 줘"), "a long sentence is a question, not the command")
+}
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

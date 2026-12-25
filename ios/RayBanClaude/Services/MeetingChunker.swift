@@ -18,8 +18,14 @@ struct MeetingChunker {
     /// Below this average level a piece is silence: not worth the work, and the recognition invents words for it
     static let silence: Float = 0.002
 
-    private static let minFrames = Int(minSeconds * Double(rate)) / frame
-    private static let maxFrames = Int(maxSeconds * Double(rate)) / frame
+    /// Another language is being interpreted: shorter pieces, so that the Korean follows the speaker sooner.
+    /// Measured on English in a room: 21 % wrong words with 4-12 s, 25 % with 3-8 s, 31 % with 2-6 s.
+    static let quickMinSeconds: Double = 3
+    static let quickMaxSeconds: Double = 8
+    var quick = false
+
+    private var minFrames: Int { Int((quick ? Self.quickMinSeconds : Self.minSeconds) * Double(Self.rate)) / Self.frame }
+    private var maxFrames: Int { Int((quick ? Self.quickMaxSeconds : Self.maxSeconds) * Double(Self.rate)) / Self.frame }
 
     private var samples: [Float] = []
     /// Energy of every complete step of `samples`
@@ -37,7 +43,7 @@ struct MeetingChunker {
             let energy = samples[start..<start + Self.frame].reduce(Float(0)) { $0 + $1 * $1 } / Float(Self.frame)
             energies.append(energy)
             let count = energies.count
-            if count >= Self.minFrames {
+            if count >= minFrames {
                 let mean = energies.reduce(0, +) / Float(count)
                 if let loudest = energies.suffix(Self.pauseFrames).max(), loudest < Self.pauseRatio * mean {
                     // In the middle of the pause
@@ -45,7 +51,7 @@ struct MeetingChunker {
                     continue
                 }
             }
-            if count >= Self.maxFrames {
+            if count >= maxFrames {
                 let half = count / 2
                 let quietest = energies[half...].enumerated().min { $0.element < $1.element }?.offset ?? (count - half - 1)
                 pieces.append(cut(frames: half + quietest + 1))

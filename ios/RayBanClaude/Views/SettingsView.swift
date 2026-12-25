@@ -81,8 +81,8 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Conversation", "대화"))
         } footer: {
-            Text(tr("This app only carries out its functions (routes, meeting listening, glasses photos, car and glasses) and opens the spoken conversation in the Claude app for everything else. To ask only once, call Claude directly: “Hey Siri” and the name of the shortcut. If the shortcut does not lead to Claude, the Claude app is opened with the question written into it. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “안경 클로드 질문”.",
-                    "이 앱은 기능(길 안내, 회의듣기, 안경 사진, 차·안경 전환)만 하고, 그 밖의 질문은 클로드 앱의 음성 대화를 열어요. 한 번만 말하려면 “시리야”와 단축어 이름을 말해 클로드를 바로 부르세요. 단축어가 클로드로 이어지지 않으면 질문을 글로 적어 클로드 앱을 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “안경 클로드 질문”이라고 해도 돼요."))
+            Text(tr("This app only carries out its functions (routes, meeting listening, glasses photos, glasses or other Bluetooth device) and opens the spoken conversation in the Claude app for everything else. To ask only once, call Claude directly: “Hey Siri” and the name of the shortcut. If the shortcut does not lead to Claude, the Claude app is opened with the question written into it. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “안경 클로드 질문”.",
+                    "이 앱은 기능(길 안내, 회의듣기, 안경 사진, 안경·블루투스 전환)만 하고, 그 밖의 질문은 클로드 앱의 음성 대화를 열어요. 한 번만 말하려면 “시리야”와 단축어 이름을 말해 클로드를 바로 부르세요. 단축어가 클로드로 이어지지 않으면 질문을 글로 적어 클로드 앱을 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “안경 클로드 질문”이라고 해도 돼요."))
         }
     }
 
@@ -491,7 +491,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Ray-Ban Meta", "Meta 안경"))
         } footer: {
-            Text(tr("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. With a car connected, the car comes first until you say “listen on the glasses” or tap the button on the main screen; after an hour without use the car comes first again.", "한 번만 등록하면 돼요. 등록할 때 Meta AI 앱이 열려 확인을 받아요. 그 뒤로는 안경의 카메라·마이크·스피커를 먼저 쓰고, 아이폰은 보조로만 써요. 안경 카메라는 영상이 필요한 질문을 할 때만 켜져요. 차에 연결되면 처음에는 차로 들려요. “안경으로 듣기”라고 말하거나 첫 화면의 버튼을 누르면 안경으로 바뀌고, 1시간 동안 쓰지 않으면 다시 차부터 시작해요."))
+            Text(tr("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. With a car connected, the car comes first until you say “listen on the glasses”. For a speaker or earphones say “listen on Bluetooth”. A choice ends after an hour without use.", "한 번만 등록하면 돼요. 등록할 때 Meta AI 앱이 열려 확인을 받아요. 그 뒤로는 안경의 카메라·마이크·스피커를 먼저 쓰고, 아이폰은 보조로만 써요. 안경 카메라는 영상이 필요한 질문을 할 때만 켜져요. 차에 연결되면 처음에는 차로 들려요. “안경으로 듣기”라고 하면 안경으로, “블루투스로 듣기”라고 하면 스피커 같은 다른 블루투스 기기로 바뀌어요. 고른 곳은 1시간 동안 쓰지 않으면 풀려요."))
         }
     }
 

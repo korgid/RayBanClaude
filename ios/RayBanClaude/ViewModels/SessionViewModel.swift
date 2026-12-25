@@ -245,20 +245,20 @@ final class SessionViewModel: ObservableObject {
     /// The app's interface language follows the speech language
     var usesKorean: Bool { config.speechLanguage.hasPrefix("ko") }
 
-    // MARK: - Car or glasses
+    // MARK: - Glasses or another Bluetooth device
 
-    /// Where the app is heard while a car is connected (shown on the button)
-    @Published private(set) var listeningPlace = AudioSessionManager.shared.place
+    /// Where the app is heard, only ever `.glasses` or `.other` (shown on the button)
+    @Published private(set) var listeningPlace = AudioSessionManager.shared.shownPlace
 
-    /// The choice for the glasses runs out by itself – then the button shows the car again
+    /// A choice runs out by itself, and devices come and go
     func refreshListeningPlace() {
-        let place = AudioSessionManager.shared.place
+        let place = AudioSessionManager.shared.shownPlace
         if place != listeningPlace { listeningPlace = place }
     }
 
     /// Button on the screen: a running answer or question goes on, only on the other device
     func toggleListeningPlace() {
-        let wanted: ListeningPlace = AudioSessionManager.shared.place == .car ? .glasses : .car
+        let wanted: ListeningPlace = AudioSessionManager.shared.shownPlace == .glasses ? .other : .glasses
         let result = AudioSessionManager.shared.choose(wanted)
         refreshListeningPlace()
         guard case .selected = result else {
@@ -314,14 +314,14 @@ final class SessionViewModel: ObservableObject {
             return tr("The iPhone did not switch. I stay on \(AudioSessionManager.shared.currentRouteLabel).",
                       "아이폰이 소리를 옮기지 못했어요. 지금은 \(AudioSessionManager.shared.currentRouteLabel)로 들려요.")
         case .selected, .stored:
-            return glasses ? tr("Now on the glasses.", "안경으로 들려 드릴게요.") : tr("Now on the car.", "차로 들려 드릴게요.")
+            return glasses ? tr("Now on the glasses.", "안경으로 들려 드릴게요.") : tr("Now on the other Bluetooth device.", "다른 블루투스 기기로 들려 드릴게요.")
         case .glassesMissing:
             return tr("The glasses are not connected, so nothing was changed.", "안경이 연결되어 있지 않아 바꾸지 못했어요.")
-        case .carMissing:
-            return tr("No car is connected, so nothing was changed.", "연결된 차가 없어 그대로 들려 드려요.")
+        case .otherMissing:
+            return tr("No other Bluetooth device with a microphone is connected, so nothing was changed.", "마이크가 있는 다른 블루투스 기기가 연결되어 있지 않아 그대로 들려 드려요.")
         case .afterMeeting:
             return glasses ? tr("After the meeting I will be on the glasses.", "회의듣기가 끝나면 안경으로 들려 드릴게요.")
-                : tr("After the meeting I will be on the car.", "회의듣기가 끝나면 차로 들려 드릴게요.")
+                : tr("After the meeting I will be on the other Bluetooth device.", "회의듣기가 끝나면 다른 블루투스 기기로 들려 드릴게요.")
         }
     }
 
@@ -1853,7 +1853,7 @@ final class SessionViewModel: ObservableObject {
 
     private func handleUserSpeech(_ spoken: String) async {
         lastCommandText = spoken
-        // "안경으로 듣기" / "차로 듣기": done here at once, without asking Claude
+        // "안경으로 듣기" / "블루투스로 듣기": done here at once, without asking Claude
         if let place = ListeningPlanner.command(in: spoken) {
             await switchListening(to: place, spoken: spoken)
             return
@@ -2314,8 +2314,8 @@ final class SessionViewModel: ObservableObject {
             // The mode's instructions go out with the next question by themselves (the mode has changed)
             return DirectClaudeClient.ToolOutput(text: "The mode is now “\(mode.title(korean: usesKorean))”. Confirm in one short sentence.")
         case "audio_output":
-            guard let place = (input["place"] as? String).flatMap(ListeningPlace.init(rawValue:)) else {
-                return DirectClaudeClient.ToolOutput(text: "Unknown place – there are glasses and car", isError: true)
+            guard let place = (input["place"] as? String).flatMap(ListeningPlace.init(rawValue:)), place != .automatic else {
+                return DirectClaudeClient.ToolOutput(text: "Unknown place – there are glasses and other", isError: true)
             }
             let text = await performSwitch(to: place)
             transcript.append(TranscriptMessage(role: .system, text: "🔈 \(text)"))

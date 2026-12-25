@@ -819,24 +819,24 @@ final class SessionViewModel: ObservableObject {
         activeFrameSource = .rayBan
         isConnected = true
         frameSourceStatus = .connected
-        modeManager.setActiveMode(VisionMode.hvac)
+        state = .idle
+        guard !DemoMode.showEmpty else { return }
         transcript = [
-            TranscriptMessage(role: .user, text: "How old is the boiler and what does F28 mean?"),
-            TranscriptMessage(role: .assistant, text: "A Thermavia CondensPro 24 from 2014, so a good twelve years old. F28 means: ignition failed – first check whether the gas valve is open."),
-            TranscriptMessage(role: .user, text: "Set a timer for ten minutes for the pasta."),
-            TranscriptMessage(role: .system, text: "📱 Timer \"Pasta\" set for 10 min"),
-            TranscriptMessage(role: .assistant, text: "On it – I'll let you know in ten minutes."),
+            TranscriptMessage(role: .user, text: tr("What does this label say?", "이 라벨 읽어 줘.")),
+            TranscriptMessage(role: .system, text: tr("📸 Photo sent to Claude", "📸 사진을 찍었어요")),
+            TranscriptMessage(role: .assistant, text: tr("Isopropyl alcohol, 99.9 %. Highly flammable, so keep it away from heat and sparks.",
+                                                         "이소프로필 알코올 99.9%예요. 인화성이 높으니 열과 불꽃에서 멀리 두세요.")),
         ]
-        var confirmation: ActionConfirmation?
         if DemoMode.showConfirmation {
-            transcript.append(TranscriptMessage(role: .user, text: "Call Mom."))
-            transcript.append(TranscriptMessage(role: .system, text: "📱 Follow-up on the iPhone: call Mom (mobile)"))
-            confirmation = ActionConfirmation(kind: .call, title: "Call Mom?",
-                                              options: [.init(label: "Mom (mobile)", value: "+490000000000")])
+            transcript.append(TranscriptMessage(role: .user, text: tr("Take me to work.", "회사로 안내해 줘.")))
+            phoneActions.showDemo(ActionConfirmation(kind: .navigate, title: tr("Start the route?", "길 안내를 열까요?"),
+                                                     options: [.init(label: tr("Work", "회사"), value: "")]))
         }
-        phoneActions.showDemo(timerLabel: "Pasta", seconds: 9 * 60 + 41, confirmation: confirmation)
-        memory.loadDemo(["Daughter is named Mia, birthday on May 3", "Drinks espresso without sugar", "Works as a heating engineer"])
-        state = .standby
+        if DemoMode.showMeeting {
+            meetingActive = true
+            meetingHeardCount = 12
+            meetingLastHeard = tr("The limit for this area is 50 ppm.", "이 구역 기준은 50ppm입니다.")
+        }
     }
 
     // MARK: - Setup

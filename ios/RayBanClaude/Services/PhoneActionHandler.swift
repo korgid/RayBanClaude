@@ -768,8 +768,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     }
 
     /// For demo mode only (screenshots)
-    func showDemo(timerLabel: String, seconds: TimeInterval, confirmation: ActionConfirmation?) {
-        timers = [RunningTimer(id: "demo", label: timerLabel, fireDate: Date().addingTimeInterval(seconds), isAlarm: false)]
+    func showDemo(_ confirmation: ActionConfirmation) {
         self.confirmation = confirmation
     }
 }

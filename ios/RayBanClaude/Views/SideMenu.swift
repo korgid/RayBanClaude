@@ -1,0 +1,176 @@
+import SwiftUI
+
+/// Pages that open over the main screen
+enum AppPage: String, Identifiable {
+    case settings, meetings, places, playlists
+
+    var id: String { rawValue }
+}
+
+/// What a tap on one of the app's functions starts
+enum FunctionTap {
+    case route(PlacePlanner.Kind)
+    case routeElsewhere
+    case meeting
+    case photoWithGlasses
+    case photoFromLibrary
+    case listeningPlace
+    case talk
+    case open(AppPage)
+    case newConversation
+}
+
+/// The menu on the left, built like the Claude app's: name on top, the functions as a list with colored icons,
+/// settings and "new" at the bottom.
+struct SideMenu: View {
+    @ObservedObject var viewModel: SessionViewModel
+    let onTap: (FunctionTap) -> Void
+
+    @State private var openGroups: Set<FunctionGroup> = [.route]
+    @State private var functionsShown = true
+
+    private enum FunctionGroup { case route, meeting, photo }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(verbatim: "Adventurer")
+                .font(.system(size: 28, weight: .bold, design: .serif))
+                .foregroundStyle(Color.hudInk)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+                .frame(height: 48)
+                .accessibilityAddTraits(.isHeader)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 0) {
+                    sectionHeader
+                    if functionsShown { functions }
+                }
+                .padding(.bottom, 12)
+            }
+            Rectangle().fill(Color.hudLineStrong).frame(height: 0.5)
+            bottomBar
+        }
+        .background(Color.hudBackground.ignoresSafeArea())
+    }
+
+    private var sectionHeader: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) { functionsShown.toggle() }
+        } label: {
+            HStack {
+                Text(tr("Functions", "기능")).font(.subheadline.weight(.semibold)).foregroundStyle(Color.hudMuted)
+                Spacer()
+                chevron(functionsShown ? "chevron.up" : "chevron.down")
+            }
+            .padding(.horizontal, 24)
+            .frame(minHeight: HUDMetrics.button)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var functions: some View {
+        group(.route, icon: "location", color: .hudRose, title: tr("Directions", "길 안내")) {
+            child("house", tr("Home", "집으로")) { onTap(.route(.home)) }
+            child("building.2", tr("Work", "회사로")) { onTap(.route(.work)) }
+            child("magnifyingglass", tr("Somewhere else", "다른 곳으로")) { onTap(.routeElsewhere) }
+            child("pencil", tr("Home and work address", "집·회사 주소")) { onTap(.open(.places)) }
+        }
+        if AppFeatures.meetingListening {
+            group(.meeting, icon: "waveform.badge.mic", color: .hudGold, title: tr("Meeting listening", "회의듣기")) {
+                child(viewModel.meetingActive ? "stop.circle" : "play.circle",
+                      viewModel.meetingActive ? tr("End", "끝내기") : tr("Start", "시작")) { onTap(.meeting) }
+                child("doc.text", tr("Records", "회의 기록")) { onTap(.open(.meetings)) }
+            }
+        }
+        group(.photo, icon: "camera", color: .hudViolet, title: tr("Photos", "사진 분석")) {
+            child("eyeglasses", tr("Take one and explain it", "찍어서 설명 듣기")) { onTap(.photoWithGlasses) }
+            child("photo.on.rectangle", tr("Choose from the library", "사진첩에서 고르기")) { onTap(.photoFromLibrary) }
+        }
+        row(viewModel.listeningPlace == .glasses ? "eyeglasses" : "car", color: .hudOK,
+            title: viewModel.listeningPlace == .glasses ? tr("In the car: glasses", "차에서 안경으로 듣는 중")
+                                                        : tr("In the car: car", "차에서 차로 듣는 중"),
+            trailing: "arrow.left.arrow.right") { onTap(.listeningPlace) }
+        if AppFeatures.youTube {
+            row("play.rectangle", color: .hudBad, title: tr("YouTube playlists", "유튜브 재생목록"), trailing: nil) { onTap(.open(.playlists)) }
+        }
+        row("bubble.left.and.bubble.right", color: .hudInk, title: tr("Talk with Claude", "클로드와 대화"),
+            trailing: "arrow.up.forward") { onTap(.talk) }
+            .accessibilityHint(tr("Opens the Claude app", "누르면 클로드 앱이 열려요"))
+    }
+
+    private var bottomBar: some View {
+        HStack {
+            Button { onTap(.open(.settings)) } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 21))
+                    .foregroundStyle(Color.hudInk)
+                    .frame(width: HUDMetrics.button, height: HUDMetrics.button)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(tr("Settings", "설정"))
+            Spacer()
+            Button { onTap(.newConversation) } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(Color.hudBackground)
+                    .frame(width: HUDMetrics.button, height: HUDMetrics.button)
+                    .background(Color.hudCyan, in: Circle())
+            }
+            .accessibilityLabel(tr("Reset conversation", "대화 새로 시작"))
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+    }
+
+    // MARK: - Rows
+
+    private func chevron(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.hudMuted)
+    }
+
+    private func row(_ icon: String, color: Color, title: String, trailing: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Image(systemName: icon).font(.system(size: 20)).foregroundStyle(color).frame(width: 28)
+                Text(title).font(.body).foregroundStyle(Color.hudInk).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
+                if let trailing { chevron(trailing) }
+            }
+            .padding(.horizontal, 24)
+            .frame(minHeight: 50)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func group<Children: View>(_ id: FunctionGroup, icon: String, color: Color, title: String,
+                                       @ViewBuilder children: () -> Children) -> some View {
+        let isOpen = openGroups.contains(id)
+        row(icon, color: color, title: title, trailing: isOpen ? "chevron.down" : "chevron.right") {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                if isOpen { openGroups.remove(id) } else { openGroups.insert(id) }
+            }
+        }
+        .accessibilityValue(isOpen ? tr("open", "펼쳐짐") : tr("closed", "접힘"))
+        if isOpen { children() }
+    }
+
+    private func child(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(Color.hudInk).frame(width: 26)
+                Text(title).font(.body).foregroundStyle(Color.hudInk).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 46)
+            .padding(.trailing, 24)
+            .frame(minHeight: 46)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

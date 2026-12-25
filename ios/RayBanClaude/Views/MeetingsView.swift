@@ -25,8 +25,7 @@ struct MeetingsView: View {
             }
             .onDelete { store.remove(at: $0) }
         }
-        .scrollContentBackground(.hidden)
-        .background(Color.hudBackground)
+        .hudList()
         .navigationTitle(korean ? "회의 기록" : "Meeting records")
         .navigationBarTitleDisplayMode(.inline)
     }

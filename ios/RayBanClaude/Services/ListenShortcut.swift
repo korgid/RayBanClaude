@@ -154,7 +154,7 @@ struct PrepareIntent: AppIntent {
 /// "절전(끄기)": microphone and camera off until the app is woken again.
 struct SleepIntent: AppIntent {
     static let title: LocalizedStringResource = "절전(끄기)"
-    static let description = IntentDescription("마이크와 카메라를 끄고 쉬어요. “민자”나 앱의 마이크 버튼으로 다시 깨워요.")
+    static let description = IntentDescription("마이크와 카메라를 끄고 쉬어요. 앱을 다시 부르거나 앱의 마이크 버튼을 누르면 깨어나요.")
     static let openAppWhenRun = false
 
     @MainActor
@@ -169,7 +169,7 @@ struct ClaudeShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: StartListeningIntent(),
             phrases: [
-                // Not the name alone: the user has a shortcut "민자", and Siri must not have to choose between two
+                // Fixed when the app is built: Siri does not learn a name from the settings. Not the name alone: the user has a shortcut "민자", and Siri must not have to choose between two
                 "\(.applicationName)야",
                 "\(.applicationName) 듣기 시작",
                 "\(.applicationName) 듣기",

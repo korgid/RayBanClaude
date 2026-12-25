@@ -962,6 +962,7 @@ final class SessionViewModel: ObservableObject {
 
     private func applyConfig() {
         AppText.korean = config.speechLanguage.hasPrefix("ko")
+        CallNames.current = config.callNames
         bridge.updateConfig(config)
         speechManager.setLanguage(config.speechLanguage)
         speechManager.setVoice(id: config.systemVoiceId)
@@ -1304,7 +1305,7 @@ final class SessionViewModel: ObservableObject {
             : tr("Ending the conversation as you asked.", "요청하신 대로 대화를 마칠게요.")
         let what = tr("Microphone and voice are switched off.", "마이크와 음성도 끌게요.")
         let how = tr("To start again, tap the back of the iPhone or ask Siri for the glasses app.",
-                     "다시 시작하려면 휴대폰 뒷면을 두드리거나, 시리에게 민자라고 말하세요.")
+                     "다시 시작하려면 휴대폰 뒷면을 두드리거나, 시리에게 \(CallNames.current.ownQuoted) 말하세요.")
         return explain ? "\(why) \(what) \(how)" : "\(why) \(what)"
     }
 
@@ -1952,7 +1953,7 @@ final class SessionViewModel: ObservableObject {
         if !again, handoff != nil, handoffShortcut == trust.name { trust.reset(); trust.save() }
         handoff = nil
         if !again { handoffTried = [] }
-        if let name = TalkHandoff.shortcut(wanted: wanted, tried: handoffTried, trust: trust), let url = TalkHandoff.shortcutURL(name: name) {
+        if let name = TalkHandoff.shortcut(wanted: wanted, former: config.formerTalkShortcut, tried: handoffTried, trust: trust), let url = TalkHandoff.shortcutURL(name: name) {
             handoff = TalkHandoff(startedAt: Date())
             handoffShortcut = name
             handoffTried.append(name)
@@ -2190,7 +2191,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func handleUserSpeech(_ heard: String) async {
-        let spoken = TalkHandoff.withoutOwnName(heard)
+        let spoken = CallNames.current.withoutOwn(heard)
         let answering = TalkHandoff.keepsListening(after: lastAnswer, waiting: false, photo: false)
         lastCommandText = spoken
         if spoken.isEmpty, !heard.isEmpty {

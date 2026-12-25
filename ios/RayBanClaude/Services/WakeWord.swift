@@ -21,7 +21,7 @@ enum WakeWord {
         ["claudi"], ["klaudi"], ["claudie"], ["klaudie"], ["clodi"], ["glaudi"],
         // Korean recognizer (ko-KR) writes the wake word in Hangul
         ["헤이", "클로드"], ["해이", "클로드"], ["헤이", "클라우드"], ["헤이", "클로즈"], ["헤이", "끌로드"], ["헤이", "클로드야"],
-        ["헤이클로드"], ["안녕", "클로드"], ["클로드야"], ["끌로드야"], ["민자야"], ["헤이", "민자"],
+        ["헤이클로드"], ["안녕", "클로드"], ["클로드야"], ["끌로드야"], 
         // “AI Claude” – spoken “에이아이 클로드” (also accepted in the order “아이 에이 클로드”)
         ["에이아이", "클로드"], ["에이", "아이", "클로드"], ["아이", "에이", "클로드"], ["아이에이", "클로드"],
         ["ai", "클로드"], ["ai", "claude"], ["a", "i", "claude"], ["a", "i", "클로드"],
@@ -29,11 +29,12 @@ enum WakeWord {
     ]
 
     /// Helps the speech recognizer spell these words correctly
-    static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi", "헤이 클로드", "클로드", "클로드야", "민자야", "동구", "AI 클로드", "에이아이 클로드",
+    static var contextualStrings: [String] { [CallNames.current.own, CallNames.current.own + "야", CallNames.current.claude] + fixedStrings }
+    private static let fixedStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi", "헤이 클로드", "클로드", "클로드야", "AI 클로드", "에이아이 클로드",
                                     "댓와일러", "한국댓와일러", "Datwyler"]
 
     /// Display text in the app
-    static var displayName: String { tr("“AI 클로드”, “헤이 클로드”, “클로드야” or “민자야”", "“AI 클로드”, “헤이 클로드”, “클로드야” 또는 “민자야”") }
+    static var displayName: String { tr("“AI 클로드”, “헤이 클로드”, “클로드야” or “\(CallNames.current.own)야”", "“AI 클로드”, “헤이 클로드”, “클로드야” 또는 “\(CallNames.current.own)야”") }
 
     static func normalize(_ word: String) -> String {
         word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US")).lowercased()
@@ -46,7 +47,7 @@ enum WakeWord {
             if let substring { words.append((normalize(substring), range)) }
         }
         for start in words.indices {
-            for phrase in phrases where start + phrase.count <= words.count {
+            for phrase in phrases + CallNames.current.wakePhrases where start + phrase.count <= words.count {
                 let candidate = words[start..<(start + phrase.count)].map(\.word)
                 if candidate == phrase {
                     return Match(commandStart: words[start + phrase.count - 1].range.upperBound)

@@ -7,71 +7,50 @@ import Foundation
 /// voice conversation as a shortcut action. A shortcut can be missing, broken, or open this very app – then the user
 /// must not end up in a circle, and the Claude app is opened directly.
 struct TalkHandoff {
-    /// The user's names (2026-12-26): "시리야, 동구" is the Claude app, "시리야, 민자" is this one
-    static let defaultShortcut = "동구"
-    /// The names before; still stored on iPhones that had those builds
-    private static let formerDefaults: Set<String> = ["클로드시작", "듣기시작"]
-    /// Tried when "동구" does not exist: the user may not have renamed the shortcut yet
-    private static let formerShortcut = "듣기시작"
+    /// The names of the shortcut in earlier versions; still stored on iPhones that had those builds
+    private static let formerDefaults: Set<String> = ["클로드시작", "듣기시작", "민희"]
+    /// Tried when the shortcut does not exist under its name in Settings
+    static let formerShortcut = "듣기시작"
 
-    /// The user renamed the shortcut: a stored old default follows, a name of the user's own stays
+    /// Once, with the first version that knows the names: an old default becomes the new one, a name of the user's own stays
     static func currentName(stored: String?) -> String {
-        guard let stored, !formerDefaults.contains(stored) else { return defaultShortcut }
+        guard let stored, !formerDefaults.contains(stored) else { return CallNames.defaultClaude }
         return stored
     }
 
     /// The shortcut to run next, nil: open the Claude app without one.
     /// - wanted: the name in Settings
+    /// - former: the name before, in case the shortcut itself was not renamed yet
     /// - tried: already run for this request and reported missing or broken
-    static func shortcut(wanted: String, tried: [String], trust: ShortcutTrust) -> String? {
-        let names = wanted == defaultShortcut ? [wanted, formerShortcut] : [wanted]
-        return names.first { !$0.isEmpty && !tried.contains($0) && trust.usable($0) }
+    static func shortcut(wanted: String, former: String, tried: [String], trust: ShortcutTrust) -> String? {
+        [wanted, former].first { !$0.isEmpty && !tried.contains($0) && trust.usable($0) }
     }
 
     // MARK: - What the user said
 
-    /// This app's own name in front of a command: "민자야, 오늘 날씨 어때" → "오늘 날씨 어때", "민자" → "".
-    /// "민자 고속도로" is a toll road, not a call.
-    /// Example: "민자야 집으로 가자" matches "민자야 " – https://regex101.com/?regex=%5E%EB%AF%BC%EC%9E%90(%EC%95%BC)%3F(%5B%5Cs%2C.!%3F~%5D%2B%7C%24)
-    private static let ownName = "^\\s*(?:(?:헤이|안녕)\\s+)?민자(?:야(?![가-힣])[\\s,.!?~]*|[\\s,.!?~]+(?!고속|도로|사업|투자|유치|철도|터널|역사|구간|발전)|$)"
-
-    static func withoutOwnName(_ text: String) -> String {
-        text.replacingOccurrences(of: ownName, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     private static let claudeWords = ["클로드", "claude"]
-    /// The user's name for the Claude app is also a district: only "동구 불러 줘" and "동구랑 대화할래" call it, not
-    /// "동구 날씨 어때" or "동구 맛집 이야기해 줘". The name comes first, and what is wanted follows at once.
-    private static let claudeName = "동구"
-    private static let nameEndings = ["", "야", "를", "랑", "이랑", "하고", "한테", "에게", "앱", "앱을"]
-
-    private static func callsByName(_ compact: String, wanted: [String]) -> Bool {
-        nameEndings.contains { ending in wanted.contains { compact.hasPrefix(claudeName + ending + $0) } }
-    }
-
     private static let talkWords = ["대화", "얘기", "이야기", "열어", "불러", "연결", "바꿔", "넘겨", "넘어", "talk", "open", "switch"]
-    /// The names of the user's shortcut. "대화하자" without a name is meant for this app.
-    private static let bareCommands: Set<String> = ["듣기시작", "동구", "동구야"]
     /// This app itself, a question about something, or a file kept here
     private static let otherMeaning = ["안경", "종료", "끝", "그만", "요약", "기록", "뭐", "무엇", "어떻게", "왜", "?", "검색", "일정", "하지마", "말고", "전화", "문자", "카톡"]
     private static let maxCommandLetters = 18
 
     /// "클로드랑 대화할래", "클로드 앱 열어 줘", "대화 시작": done at once, without asking the API first
     /// - Parameter answering: this app has just asked something ("어느 구예요?"), so the name alone is the district
-    static func asksToTalk(_ text: String, answering: Bool = false) -> Bool {
+    static func asksToTalk(_ text: String, answering: Bool = false, names: CallNames = .current) -> Bool {
         let lowered = text.lowercased()
         let compact = String(lowered.filter { $0.isLetter || $0.isNumber || $0 == "?" })
         guard !compact.isEmpty, compact.count <= maxCommandLetters else { return false }
-        if bareCommands.contains(compact) { return !answering || compact != claudeName }
+        if compact == formerShortcut { return true }
+        if names.isClaudeAlone(compact) { return !answering || compact != CallNames.compact(names.claude) }
         guard !otherMeaning.contains(where: { compact.contains($0) }) else { return false }
-        return callsByName(compact, wanted: talkWords)
+        return names.callsClaude(compact, wanted: talkWords)
             || claudeWords.contains { compact.contains($0) } && talkWords.contains { compact.contains($0) }
     }
 
     /// May the tool `open_claude` be followed? Only when the user's own words name the Claude app.
-    static func callsClaude(_ text: String) -> Bool {
+    static func callsClaude(_ text: String, names: CallNames = .current) -> Bool {
         let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
-        if callsByName(compact, wanted: talkWords + ["물어", "물을", "켜"]) { return true }
+        if names.callsClaude(compact, wanted: talkWords + ["물어", "물을", "켜"]) { return true }
         guard let name = claudeWords.first(where: { compact.contains($0) }) else { return false }
         let others = ["앱", "app", "한테", "에게", "공식", "켜"]
         return (talkWords + others).contains { compact.replacingOccurrences(of: name, with: "").contains($0) }

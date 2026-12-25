@@ -102,7 +102,13 @@ struct ClaudeConfig: Codable, Equatable {
     /// Off = as before: this app also answers questions itself, with the iPhone voice.
     var talkInClaude: Bool = true
     /// The user's shortcut that starts the conversation in the Claude app
-    var talkShortcut: String = TalkHandoff.defaultShortcut
+    var talkShortcut: String = CallNames.defaultClaude
+    /// What the user calls this app
+    var ownName: String = CallNames.defaultOwn
+    /// The names before the last change: the shortcuts may still be called that
+    var formerTalkShortcut: String = TalkHandoff.formerShortcut
+    var formerOwnName: String = "기능듣기"
+    var callNames: CallNames { CallNames(own: ownName, claude: talkShortcut) }
 
     /// Light or dark interface
     var appearanceMode: AppearanceMode = .system
@@ -145,6 +151,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
+        case ownName, formerTalkShortcut, formerOwnName
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
@@ -319,7 +326,13 @@ extension ClaudeConfig {
         talkInClaude = try c.decodeIfPresent(Bool.self, forKey: .talkInClaude) ?? defaults.talkInClaude
         // Without its other functions the app has nothing to hold a conversation with
         if AppFeatures.essentialsOnly { talkInClaude = true }
-        talkShortcut = TalkHandoff.currentName(stored: try c.decodeIfPresent(String.self, forKey: .talkShortcut))
+        let storedShortcut = try c.decodeIfPresent(String.self, forKey: .talkShortcut)
+        let storedOwn = try c.decodeIfPresent(String.self, forKey: .ownName)
+        // Without a name for this app the settings come from a version before the names
+        talkShortcut = storedOwn == nil ? TalkHandoff.currentName(stored: storedShortcut) : storedShortcut ?? defaults.talkShortcut
+        ownName = storedOwn ?? defaults.ownName
+        formerTalkShortcut = try c.decodeIfPresent(String.self, forKey: .formerTalkShortcut) ?? defaults.formerTalkShortcut
+        formerOwnName = try c.decodeIfPresent(String.self, forKey: .formerOwnName) ?? defaults.formerOwnName
         lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes
         darkFromMinutes = try c.decodeIfPresent(Int.self, forKey: .darkFromMinutes) ?? defaults.darkFromMinutes
     }

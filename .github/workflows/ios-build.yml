@@ -111,7 +111,7 @@ jobs:
       - name: Checks for handing conversations to the Claude app
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/TalkHandoff.swift Checks/Handoff/main.swift -o "$RUNNER_TEMP/handoff-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/TalkHandoff.swift RayBanClaude/Services/CallNames.swift Checks/Handoff/main.swift -o "$RUNNER_TEMP/handoff-checks"
           "$RUNNER_TEMP/handoff-checks"
 
       - name: Checks for questions about the latest photo

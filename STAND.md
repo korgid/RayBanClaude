@@ -130,7 +130,8 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 ## Names: 민자 and 동구 (branch `claude/own-app-first`, 2026-12-26)
 - The user's names: "시리야, 민자" = this app (before "기능듣기"), "시리야, 동구" = the voice conversation of the Claude app (the user's own shortcut, before "듣기시작"). They replace the names in the sections above.
 - The user makes a shortcut "민자"; so this app registers no phrase of the name alone (two of the same name), only "민자야", "민자 듣기", "민자 질문" and so on. "민자" is one of three `INAlternativeAppNames` (three is Apple's limit); "기능듣기" still works through the entry "기능". None of it tried on the iPhone.
-- A stored "듣기시작" becomes "동구". When that shortcut does not exist, "듣기시작" is run at once and from then on first (`TalkHandoff.shortcut`), until it is renamed.
+- Both names can be changed in Settings → Names (`NamesSection.swift`, `CallNames.swift`): commands, wake word in a meeting, texts, the instruction to the model and the shortcut that is run all follow. What Siri listens for cannot be set by an app: phrases are fixed when the app is built, and the older "Add to Siri" way is reported broken since iOS 18. A button opens the shortcut (`shortcuts://open-shortcut?name=`) with the new name copied.
+- A stored "듣기시작" becomes "동구" once. When the shortcut does not exist under its new name, the former one is run at once and from then on first (`TalkHandoff.shortcut`), until it is renamed.
 - "민자야, …" in front of a command is cut off (not "민자 고속도로"), "민자" alone is answered. "동구", "동구 불러 줘" and "동구랑 대화할래" open the Claude app; 동구 is also a district, so "동구 날씨", "동구로 가자" and "동구" as the answer to a question stay places.
 
 ## Goal

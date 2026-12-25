@@ -1,5 +1,4 @@
 import AppIntents
-import Photos
 
 /// Hands a shortcut over to the running app. A shortcut can arrive before the app has finished
 /// launching – then it is kept until the session is ready.
@@ -24,14 +23,6 @@ final class ShortcutBridge {
         return await SiriAnswer.answerWithoutSession(question)
     }
 
-    /// A photo from a shortcut, answered as text – by the running session (its cost guard), or without one
-    var explainHandler: ((String?, @escaping @MainActor () async -> Data?) async -> String)?
-
-    func explain(question: String?, photo: @escaping @MainActor () async -> Data?) async -> String {
-        if let explainHandler { return await explainHandler(question, photo) }
-        return await SiriAnswer.explainWithoutSession(question: question, photo: photo)
-    }
-
     /// Nothing to do: running this already brought the app's process up
     func noteWarm() {
         print("[Shortcut] App kept ready in the background")
@@ -42,24 +33,6 @@ final class ShortcutBridge {
             handler()
         } else {
             pending = true
-        }
-    }
-
-    /// "사진분석": kept until the session is ready, like the listening
-    var photoHandler: (() -> Void)? {
-        didSet {
-            guard photoPending, let photoHandler else { return }
-            photoPending = false
-            photoHandler()
-        }
-    }
-    private var photoPending = false
-
-    func requestLatestPhoto() {
-        if let photoHandler {
-            photoHandler()
-        } else {
-            photoPending = true
         }
     }
 
@@ -82,58 +55,6 @@ struct StartListeningIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         ShortcutBridge.shared.requestListening()
         return .result()
-    }
-}
-
-/// "사진분석": this app looks at the latest photo of the iPhone and explains it aloud. It opens the app, so Siri wants the
-/// iPhone unlocked first – nobody else can have the photos described. (The Claude app's own action of that name takes no
-/// photo from a shortcut.)
-struct ExplainLatestPhotoIntent: AppIntent {
-    static let title: LocalizedStringResource = "사진분석"
-    static let description = IntentDescription("아이폰에 있는 가장 최근 사진을 바로 설명해 줘요. 다른 동작을 이어 줄 필요가 없어요.")
-    static let openAppWhenRun = true
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        ShortcutBridge.shared.requestLatestPhoto()
-        return .result()
-    }
-}
-
-/// "사진 설명을 글로 받기": a building block for the user's own shortcuts. Takes the photo of the step before (empty: the
-/// latest one) and returns the explanation as text, so that "if" and "speak" can work with it. The app stays in the
-/// background and touches neither microphone nor sound. Never on a locked iPhone: the photos are the user's.
-struct DescribePhotoIntent: AppIntent {
-    static let title: LocalizedStringResource = "사진 설명을 글로 받기"
-    static let description = IntentDescription("사진을 넣으면 설명을 글로 돌려줘요. 사진을 비워 두면 가장 최근 사진을 봐요. 앱은 열리지 않아요.")
-    static let openAppWhenRun = false
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
-
-    @Parameter(title: "사진", supportedTypeIdentifiers: ["public.image"])
-    var photo: IntentFile?
-
-    @Parameter(title: "질문")
-    var question: String?
-
-    static var parameterSummary: some ParameterSummary {
-        Summary("\(\.$photo) 설명을 글로 받기") {
-            \.$question
-        }
-    }
-
-    @MainActor
-    func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        // The question for access to the photos can only be shown by the open app
-        if photo == nil, PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined {
-            return .result(value: tr("Open the app once and say “analyze the latest photo” to allow access to the photos.",
-                                     "사진 접근을 허용해야 해요. 앱을 열고 최근 사진 분석해 줘라고 한 번 말해 주세요."))
-        }
-        let given = photo
-        let answer = await ShortcutBridge.shared.explain(question: question) {
-            guard let given else { return await PhotoLibrary.latest(screenshotsOnly: false) }
-            return PhotoLibrary.jpeg(given.data)
-        }
-        return .result(value: answer)
     }
 }
 
@@ -224,17 +145,6 @@ struct ClaudeShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "기능듣기",
             systemImageName: "mic.fill"
-        )
-        AppShortcut(
-            intent: ExplainLatestPhotoIntent(),
-            phrases: [
-                "\(.applicationName) 사진분석",
-                "\(.applicationName) 사진 분석",
-                "\(.applicationName) 최근 사진 분석",
-                "Explain the latest photo with \(.applicationName)",
-            ],
-            shortTitle: "사진분석",
-            systemImageName: "photo"
         )
         AppShortcut(
             intent: AskIntent(),

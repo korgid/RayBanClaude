@@ -245,17 +245,13 @@ final class DirectClaudeClient {
 
     /// One self-contained question outside the conversation (meeting aide, summaries): no tools, no history.
     /// Returns the answer text; the cost guard still sees the usage.
-    func complete(system: String, user: String, image: Data? = nil, model: String, apiKey: String, maxTokens: Int, webSearch: Bool = false) async throws -> String {
+    func complete(system: String, user: String, model: String, apiKey: String, maxTokens: Int, webSearch: Bool = false) async throws -> String {
         guard !apiKey.isEmpty else { throw DirectError.missingKey }
-        var question: [[String: Any]] = [["type": "text", "text": user]]
-        if let image, let picture = downscaled(image) {
-            question.insert(["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": picture.base64EncodedString()]], at: 0)
-        }
         var body: [String: Any] = [
             "model": model,
             "max_tokens": maxTokens,
             "system": system,
-            "messages": [["role": "user", "content": question]],
+            "messages": [["role": "user", "content": user]],
             "output_config": ["effort": "low"],
         ]
         if webSearch { body["tools"] = [["type": "web_search_20260209", "name": "web_search", "max_uses": 1]] }

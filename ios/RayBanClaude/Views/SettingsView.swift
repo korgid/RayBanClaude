@@ -77,6 +77,17 @@ struct SettingsView: View {
                 } label: {
                     Label(tr("Open it now", "지금 열어 보기"), systemImage: "arrow.up.forward.app")
                 }
+                LabeledContent(tr("Photo shortcut", "사진 단축어 이름")) {
+                    TextField(PhotoHandoff.defaultShortcut, text: $viewModel.config.photoShortcut)
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                }
+                Button {
+                    dismiss()
+                    viewModel.tryPhotoShortcut()
+                } label: {
+                    Label(tr("Try it with the latest photo", "최근 사진으로 시험해 보기"), systemImage: "photo")
+                }
             }
         } header: {
             HUDLabel(tr("Conversation", "대화"))

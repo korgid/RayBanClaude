@@ -2405,9 +2405,9 @@ final class SessionViewModel: ObservableObject {
         // A route or playlist already has its line ("📱 …")
         if transcript.last?.text.hasSuffix(answer.dropLast()) != true { transcript.append(TranscriptMessage(role: .assistant, text: answer)) }
         freeTurns = Array((freeTurns + [(Date(), "User: \(spoken)\nApp: \(answer)")]).suffix(Self.maxFreeTurns))
-        if callPause != nil {
+        if let pause = callPause {
             // A call is ringing: the answer waits for it (see continueAfterCall)
-            callPause?.rest = [callPause?.rest ?? "", answer].filter { !$0.isEmpty }.joined(separator: " ")
+            callPause?.rest = [pause.rest, answer].filter { !$0.isEmpty }.joined(separator: " ")
         } else if callWatch.inProgress {
             goIdle() // on the phone: only written down
         } else {

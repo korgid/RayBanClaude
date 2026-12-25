@@ -1214,7 +1214,7 @@ final class SessionViewModel: ObservableObject {
             : tr("Ending the conversation as you asked.", "요청하신 대로 대화를 종료합니다.")
         let what = tr("Microphone and voice are switched off.", "마이크와 음성을 끕니다.")
         let how = tr("To start again, tap the back of the iPhone or ask Siri for the glasses app.",
-                     "다시 시작하려면 휴대폰 뒷면을 두드리거나, 시리에게 안경 클로드를 불러 달라고 하세요.")
+                     "다시 시작하려면 휴대폰 뒷면을 두드리거나, 시리에게 기능듣기라고 말하세요.")
         return explain ? "\(why) \(what) \(how)" : "\(why) \(what)"
     }
 

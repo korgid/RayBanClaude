@@ -294,6 +294,39 @@ if arguments.count >= 4, let speech = readWave(arguments[3]) {
     check(texts.count == before && listener.counts.pieces == 0, "what an ended meeting still had in the works stays out of the next one")
     listener.end()
 
+    // Bringing 48 kHz to 16 kHz buffer by buffer must not tear the sound at the buffers' edges: a pure tone stays pure
+    do {
+        let tone: [Float] = (0..<(48_000 * 4)).map { Float(sin(2 * Double.pi * 1_000 * Double($0) / 48_000)) * 0.3 }
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false) else { fatalError() }
+        let shaper = SoundShaper(.voice)
+        var voice: [Float] = []
+        stride(from: 0, to: tone.count, by: 4_096).forEach { start in
+            let count = min(4_096, tone.count - start)
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)), let data = buffer.floatChannelData else { return }
+            buffer.frameLength = AVAudioFrameCount(count)
+            (0..<count).forEach { data[0][$0] = tone[start + $0] }
+            let shaped = shaper.shape(buffer)
+            if let out = shaped.floatChannelData, shaped.format.sampleRate == 16_000 {
+                voice += Array(UnsafeBufferPointer(start: out[0], count: Int(shaped.frameLength)))
+            }
+        }
+        // Without the first tenth of a second (the filter settles), fit a 1 kHz tone and look at what is left over
+        let body = Array(voice.dropFirst(1_600))
+        let sines = body.indices.map { Float(sin(2 * Double.pi * 1_000 * Double($0) / 16_000)) }
+        let cosines = body.indices.map { Float(cos(2 * Double.pi * 1_000 * Double($0) / 16_000)) }
+        let a = 2 * zip(body, sines).reduce(Float(0)) { $0 + $1.0 * $1.1 } / Float(body.count)
+        let b = 2 * zip(body, cosines).reduce(Float(0)) { $0 + $1.0 * $1.1 } / Float(body.count)
+        let total = body.reduce(Float(0)) { $0 + $1 * $1 }
+        let left = body.indices.reduce(Float(0)) { sum, index in
+            let rest = body[index] - a * sines[index] - b * cosines[index]
+            return sum + rest * rest
+        }
+        let purity = 10 * log10(Double(total) / Double(max(left, 1e-12)))
+        print("        1 kHz tone through the conversion: \(voice.count) samples of \(tone.count / 3), purity \(String(format: "%.1f", purity)) dB")
+        check(abs(voice.count - tone.count / 3) < 400, "the conversion keeps the length (\(voice.count) of \(tone.count / 3))")
+        check(purity > 25, "and does not tear the sound at the buffers' edges (\(String(format: "%.1f", purity)) dB)")
+    }
+
     // No model: said once, and no crash
     let broken = MeetingListener()
     var breaks = 0

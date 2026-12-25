@@ -151,10 +151,13 @@ final class MeetingBriefer: ObservableObject {
     }
 
     private func analyzeIfNeeded(_ lane: Lane) {
-        let fresh = pending[lane] ?? ""
+        // A sentence that is still being said is not judged: half a list reads like a wrong one. It waits for its end
+        let waiting = pending[lane] ?? ""
+        // (A term needs no finished sentence: it is explained the moment it is said)
+        let (fresh, unfinished) = lane == .terms ? (waiting, "") : MeetingCommands.completeSentences(waiting)
         guard isActive, !analyzing.contains(lane), fresh.count >= Self.minNewChars, let ask else { return }
         analyzing.insert(lane)
-        pending[lane] = ""
+        pending[lane] = unfinished
         let session = sessionId
         // Context = what was said before the new part
         let earlier = lines.filter { $0.kind == .heard }.map(\.text).joined(separator: " ")
@@ -261,6 +264,10 @@ final class MeetingBriefer: ObservableObject {
         abbreviations, acronyms, units, technical and legal terms, jargon, foreign words, 한자어 that are not everyday \
         words, names of laws, standards and methods, and scholarly concepts (examples: ppm, TWA, LEL, MSDS, 성악설, \
         허용기준, 유해인자, 도급). Words a middle-school student uses or reads every day are never explained. \
+        School knowledge counts as difficult too: a word from a science, law or history lesson (판막, 모세혈관, 심방, \
+        폐순환, 삼투압, 촉매) is explained, because nobody remembers the lesson. Explain a term even when the speaker \
+        goes on to explain it - the user gets your short version first. In doubt, explain: an explanation too many \
+        costs the user two seconds, a missing one loses them the thread. SKIP is only for talk without any such word.
         Explain each term once. Speech recognition often writes such words by sound ("피피엠" = ppm, "엘이엘" = LEL): \
         recognize them and use the usual spelling as the term.
         The explanation is ONE short sentence of at most about 25 Korean characters or 12 English words: what it is, \
@@ -295,6 +302,12 @@ final class MeetingBriefer: ObservableObject {
         - "\(wrong)" plus the correct fact and its basis. Do not let it pass and do not soften it.
         - "\(unsure)" plus what to look up - when the claim matters but you are not sure, or the oddity may just be a \
         recognition error. Never guess a verdict, and cite an article number only when you are sure of it.
+        The transcript is written by a machine that mishears: it swaps words that sound alike (대정맥/대동맥, \
+        15일/50일, 벤젠/벤진) and drops words. Before any "\(wrong)" ask yourself whether the speaker most likely said the \
+        right thing and one word was misheard - the rest of the sentence and the context tell. If so, stay silent \
+        (SKIP); if you cannot tell, use "\(unsure)". "\(wrong)" is only for a claim that is wrong as the speaker meant it.
+        A list that leaves something out, a rounded number or a simplified explanation is not wrong: never correct \
+        what was merely not mentioned.
         One sentence after the verdict word, at most about 40 Korean characters or 20 English words.
         Stay silent (SKIP) for opinions, plans, forecasts, estimates, wishes, small talk, and company-internal facts \
         or figures you cannot know (sales, headcount, schedules, who said what).

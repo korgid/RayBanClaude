@@ -56,6 +56,19 @@ enum MeetingCommands {
         return (command, rest)
     }
 
+    /// What of the waiting talk can be judged now: everything up to the last sentence end. The rest waits for its
+    /// own end – but not for ever: a speaker who never ends a sentence is judged after `maxUnfinishedLetters`.
+    static func completeSentences(_ waiting: String) -> (ready: String, unfinished: String) {
+        guard let last = waiting.lastIndex(where: { sentenceEnds.contains($0) }) else {
+            return waiting.count >= maxUnfinishedLetters ? (waiting, "") : ("", waiting)
+        }
+        let rest = String(waiting[waiting.index(after: last)...]).trimmingCharacters(in: .whitespaces)
+        guard rest.count < maxUnfinishedLetters else { return (waiting, "") }
+        return (String(waiting[...last]), rest)
+    }
+
+    static let maxUnfinishedLetters = 120
+
     private static let sentenceEnds: Set<Character> = [".", "?", "!", "。", "？", "！"]
 
     /// The microphone on the table can hear the app's own whisper from the glasses. Such a piece is the app's

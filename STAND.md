@@ -21,6 +21,12 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Tool `nearby` searches Apple's map around home, work, here or a named area; `phone_action navigate` takes `place` (home/work) and `place_ref` (a hit).
 - Checks: `ios/Checks/Places/main.swift`. Not tested on real hardware yet.
 
+## Look of the Claude app (branch `claude/claude-look`, 2026-12-25)
+- The user's wish, with two pictures of the Claude app as the model; design shown first and accepted. White page, menu on the left (`SideMenu.swift`), conversation in `TranscriptView.swift`, one round input field, the functions as round buttons below it (`ContentView.swift`), all colors in `HUDStyle.swift`. No Claude logo or lettering (trademark): the menu says "Adventurer".
+- In the input field the microphone gives this app a command; the black button opens the spoken conversation in the Claude app, and stops this app while it listens or speaks. Menu and buttons take the same ways as spoken commands; microphone and sound are unchanged.
+- The camera image is only a small card, and only while a camera delivers one.
+- `ios-screenshots.yml` takes pictures on a simulated iPhone SE (the user's model) and puts them on the branch `app-screenshots`; the engine is replaced by an empty stand-in there.
+
 ## Only four functions (branch `claude/functions-only`, 2026-12-25)
 - The user's choice after trying both: the Claude app holds conversations and reads the Google calendar; this app keeps routes (with home/work), meeting listening, photos, and the change between car and glasses. YouTube stays until the user has decided (`AppFeatures.youTube`).
 - The change is between the glasses and any other Bluetooth device, not only a car (user, 2026-12-25): "안경으로 듣기" / "블루투스로 듣기" / "스피커로 듣기" / "차로 듣기". Without a choice a car comes first, otherwise the glasses; a choice for either side ends after an hour without use or when the other device is gone. A speaker without a microphone (no hands-free profile) cannot be chosen: iOS does not offer it to an app. The section "Car, glasses and phone calls" describes the older version.

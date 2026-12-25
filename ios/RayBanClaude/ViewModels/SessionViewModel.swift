@@ -213,6 +213,8 @@ final class SessionViewModel: ObservableObject {
     private var endsQuietly = false
     /// A route or a video was opened in this turn
     private var openedElsewhere = false
+    /// iOS was asked to open another app
+    private var openingNow = false
     /// Question for the capture button – `VisionIntent` recognizes from it that a photo is needed
     static let gesturePhotoQuestion = "What do you see?"
     static let gesturePhotoQuestionKorean = "지금 보이는 장면 설명해 줘"
@@ -1192,7 +1194,7 @@ final class SessionViewModel: ObservableObject {
                 self.goIdle()
                 return
             }
-            // Functions only: done means done – unless the app itself is waiting for an answer
+            // Functions only: the next command is waited for, but a finished function ends without a notice
             if self.config.talkInClaude {
                 let waiting = self.phoneActions.calendar.hasPendingEntry || (self.phoneActions.confirmation != nil && !self.phoneActions.opensWhenUnlocked) || self.heldQuestion != nil
                 let next = TalkHandoff.next(after: self.lastAnswer, waiting: waiting || self.answeringLocked || self.calendarInTurn, photo: self.photoInTurn,
@@ -1307,11 +1309,16 @@ final class SessionViewModel: ObservableObject {
     /// A route or video is about to open in the middle of a conversation: go on recording beside it, with the iPhone's
     /// microphone. Not when YouTube plays out loud – every line of a song would be taken for a command.
     private func prepareListeningBeside(_ neighbour: PhoneActionHandler.Neighbour) async {
+        openingNow = true
         let audio = AudioSessionManager.shared
-        guard config.listenBeside, config.autoListen, !config.powerSave, !audio.beside, isProcessing || speechManager.isTakingCommand,
-              !meeting.isActive, !callWatch.inProgress, !turnDropped else { return }
-        guard neighbour == .route || audio.soundIsOnEars else { return }
+        guard !audio.beside, !meeting.isActive, !callWatch.inProgress, !turnDropped else { return }
         let waiting = speechManager.isTakingCommand
+        guard isProcessing || waiting else { return }
+        guard config.listenBeside, config.autoListen, !config.powerSave, neighbour == .route || audio.soundIsOnEars else {
+            // The other app gets the sound; a question on its way still ends as usual
+            if waiting, !isProcessing { releaseEverything() }
+            return
+        }
         do {
             try speechManager.recordBesideOtherApp()
             if waiting {
@@ -1411,7 +1418,7 @@ final class SessionViewModel: ObservableObject {
         switch phase {
         case .background:
             handoff?.leftScreen = true
-            if !config.listenWhenLocked, !meeting.isActive {
+            if !config.listenWhenLocked, !meeting.isActive, !AudioSessionManager.shared.beside {
                 speechManager.releaseMicrophone()
                 // End the glasses session cleanly before the app is suspended – otherwise the glasses can get stuck
                 rayBanManager.releaseCamera()
@@ -1458,7 +1465,9 @@ final class SessionViewModel: ObservableObject {
             guard UIApplication.shared.applicationState == .active else { return } // locked again: it waits on
             // Taken in any case: called again in the meantime, the new command counts
             let asked = WaitingRequest.take()
-            guard !speechManager.isTakingCommand, speechManager.listenMode != .meeting, !speechManager.isSpeaking,
+            // Only waiting for the next command: what was asked for before opens all the same, and the waiting goes on
+            guard !speechManager.isTakingCommand || speechManager.transcribedText.isEmpty,
+                  speechManager.listenMode != .meeting, !speechManager.isSpeaking,
                   !isProcessing, !meeting.isActive, !callWatch.inProgress else {
                 phoneActions.forgetWaiting()
                 return
@@ -1467,6 +1476,7 @@ final class SessionViewModel: ObservableObject {
                 transcript.append(TranscriptMessage(role: .system, text: tr("🔓 Unlocked – opened what you asked for", "🔓 잠금이 풀려 부탁하신 것을 열었어요")))
             } else if let asked, canTalk {
                 wakeFromPowerSave()
+                speechManager.stopListening()
                 await handleUserSpeech(asked.text)
             }
         }
@@ -2077,6 +2087,8 @@ final class SessionViewModel: ObservableObject {
         if trimmed.isEmpty, !attachedPhotos.isEmpty { trimmed = tr("Explain these pictures.", "이 사진을 설명해 줘.") }
         guard !trimmed.isEmpty else { return }
         silentAnswer = meeting.isActive
+        // Typed or tapped while the app was waiting for a spoken command: this is the command
+        if !meeting.isActive { speechManager.stopListening() }
         await handleUserSpeech(trimmed)
         silentAnswer = false // also when the question never reached Claude
     }
@@ -2577,8 +2589,10 @@ final class SessionViewModel: ObservableObject {
                 playlist: input["playlist"] as? String,
                 shuffle: (input["shuffle"] as? NSNumber)?.boolValue
             )
+            openingNow = false
             let result = await phoneActions.handle(action)
-            if [.youtube, .navigate].contains(kind) {
+            // Kept until the iPhone is unlocked, or asked back: nothing was opened, the user simply goes on
+            if openingNow {
                 if result.ok { openedElsewhere = true } else { AudioSessionManager.shared.beside = false }
             }
             if kind == .youtube, result.ok, action.playlist != nil { playbackStarted = result.startedPlayback }

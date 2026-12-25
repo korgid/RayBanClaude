@@ -13,6 +13,10 @@ on:
         type: choice
         default: macos-26
         options: [macos-26, macos-26-intel]
+      only:
+        description: "Only the pictures whose name contains one of these (e.g. 01|02|15); empty = all"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -99,22 +103,30 @@ jobs:
           xcrun simctl install "$UDID" ios/build/Build/Products/Debug-iphonesimulator/RayBanClaude.app
 
       - name: Take screenshots
+        timeout-minutes: 20
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           mkdir -p screenshots
+          # simctl sometimes never comes back on a busy Mac: end it after so many seconds instead of waiting for the job's end
+          limited() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; }
           shoot() {
-            xcrun simctl terminate "$UDID" com.raybanclaude.app 2>/dev/null || true
-            xcrun simctl launch "$UDID" com.raybanclaude.app -demo "$@"
+            [ -z "$ONLY" ] || echo "$NAME" | grep -qE -- "$ONLY" || return 0
+            limited 60 xcrun simctl terminate "$UDID" com.raybanclaude.app 2>/dev/null || true
+            for try in 1 2 3; do
+              limited 60 xcrun simctl launch "$UDID" com.raybanclaude.app -demo "$@" && break
+            done
             # Slow on Intel Macs: wait until something is drawn (an empty page is a much smaller file), then let sheets settle
             for try in $(seq 1 15); do
               sleep 5
-              xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
+              limited 60 xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
               [ "$(stat -f %z "screenshots/$NAME.png")" -gt 60000 ] && break
             done
             [ "$(stat -f %z "screenshots/$NAME.png")" -gt 60000 ] || { echo "Nothing drawn ($NAME)"; exit 1; }
             sleep 8
-            xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
+            limited 60 xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
             # Smoke test: is the app still running?
-            xcrun simctl spawn "$UDID" launchctl list | grep -q "com.raybanclaude.app" || { echo "App crashed ($NAME)"; exit 1; }
+            limited 60 xcrun simctl spawn "$UDID" launchctl list | grep -q "com.raybanclaude.app" || { echo "App crashed ($NAME)"; exit 1; }
           }
           # Korean, as on the user's iPhone
           KO=(-AppleLanguages "(ko)" -AppleLocale ko_KR)
@@ -130,8 +142,10 @@ jobs:
           NAME=10-power-save shoot -demoEmpty -demoPowerSave "${KO[@]}"
           NAME=12-playlists shoot -demoPlaylists "${KO[@]}"
           NAME=13-settings shoot -demoSettings "${KO[@]}"
+          NAME=15-no-claude-icon shoot -demoEmpty -demoNoClaudeIcon "${KO[@]}"
           xcrun simctl ui "$UDID" appearance dark
           NAME=14-conversation-dark shoot "${KO[@]}"
+          NAME=16-first-screen-dark shoot -demoEmpty "${KO[@]}"
           ls -la screenshots
 
       - name: Crash reports

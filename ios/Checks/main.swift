@@ -464,8 +464,8 @@ do {
     for tool in ["calendar", "nearby", "notebook", "remember", "forget", "usage_report", "set_mode", ""] {
         check(!AppFeatures.offers(tool: tool), "gone: \(tool)")
     }
-    check(AppFeatures.offers(action: "navigate"), "routes stay")
-    for action in ["timer", "alarm", "cancel_timer", "call", "message", "reminder", "save_photo", "location", "youtube", ""] {
+    check(AppFeatures.offers(action: "navigate") && AppFeatures.offers(action: "youtube"), "routes and YouTube stay")
+    for action in ["timer", "alarm", "cancel_timer", "call", "message", "reminder", "save_photo", "location", ""] {
         check(!AppFeatures.offers(action: action), "gone: phone_action \(action)")
     }
 }

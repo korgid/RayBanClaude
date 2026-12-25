@@ -120,6 +120,14 @@ enum MeetingCommands {
     /// The interpreter's answer: `KO|<all of it>` and, when the voice is behind, `SAY|<short>`.
     /// An answer without the marks is taken as it is (better the Korean than nothing); `SKIP` is nothing.
     static func interpretation(_ answer: String) -> (whole: String, say: String) {
+        let result = interpretation(answer, of: "")
+        return (result.whole, result.say)
+    }
+
+    /// - Parameter fresh: what was sent as NEW. `REST|` names its last words when they are the beginning of a
+    ///   sentence whose end has not been said yet: they are not interpreted now but go out again with the next
+    ///   piece. It only counts when these really are the last words of `fresh` and not all of it.
+    static func interpretation(_ answer: String, of fresh: String) -> (whole: String, say: String, rest: String) {
         let rows = answer.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         func body(_ mark: String) -> String {
             rows.filter { $0.uppercased().hasPrefix(mark) }.map { String($0.dropFirst(mark.count)).trimmingCharacters(in: .whitespaces) }
@@ -127,11 +135,14 @@ enum MeetingCommands {
         }
         var whole = body("KO|")
         if whole.isEmpty {
-            whole = rows.filter { !$0.uppercased().hasPrefix("SAY|") }.joined(separator: " ")
+            whole = rows.filter { !$0.uppercased().hasPrefix("SAY|") && !$0.uppercased().hasPrefix("REST|") }.joined(separator: " ")
         }
-        guard whole.uppercased() != "SKIP" else { return ("", "") }
+        if whole.uppercased() == "SKIP" { whole = "" }
         let say = body("SAY|")
-        return (whole, say.isEmpty ? whole : say)
+        let named = body("REST|")
+        let tail = compact(named), all = compact(fresh)
+        let rest = !tail.isEmpty && tail.count < all.count && all.hasSuffix(tail) ? named : ""
+        return (whole, say.isEmpty ? whole : say, rest)
     }
 
     /// Shorter pieces while another language is spoken. On with the first foreign piece, off again when
@@ -174,7 +185,9 @@ enum MeetingCommands {
     static func isEcho(_ piece: String, of whispers: [String]) -> Bool {
         let heard = compact(piece)
         guard heard.count >= minEchoLetters else { return false }
-        return whispers.map(compact).contains { said in
+        // A piece of sound can hold the end of one whisper and the beginning of the next: all of them in a row count too
+        let said = whispers.map(compact)
+        return (said + [said.joined()]).contains { said in
             guard said.count >= minEchoLetters else { return false }
             if said.contains(heard) { return true }
             // Recognition changes a letter here and there: most of the piece's letter pairs come from the whisper

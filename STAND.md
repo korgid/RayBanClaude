@@ -6,6 +6,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 ## Calendar and KakaoNavi (branch `claude/claude-style-theme`, 2026-12-23)
 - Tool `calendar` (read/add/save/discard, `CalendarStore.swift`, decisions in `CalendarPlanner.swift`): the user's Google calendar through EventKit. An entry is saved only after the user's yes in a later message.
 - Route to a calendar entry: KakaoNavi through Kakao's SDK when the native app key is entered in Settings, otherwise KakaoMap.
+- With the key every car route goes to KakaoNavi (`CalendarPlanner.opensNavi`), because KakaoMap wants a tap on 안내시작; "카카오맵으로" still opens KakaoMap (branch `claude/kakaonavi-default`, 2026-12-25).
 - Checks: `ios/Checks/Calendar/main.swift`, run by `ios-build.yml` before the app is compiled. Not tested on real hardware yet.
 
 ### Reading is back (branch `claude/claude-look`, 2026-12-25)

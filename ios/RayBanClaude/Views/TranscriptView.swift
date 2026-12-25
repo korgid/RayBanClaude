@@ -100,7 +100,8 @@ struct MessageRow: View {
                 ForEach(message.attachments) { attachment in
                     AttachmentView(attachment: attachment, request: fileRequest(attachment.path))
                 }
-                if !message.toolCalls.isEmpty {
+                // Names like "phone_action" say nothing to the user
+                if !AppFeatures.essentialsOnly, !message.toolCalls.isEmpty {
                     Label(message.toolCalls.joined(separator: ", "), systemImage: "wrench.and.screwdriver")
                         .font(.caption)
                         .foregroundStyle(Color.hudMuted)

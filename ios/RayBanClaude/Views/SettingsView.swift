@@ -353,7 +353,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Directions", "길 안내"))
         } footer: {
-            Text(tr("Routes open in KakaoMap. With the key KakaoNavi can be used too, when you name it. Enter the bundle ID above for the native app key at Kakao Developers.", "길 안내는 카카오맵으로 열려요. 키를 넣으면 “카카오내비로”라고 말해서 카카오내비로도 열 수 있어요. 카카오 개발자 사이트의 [플랫폼 키] → [네이티브 앱 키]에 위 번들 ID를 등록해 주세요."))
+            Text(tr("Without a key routes open in KakaoMap. With the key car routes open in KakaoNavi; say “with KakaoMap” for the other one. Enter the bundle ID above for the native app key at Kakao Developers.", "키가 없으면 길 안내는 카카오맵으로 열려요. 키를 넣으면 자동차 길 안내가 카카오내비로 열리고, “카카오맵으로”라고 말하면 카카오맵으로 열려요. 카카오 개발자 사이트의 [플랫폼 키] → [네이티브 앱 키]에 위 번들 ID를 등록해 주세요."))
         }
     }
 

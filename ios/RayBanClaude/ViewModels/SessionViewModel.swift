@@ -2495,7 +2495,9 @@ final class SessionViewModel: ObservableObject {
                 playbackStarted = result.startedPlayback
                 calendarInTurn = false // on the way: nothing more to ask
             }
-            transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + result.message))
+            if let line = result.line(korean: usesKorean) {
+            transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + line))
+        }
             return DirectClaudeClient.ToolOutput(text: result.message, isError: !result.ok)
         case "notebook":
             return notebookTool(input)
@@ -2735,7 +2737,9 @@ final class SessionViewModel: ObservableObject {
 
     private func handlePhoneAction(_ action: PhoneAction) async {
         let result = await phoneActions.handle(action)
-        transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + result.message))
+        if let line = result.line(korean: usesKorean) {
+            transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + line))
+        }
         if phoneActions.confirmation != nil {
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
         }

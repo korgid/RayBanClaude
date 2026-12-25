@@ -86,6 +86,11 @@ struct ActionResult {
     let message: String
     /// Another app now plays sound (a YouTube playlist) – this app should step back right after confirming
     var startedPlayback = false
+    /// For the screen. `message` is written for Claude (English, with instructions) and never shown in Korean.
+    var shown: String?
+
+    /// The line in the conversation; nil = Claude's own answer already says it
+    func line(korean: Bool) -> String? { shown ?? (korean ? nil : message) }
 }
 
 // MARK: - Execution
@@ -198,7 +203,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             guard let destination = action.destination, !destination.isEmpty else {
                 return ActionResult(ok: false, message: "Destination missing")
             }
-            if action.navigator == Self.naviName, travel == .car {
+            if wantsNavi(action.navigator, travel) {
                 return await navigate(to: RouteTarget(name: destination, search: destination, address: nil, coordinate: nil), travel: travel, navi: true)
             }
             pendingRoute = nil
@@ -207,13 +212,17 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             if UIApplication.shared.applicationState == .active {
                 switch await openRoute(to: destination, travel: travel) {
                 case .route:
-                    return ActionResult(ok: true, message: "KakaoMap is now open with the \(travel.rawValue) route to \(destination). Say so briefly; guidance starts with one tap on 안내시작 in KakaoMap.")
+                    return ActionResult(ok: true, message: "KakaoMap is now open with the \(travel.rawValue) route to \(destination). Say so briefly; guidance starts with one tap on 안내시작 in KakaoMap.",
+                                 shown: tr("KakaoMap: route to \(destination)", "카카오맵으로 \(destination)까지 길을 열었어요"))
                 case .search:
-                    return ActionResult(ok: true, message: "KakaoMap is now open with the search results for \(destination) – the exact place could not be determined safely. Tell the user to pick the right place there and tap 길찾기.")
+                    return ActionResult(ok: true, message: "KakaoMap is now open with the search results for \(destination) – the exact place could not be determined safely. Tell the user to pick the right place there and tap 길찾기.",
+                                 shown: tr("KakaoMap: search for \(destination)", "카카오맵에서 \(destination) 검색 결과를 열었어요"))
                 case .web:
-                    return ActionResult(ok: true, message: "The KakaoMap app did not open, so the KakaoMap web page with the search for \(destination) was opened instead. Tell the user to tap 앱에서 열기 there.")
+                    return ActionResult(ok: true, message: "The KakaoMap app did not open, so the KakaoMap web page with the search for \(destination) was opened instead. Tell the user to tap 앱에서 열기 there.",
+                                 shown: tr("KakaoMap web page: \(destination)", "카카오맵 웹 페이지에서 \(destination) 검색 결과를 열었어요"))
                 case .navi, .failed:
-                    return ActionResult(ok: false, message: "KakaoMap could not be opened. Tell the user to check that the KakaoMap app is installed; no other map app was opened.")
+                    return ActionResult(ok: false, message: "KakaoMap could not be opened. Tell the user to check that the KakaoMap app is installed; no other map app was opened.",
+                                 shown: tr("KakaoMap could not be opened", "카카오맵을 열지 못했어요"))
                 }
             }
             // iPhone locked or app in the background: iOS does not let the app open KakaoMap – a card waits instead
@@ -222,7 +231,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
                 title: korean ? "“\(destination)”까지 \(travel.koreanName) 길 안내를 시작할까요?" : "Start route to “\(destination)” (\(travel.rawValue))?",
                 options: [.init(label: korean ? "카카오맵으로 길 안내" : "Start route", value: destination)])
             openCardWhenUnlocked(korean ? "\(destination)까지 길 안내" : "Route to \(destination)")
-            return ActionResult(ok: true, message: "The iPhone is locked, so KakaoMap cannot open yet. The \(travel.rawValue) route to \(destination) opens by itself as soon as the user unlocks the iPhone. Say exactly that in one short sentence.")
+            return ActionResult(ok: true, message: "The iPhone is locked, so KakaoMap cannot open yet. The \(travel.rawValue) route to \(destination) opens by itself as soon as the user unlocks the iPhone. Say exactly that in one short sentence.",
+                                 shown: tr("Route to \(destination) opens after unlocking", "잠금을 풀면 \(destination)까지 길 안내가 열려요"))
         case .reminder:
             guard let text = action.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
                 return ActionResult(ok: false, message: "What should I remind you of?")
@@ -664,7 +674,12 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         let coordinate: CLLocationCoordinate2D?
     }
 
-    private static let naviName = "kakaonavi"
+    /// Every car route goes to KakaoNavi once the user's key is entered, because KakaoMap wants a tap on 안내시작.
+    /// KakaoMap stays for walking, public transport, without the key, and when the user names it.
+    private func wantsNavi(_ navigator: String?, _ travel: TravelMode) -> Bool {
+        travel == .car && CalendarPlanner.opensNavi(named: navigator, key: kakaoKey)
+    }
+
     private var pendingRoute: (target: RouteTarget, travel: TravelMode, navi: Bool)?
 
     private func navigateToEvent(ref: String, travel: TravelMode, navigator: String?) async -> ActionResult {
@@ -689,9 +704,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         let target = RouteTarget(name: name, search: place?.address ?? place?.name ?? event.title, address: place?.address,
                                  // The position belongs to the place field, not to an address from title or notes
                                  coordinate: fromField ? event.coordinate : nil)
-        // KakaoNavi for entries once its key is entered; without the key KakaoMap, and no word about it unless it was asked for
-        let navi = navigator == Self.naviName || (navigator == nil && CalendarPlanner.isKakaoKey(kakaoKey))
-        return await navigate(to: target, travel: travel, navi: travel == .car && navi)
+        return await navigate(to: target, travel: travel, navi: wantsNavi(navigator, travel))
     }
 
     /// "집으로 안내해 줘", "회사로 가자"
@@ -702,7 +715,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         // Never to the middle of a district: without the exact position KakaoMap searches for the address
         let position = place.exact ? CLLocationCoordinate2D(latitude: place.point.latitude, longitude: place.point.longitude) : nil
         let target = RouteTarget(name: kind.title, search: place.address, address: place.address, coordinate: position)
-        return await navigate(to: target, travel: travel, navi: travel == .car && navigator == Self.naviName)
+        return await navigate(to: target, travel: travel, navi: wantsNavi(navigator, travel))
     }
 
     /// A shop or restaurant the `nearby` tool found
@@ -711,7 +724,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             return ActionResult(ok: false, message: "That search hit is not known any more. Search again with nearby and use the new ref.")
         }
         let target = RouteTarget(name: hit.name, search: hit.name, address: hit.address, coordinate: hit.coordinate)
-        return await navigate(to: target, travel: travel, navi: travel == .car && navigator == Self.naviName)
+        return await navigate(to: target, travel: travel, navi: wantsNavi(navigator, travel))
     }
 
     private func navigate(to target: RouteTarget, travel: TravelMode, navi: Bool) async -> ActionResult {
@@ -723,21 +736,27 @@ final class PhoneActionHandler: NSObject, ObservableObject {
                 title: korean ? "“\(target.name)”까지 \(travel.koreanName) 길 안내를 시작할까요?" : "Start route to “\(target.name)” (\(travel.rawValue))?",
                 options: [.init(label: korean ? (useNavi ? "카카오내비로 길 안내" : "카카오맵으로 길 안내") : "Start route", value: target.search)])
             openCardWhenUnlocked(korean ? "\(target.name)까지 길 안내" : "Route to \(target.name)")
-            return ActionResult(ok: true, message: "The iPhone is locked, so no other app can open yet. The route to \(target.name) opens by itself as soon as the user unlocks the iPhone. Say exactly that in one short sentence.")
+            return ActionResult(ok: true, message: "The iPhone is locked, so no other app can open yet. The route to \(target.name) opens by itself as soon as the user unlocks the iPhone. Say exactly that in one short sentence.",
+                                 shown: tr("Route to \(target.name) opens after unlocking", "잠금을 풀면 \(target.name)까지 길 안내가 열려요"))
         }
         let result = await openRoute(to: target, travel: travel, navi: navi)
         let why = result.why.map { " KakaoNavi was not used: \($0)." } ?? ""
         switch result.outcome {
         case .navi:
-            return ActionResult(ok: true, message: "KakaoNavi is now open with the route to \(target.name). Say so in one short sentence; the app steps back afterwards.", startedPlayback: true)
+            return ActionResult(ok: true, message: "KakaoNavi is now open with the route to \(target.name). Say so in one short sentence; the app steps back afterwards.", startedPlayback: true,
+                                shown: tr("KakaoNavi: route to \(target.name)", "카카오내비로 \(target.name)까지 안내해요"))
         case .route:
-            return ActionResult(ok: true, message: "KakaoMap is now open with the \(travel.rawValue) route to \(target.name).\(why) Say so briefly; guidance starts with one tap on 안내시작.")
+            return ActionResult(ok: true, message: "KakaoMap is now open with the \(travel.rawValue) route to \(target.name).\(why) Say so briefly; guidance starts with one tap on 안내시작.",
+                                 shown: tr("KakaoMap: route to \(target.name)", "카카오맵으로 \(target.name)까지 길을 열었어요"))
         case .search:
-            return ActionResult(ok: true, message: "KakaoMap is now open with the search results for \(target.search) – the exact position could not be determined safely.\(why) Tell the user to pick the right place there and tap 길찾기.")
+            return ActionResult(ok: true, message: "KakaoMap is now open with the search results for \(target.search) – the exact position could not be determined safely.\(why) Tell the user to pick the right place there and tap 길찾기.",
+                                 shown: tr("KakaoMap: search for \(target.search)", "카카오맵에서 \(target.search) 검색 결과를 열었어요"))
         case .web:
-            return ActionResult(ok: true, message: "The KakaoMap app did not open, so its web page with the search for \(target.search) was opened.\(why) Tell the user to tap 앱에서 열기 there.")
+            return ActionResult(ok: true, message: "The KakaoMap app did not open, so its web page with the search for \(target.search) was opened.\(why) Tell the user to tap 앱에서 열기 there.",
+                                 shown: tr("KakaoMap web page: \(target.search)", "카카오맵 웹 페이지에서 \(target.search) 검색 결과를 열었어요"))
         case .failed:
-            return ActionResult(ok: false, message: "Neither KakaoNavi nor KakaoMap could be opened.\(why) Tell the user to check that one of them is installed.")
+            return ActionResult(ok: false, message: "Neither KakaoNavi nor KakaoMap could be opened.\(why) Tell the user to check that one of them is installed.",
+                                 shown: tr("Neither KakaoNavi nor KakaoMap could be opened", "카카오내비와 카카오맵을 모두 열지 못했어요"))
         }
     }
 

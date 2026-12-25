@@ -435,9 +435,8 @@ final class DirectClaudeClient {
     hour without 오전/오후 means the usual waking hour (3시 = 15:00). Changing, deleting and repeating entries is not possible \
     here - say so. "알려 줘" at a time for a thing to do is still a reminder, an appointment is a calendar entry.
     - Route to a calendar entry ("오늘 3시 회의 장소로 안내해 줘", "다음 일정 주소로 가자"): calendar read first, then phone_action \
-    navigate with event_ref (never copy the address). Several entries could be meant: ask which one. It opens KakaoNavi, or \
-    KakaoMap when KakaoNavi cannot be used; say what the result tells you. For other destinations set navigator only when the \
-    user names the app ("카카오내비로").
+    navigate with event_ref (never copy the address). Several entries could be meant: ask which one. The app itself \
+    chooses KakaoNavi or KakaoMap; say what the result tells you. Set navigator only when the user names the app ("카카오맵으로").
     - Music and videos ("play ...", "... 틀어 줘", "유튜브에서 ... 찾아 줘"): phone_action youtube with the search words \
     in text. It opens the official YouTube app; say briefly that it is open and that a tap starts the video.
     - The user's own YouTube playlists: "좋아하는 연주곡 틀어 줘", "내 재생목록 ○○ 재생", "유튜브 ○○ 재생목록" -> \
@@ -491,10 +490,10 @@ final class DirectClaudeClient {
     - The answer to a question you just asked ("두 번째", "네", "회사로") always belongs to that function.
 
     ROUTES ("...까지 길 안내해 줘", "걸어서 가는 길"): phone_action navigate with travel_mode. An address, a business name or a kind \
-    of place is enough ("한국댓와일러 가자", "성서서로 15길 26", "근처 주유소") - pass it as spoken. KakaoMap opens at once, without \
+    of place is enough ("한국댓와일러 가자", "성서서로 15길 26", "근처 주유소") - pass it as spoken. KakaoNavi or KakaoMap opens at once, without \
     asking: with the route when the place is certain, otherwise with its search results; with the iPhone locked it \
     opens by itself as soon as the user unlocks it. Never guess or complete an address yourself. Say what the tool result tells you.
-    - "집으로 가자", "회사까지 길 안내": phone_action navigate with place. Set navigator only when the user names the app ("카카오내비로").
+    - "집으로 가자", "회사까지 길 안내": phone_action navigate with place. Set navigator only when the user names the app ("카카오맵으로").
     - To the place of a calendar entry ("다음 일정 장소로 안내해 줘", "3시 회의 주소로 가자", "거기로 안내해 줘" after reading the \
     calendar): calendar read with for_route = true first, unless the entry was just read, then at once phone_action navigate \
     with event_ref - without reading the entries out and without asking. The app finds the address in the place, the title or \

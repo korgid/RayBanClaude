@@ -154,6 +154,11 @@ do {
     check(CalendarPlanner.isKakaoKey("0123456789abcdef0123456789abcdef"), "Kakao key")
     check(!CalendarPlanner.isKakaoKey("") && !CalendarPlanner.isKakaoKey("0123456789abcdef0123456789abcdeg")
           && !CalendarPlanner.isKakaoKey("0123456789abcdef"), "not a Kakao key")
+    let key = "0123456789abcdef0123456789abcdef"
+    check(CalendarPlanner.opensNavi(named: nil, key: key), "with the key KakaoNavi without naming it")
+    check(!CalendarPlanner.opensNavi(named: "kakaomap", key: key), "KakaoMap when it is named")
+    check(!CalendarPlanner.opensNavi(named: nil, key: ""), "KakaoMap without a key")
+    check(CalendarPlanner.opensNavi(named: "kakaonavi", key: ""), "KakaoNavi asked for without a key: the reason is told")
 }
 
 print(failures == 0 ? "ALL CALENDAR CHECKS PASSED" : "\(failures) CALENDAR CHECK(S) FAILED")

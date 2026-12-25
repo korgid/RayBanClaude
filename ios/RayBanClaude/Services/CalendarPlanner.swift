@@ -354,4 +354,9 @@ enum CalendarPlanner {
     static func isKakaoKey(_ key: String) -> Bool {
         key.count == 32 && key.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
     }
+
+    /// The app for a car route: KakaoNavi when it is named, or by itself once its key is entered
+    static func opensNavi(named navigator: String?, key: String) -> Bool {
+        navigator == "kakaonavi" || (navigator != "kakaomap" && isKakaoKey(key))
+    }
 }

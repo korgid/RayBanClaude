@@ -249,7 +249,7 @@ struct ContentView: View {
                 example("waveform.badge.mic", tr("Meeting listening", "회의듣기"), tr("“Start listening to the meeting”", "“회의듣기 시작”"))
             }
             example("camera", tr("Photos", "사진 분석"), tr("“What is this?”", "“이게 뭐야?”"))
-            example("car", tr("Car and glasses", "차·안경 전환"), tr("“Listen on the glasses”", "“안경으로 듣기”"))
+            example("hifispeaker", tr("Glasses and other Bluetooth", "안경·블루투스 전환"), tr("“Listen on the glasses”", "“안경으로 듣기”"))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 24)
@@ -363,10 +363,10 @@ struct ContentView: View {
             } label: { roundIcon("camera") }
                 .accessibilityLabel(tr("Photos", "사진 분석"))
             Button { run(.listeningPlace) } label: {
-                roundIcon(viewModel.listeningPlace == .glasses ? "eyeglasses" : "car", on: viewModel.listeningPlace == .glasses)
+                roundIcon(viewModel.listeningPlace == .glasses ? "eyeglasses" : "hifispeaker", on: viewModel.listeningPlace == .glasses)
             }
-            .accessibilityLabel(viewModel.listeningPlace == .glasses ? tr("In the car: glasses", "차에서 안경으로 듣는 중") : tr("In the car: car", "차에서 차로 듣는 중"))
-            .accessibilityHint(viewModel.listeningPlace == .glasses ? tr("Switches to the car", "누르면 차로 바꿔요") : tr("Switches to the glasses", "누르면 안경으로 바꿔요"))
+            .accessibilityLabel(viewModel.listeningPlace == .glasses ? tr("Sound: glasses", "안경으로 듣는 중") : tr("Sound: other Bluetooth", "다른 블루투스로 듣는 중"))
+            .accessibilityHint(viewModel.listeningPlace == .glasses ? tr("Switches to the other Bluetooth device", "누르면 다른 블루투스 기기로 바꿔요") : tr("Switches to the glasses", "누르면 안경으로 바꿔요"))
         }
         .buttonStyle(.plain)
     }

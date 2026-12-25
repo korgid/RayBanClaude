@@ -88,9 +88,9 @@ struct SideMenu: View {
             child("eyeglasses", tr("Take one and explain it", "찍어서 설명 듣기")) { onTap(.photoWithGlasses) }
             child("photo.on.rectangle", tr("Choose from the library", "사진첩에서 고르기")) { onTap(.photoFromLibrary) }
         }
-        row(viewModel.listeningPlace == .glasses ? "eyeglasses" : "car", color: .hudOK,
-            title: viewModel.listeningPlace == .glasses ? tr("In the car: glasses", "차에서 안경으로 듣는 중")
-                                                        : tr("In the car: car", "차에서 차로 듣는 중"),
+        row(viewModel.listeningPlace == .glasses ? "eyeglasses" : "hifispeaker", color: .hudOK,
+            title: viewModel.listeningPlace == .glasses ? tr("Sound: glasses", "안경으로 듣는 중")
+                                                        : tr("Sound: other Bluetooth", "다른 블루투스로 듣는 중"),
             trailing: "arrow.left.arrow.right") { onTap(.listeningPlace) }
         if AppFeatures.youTube {
             row("play.rectangle", color: .hudBad, title: tr("YouTube playlists", "유튜브 재생목록"), trailing: nil) { onTap(.open(.playlists)) }

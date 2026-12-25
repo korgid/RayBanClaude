@@ -64,7 +64,7 @@ struct AppIconView: View {
                         .frame(width: size * 0.46, height: size * 0.46)
                         .background(Color.hudCyan, in: Circle())
                         .overlay(Circle().strokeBorder(Color.hudBackground, lineWidth: 1.5))
-                        .offset(x: size * 0.12, y: size * 0.12)
+                        .offset(x: size * 0.05, y: size * 0.05) // stays inside the round input field
                 }
             }
             .contentShape(Rectangle())

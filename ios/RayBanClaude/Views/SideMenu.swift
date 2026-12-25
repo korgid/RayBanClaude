@@ -11,6 +11,7 @@ enum AppPage: String, Identifiable {
 enum FunctionTap {
     case route(PlacePlanner.Kind)
     case routeElsewhere
+    case routeToEvent
     case meeting
     case photoWithGlasses
     case photoFromLibrary
@@ -77,6 +78,7 @@ struct SideMenu: View {
         group(.route, icon: "location", color: .hudRose, title: tr("Directions", "길 안내")) {
             child("house", tr("Home", "집으로")) { onTap(.route(.home)) }
             child("building.2", tr("Work", "회사로")) { onTap(.route(.work)) }
+            child("calendar", tr("Next appointment", "다음 일정 장소로")) { onTap(.routeToEvent) }
             child("magnifyingglass", tr("Somewhere else", "다른 곳으로")) { onTap(.routeElsewhere) }
             child("pencil", tr("Home and work address", "집·회사 주소")) { onTap(.open(.places)) }
         }

@@ -1160,7 +1160,7 @@ final class SessionViewModel: ObservableObject {
             // Functions only: done means done – unless the app itself is waiting for an answer
             if self.config.talkInClaude {
                 let waiting = self.phoneActions.calendar.hasPendingEntry || (self.phoneActions.confirmation != nil && !self.phoneActions.opensWhenUnlocked) || self.heldQuestion != nil
-                guard self.canTalk, TalkHandoff.keepsListening(after: self.lastAnswer, waiting: waiting || self.answeringLocked, photo: self.photoInTurn) else {
+                guard self.canTalk, TalkHandoff.keepsListening(after: self.lastAnswer, waiting: waiting || self.answeringLocked || self.calendarInTurn, photo: self.photoInTurn) else {
                     self.goIdle()
                     return
                 }
@@ -1740,6 +1740,8 @@ final class SessionViewModel: ObservableObject {
     /// What was said last, and whether a photo was part of it – decides if the microphone stays on afterwards
     private var lastAnswer = ""
     private var photoInTurn = false
+    /// The calendar was read out: "거기로 안내해 줘" may follow without calling the app again
+    private var calendarInTurn = false
     /// Claude decided that the question is conversation (tool open_claude)
     private var handoffRequested = false
     /// On the way to the Claude app through the user's shortcut
@@ -2111,6 +2113,7 @@ final class SessionViewModel: ObservableObject {
         cutInRest = ""
         lastAnswer = ""
         photoInTurn = false
+        calendarInTurn = false
         answeringLocked = false
         // "클로드랑 대화할래": straight to the Claude app, without asking the API
         if config.talkInClaude, !meeting.isActive, TalkHandoff.asksToTalk(spoken) {
@@ -2536,7 +2539,10 @@ final class SessionViewModel: ObservableObject {
             let result = await phoneActions.handle(action)
             if kind == .youtube, result.ok, action.playlist != nil { playbackStarted = result.startedPlayback }
             // KakaoNavi speaks from here on – no open microphone beside it
-            if kind == .navigate, result.ok { playbackStarted = result.startedPlayback }
+            if kind == .navigate, result.ok {
+                playbackStarted = result.startedPlayback
+                calendarInTurn = false // on the way: nothing more to ask
+            }
             transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + result.message))
             return DirectClaudeClient.ToolOutput(text: result.message, isError: !result.ok)
         case "notebook":
@@ -2623,11 +2629,17 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func calendarTool(_ input: [String: Any]) async -> DirectClaudeClient.ToolOutput {
+        guard AppFeatures.offers(calendarAction: input["action"] as? String ?? "") else {
+            return DirectClaudeClient.ToolOutput(text: "This app only reads the calendar. Adding or changing entries is done in the Claude app: call open_claude.", isError: true)
+        }
         let calendar = phoneActions.calendar
         let outcome: CalendarStore.Outcome
         switch input["action"] as? String {
         case "read":
-            outcome = await calendar.read(from: input["date"] as? String, to: input["end_date"] as? String, query: input["query"] as? String)
+            outcome = await calendar.read(from: input["date"] as? String, to: input["end_date"] as? String, query: input["query"] as? String,
+                                          justAdded: (input["just_added"] as? NSNumber)?.boolValue ?? false,
+                                          forRoute: (input["for_route"] as? NSNumber)?.boolValue ?? false)
+            calendarInTurn = outcome.ok
         case "add":
             outcome = await calendar.add(title: input["title"] as? String, date: input["date"] as? String, time: input["time"] as? String,
                                          allDay: (input["all_day"] as? NSNumber)?.boolValue ?? false,

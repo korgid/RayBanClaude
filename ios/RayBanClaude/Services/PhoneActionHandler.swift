@@ -671,15 +671,27 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         guard let event = calendar.destination(ref: ref) else {
             return ActionResult(ok: false, message: "That calendar entry is not known any more. Read the calendar again and use the new ref.")
         }
-        let place = CalendarPlanner.place(from: event.location)
-        guard place != nil || event.coordinate != nil else {
-            return ActionResult(ok: false, message: event.location.isEmpty
-                ? "The entry “\(event.title)” has no place. Say so and ask where to go."
-                : "The entry “\(event.title)” takes place online or has no address (“\(event.location)”). Say so and ask where to go.")
+        let place: CalendarPlanner.Place?
+        var fromField = true
+        switch event.goal {
+        case .place(let found, let source):
+            place = found
+            fromField = source == .location
+        case .several(let addresses):
+            return ActionResult(ok: false, message: "The entry “\(event.title)” names several addresses: \(addresses.joined(separator: " / ")). Ask which one, then navigate with destination = exactly that address.")
+        case .online, .none:
+            guard event.coordinate != nil else {
+                return ActionResult(ok: false, message: "The entry “\(event.title)” has no address, neither as its place nor in title or notes\(event.location.isEmpty ? "" : " (place: “\(event.location)”)"). If the title clearly names a place, ask whether to go there; otherwise ask where to go.")
+            }
+            place = nil
         }
         let name = place?.name ?? place?.address ?? event.title
-        let target = RouteTarget(name: name, search: place?.address ?? place?.name ?? event.title, address: place?.address, coordinate: event.coordinate)
-        return await navigate(to: target, travel: travel, navi: travel == .car && navigator != "kakaomap")
+        let target = RouteTarget(name: name, search: place?.address ?? place?.name ?? event.title, address: place?.address,
+                                 // The position belongs to the place field, not to an address from title or notes
+                                 coordinate: fromField ? event.coordinate : nil)
+        // KakaoNavi for entries once its key is entered; without the key KakaoMap, and no word about it unless it was asked for
+        let navi = navigator == Self.naviName || (navigator == nil && CalendarPlanner.isKakaoKey(kakaoKey))
+        return await navigate(to: target, travel: travel, navi: travel == .car && navi)
     }
 
     /// "집으로 안내해 줘", "회사로 가자"

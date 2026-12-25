@@ -247,6 +247,7 @@ struct ContentView: View {
                 .accessibilityAddTraits(.isHeader)
             if !DemoMode.isActive && !viewModel.canTalk && !viewModel.config.isConfigured && !viewModel.config.hasDirectKey { pairingHint }
             example("location", tr("Directions", "길 안내"), tr("“Take me to work”", "“회사로 안내해 줘”"))
+            example("calendar", tr("Calendar", "구글 일정"), tr("“Take me to my next appointment”", "“다음 일정 장소로 안내해 줘”"))
             if AppFeatures.meetingListening {
                 example("waveform.badge.mic", tr("Meeting listening", "회의듣기"), tr("“Start listening to the meeting”", "“회의듣기 시작”"))
             }
@@ -321,6 +322,8 @@ struct ContentView: View {
             // Without an address there is nothing to drive to: ask for it at once
             guard viewModel.places.places[kind] != nil else { page = .places; return }
             send(kind == .home ? tr("Take me home.", "집으로 안내해 줘.") : tr("Take me to work.", "회사로 안내해 줘."))
+        case .routeToEvent:
+            send(tr("Take me to the place of my next appointment.", "다음 일정 장소로 안내해 줘."))
         case .routeElsewhere:
             askingDestination = true
             // The keyboard comes only once the menu is gone
@@ -358,6 +361,7 @@ struct ContentView: View {
             Menu {
                 Button { run(.route(.home)) } label: { Label(tr("Home", "집으로"), systemImage: "house") }
                 Button { run(.route(.work)) } label: { Label(tr("Work", "회사로"), systemImage: "building.2") }
+                Button { run(.routeToEvent) } label: { Label(tr("Next appointment", "다음 일정 장소로"), systemImage: "calendar") }
                 Button { run(.routeElsewhere) } label: { Label(tr("Somewhere else", "다른 곳으로"), systemImage: "magnifyingglass") }
             } label: { roundIcon("location") }
                 .accessibilityLabel(tr("Directions", "길 안내"))

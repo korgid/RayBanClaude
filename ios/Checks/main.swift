@@ -458,12 +458,14 @@ do {
 
 do {
     print("What this app offers (the user's choice of 2026-12-25)")
-    for tool in ["phone_action", "home_work", "take_photo", "audio_output", "meeting", "open_claude", "web_search"] {
+    for tool in ["phone_action", "home_work", "take_photo", "audio_output", "meeting", "open_claude", "web_search", "calendar"] {
         check(AppFeatures.offers(tool: tool), "stays: \(tool)")
     }
-    for tool in ["calendar", "nearby", "notebook", "remember", "forget", "usage_report", "set_mode", ""] {
+    for tool in ["nearby", "notebook", "remember", "forget", "usage_report", "set_mode", ""] {
         check(!AppFeatures.offers(tool: tool), "gone: \(tool)")
     }
+    check(AppFeatures.offers(calendarAction: "read"), "the calendar is read")
+    for action in ["add", "save", "discard", ""] { check(!AppFeatures.offers(calendarAction: action), "gone: calendar \(action)") }
     check(AppFeatures.offers(action: "navigate") && AppFeatures.offers(action: "youtube"), "routes and YouTube stay")
     for action in ["timer", "alarm", "cancel_timer", "call", "message", "reminder", "save_photo", "location", ""] {
         check(!AppFeatures.offers(action: action), "gone: phone_action \(action)")

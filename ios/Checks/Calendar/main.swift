@@ -103,6 +103,40 @@ do {
 }
 
 do {
+    print("Where to drive for an entry")
+    let road = "대구광역시 달서구 성서서로15길 26"
+    func goal(_ location: String?, _ title: String = "안전점검 회의", _ notes: String? = nil) -> CalendarPlanner.Goal {
+        CalendarPlanner.goal(location: location, title: title, notes: notes)
+    }
+    check(goal("한국댓와일러, \(road)") == .place(.init(address: road, name: "한국댓와일러"), source: .location), "the place field")
+    check(goal("대구역", "회의", "문의: \(road)") == .place(.init(address: nil, name: "대구역"), source: .location), "a named place wins over an address in the notes")
+    check(goal(nil, "안전점검 \(road)") == .place(.init(address: road, name: "안전점검"), source: .title), "address in the title")
+    check(goal("", "회의", "장소: \(road)\n준비물: 안전화") == .place(.init(address: road, name: nil), source: .notes), "address in the notes")
+    check(goal(nil, "회의", "<p>오시는 길<br>\(road)</p>") == .place(.init(address: road, name: nil), source: .notes), "notes with HTML")
+    check(goal("2층 회의실", "회의", "\(road)으로 오세요.") == .place(.init(address: road, name: "2층 회의실"), source: .notes), "a room: the building is in the notes")
+    check(goal("2층 회의실") == .place(.init(address: nil, name: "2층 회의실"), source: .location), "a room and nothing else")
+    check(goal("온라인", "회의", road) == .place(.init(address: road, name: nil), source: .notes), "online field, address in the notes")
+    check(goal("https://meet.google.com/abc") == .online && goal(nil) == .none && goal(" ", "대구 출장") == .none, "online, or nothing")
+    check(goal(nil, "회의", "본사: \(road)\n공장: 경북 칠곡군 왜관읍 공단로 12") == .several([road, "경북 칠곡군 왜관읍 공단로 12"]), "two addresses: ask")
+    check(goal(nil, "성서서로15길 26 방문", road) == .place(.init(address: "성서서로15길 26", name: "방문"), source: .title), "road and side street without a town")
+    check(CalendarPlanner.addresses(in: "\(road)\n성서서로15길 26") == [road], "the same address twice is one")
+    check(CalendarPlanner.addresses(in: "주소는 \(road). 전화 053-123-4567") == [road], "full stop after the address")
+    for text in ["앞으로 2주 동안 진행", "예정대로 3월 5일", "내일도 앞으로 2주", "제주도 별도로 30명", "참석자 수시로 10분", "회의실 2동 301호", "3시 회의", "전화 010-1234-5678",
+                 "예산 회의로 2026년 계획", "대구 수시로 3회"] {
+        check(CalendarPlanner.addresses(in: text).isEmpty, "no address: \(text)")
+    }
+    let started = Date()
+    _ = CalendarPlanner.addresses(in: String(repeating: "대구시 달서구 회의로 진행하고 앞으로 2주 ", count: 400))
+    check(Date().timeIntervalSince(started) < 2, "long notes take no time")
+}
+
+do {
+    print("The camera stays off for the calendar")
+    for text in ["오늘 일정 읽어 줘", "내일 일정 보여 줘", "이번 주 스케줄 봐 줘", "다음 일정 장소로 안내해 줘"] { check(!VisionIntent.needsImage(text), text) }
+    for text in ["이 일정표 읽어 줘", "이게 무슨 일정이야", "일정 적힌 종이 읽어 줘", "이거 뭐야", "저 간판 읽어 줘"] { check(VisionIntent.needsImage(text), text) }
+}
+
+do {
     print("Texts, confirmation and key")
     func when(_ s: Date, _ e: Date, _ allDay: Bool = false) -> String { CalendarPlanner.when(start: s, end: e, allDay: allDay, calendar: seoul) }
     check(when(at(2026, 12, 24, 15), at(2026, 12, 24, 16)) == "Thu, Dec 24, 2026, 15:00–16:00", "one hour")

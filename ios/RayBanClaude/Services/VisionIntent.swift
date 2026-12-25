@@ -52,8 +52,19 @@ enum VisionIntent {
         "장면", "간판", "표지", "메뉴판", "라벨", "화면", "바코드", "큐알", "설명서", "글씨", "글자", "포장", "성분표",
     ]
 
+    /// "오늘 일정 읽어 줘", "내일 일정 보여 줘" mean the calendar on the iPhone – no camera, no light on the glasses …
+    private static let calendarWords = ["일정", "캘린더", "스케줄"]
+    /// … unless something in view is meant ("이 일정표 읽어 줘", "일정 적힌 종이 봐 줘")
+    private static let inViewWords = ["일정표", "사진", "찍어", "촬영", "카메라", "이거", "이건", "이게", "이것", "저거", "저건", "저게", "저것",
+                                      "앞에", "눈앞", "문서", "서류", "종이", "간판", "표지", "게시판", "화면", "글씨", "글자", "메모지", "칠판"]
+
+    static func asksForCalendar(_ text: String) -> Bool {
+        calendarWords.contains { text.contains($0) } && !inViewWords.contains { text.contains($0) }
+    }
+
     static func needsImage(_ text: String) -> Bool {
         let lowered = text.lowercased()
+        if asksForCalendar(lowered) { return false }
         if koreanVisualParts.contains(where: { lowered.contains($0) }) { return true }
         let words = lowered.components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
         if words.contains(where: { word in visualWords.contains(word) || visualStems.contains { word.hasPrefix($0) } }) {

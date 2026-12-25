@@ -25,7 +25,7 @@ workflows:
           S=RayBanClaude/Services
           run() { name="$1"; shift; xcrun swiftc -swift-version 5 "$@" -o "/tmp/$name"; "/tmp/$name"; }
           run meeting $S/MeetingSegmenter.swift $S/RecognitionSink.swift $S/MeetingCommands.swift $S/MeetingRecovery.swift $S/MeetingVocabulary.swift Checks/main.swift
-          run calendar $S/CalendarPlanner.swift Checks/Calendar/main.swift
+          run calendar $S/CalendarPlanner.swift $S/VisionIntent.swift Checks/Calendar/main.swift
           run listening $S/ListeningPlace.swift $S/SpokenCommand.swift Checks/Listening/main.swift
           run handoff $S/TalkHandoff.swift Checks/Handoff/main.swift
           run photo $S/PhotoHandoff.swift Checks/PhotoHandoff/main.swift

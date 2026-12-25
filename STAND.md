@@ -8,6 +8,11 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Route to a calendar entry: KakaoNavi through Kakao's SDK when the native app key is entered in Settings, otherwise KakaoMap.
 - Checks: `ios/Checks/Calendar/main.swift`, run by `ios-build.yml` before the app is compiled. Not tested on real hardware yet.
 
+### Reading is back (branch `claude/claude-look`, 2026-12-25)
+- The Claude app adds entries, this app reads the same Google calendar (`AppFeatures.offers(calendarAction:)`: only `read`) and drives to an entry: address from the place field, else from title or notes (`CalendarPlanner.goal`); several addresses are asked about.
+- An entry that was just added elsewhere, or nothing found: the iPhone is asked to fetch and the calendar is read again for up to 6 seconds. iOS decides itself when it fetches.
+- Calendar questions never switch the camera on (`VisionIntent.asksForCalendar`).
+
 ## Car, glasses and phone calls (branch `claude/claude-style-theme`, 2026-12-24)
 - With a car connected (Bluetooth or CarPlay) the app is heard on the car first; "안경으로 듣기" / "차로 듣기" by voice, button on the main screen, or shortcut/Siri moves it. The choice for the glasses ends when the car is gone or after an hour without use (`ListeningPlace.swift`, `AudioSessionManager.swift`).
 - A call that rings into a conversation pauses it. Declined: the rest is spoken on the device used before. Answered: the app lets go of everything (`CallWatch.swift`, `CallPause`).

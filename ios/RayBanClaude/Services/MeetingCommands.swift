@@ -7,21 +7,25 @@ enum AppFeatures {
     /// down a recording of that room made with the same iPhone.
     static let meetingListening = true
 
-    /// The user's choice of 2026-12-25: the Claude app is better at conversation and reads the Google calendar itself.
-    /// This app keeps routes, meeting listening, looking at photos and the change between car and glasses.
-    /// `false` brings back calendar, timers, reminders, calls, messages, notebooks, memory and places nearby.
+    /// The user's choice of 2026-12-25: the Claude app is better at conversation and adds calendar entries.
+    /// This app keeps routes, meeting listening, looking at photos and the change between car and glasses, and it reads
+    /// the calendar, because the route to an entry needs its address.
+    /// `false` brings back adding calendar entries, timers, reminders, calls, messages, notebooks, memory and places nearby.
     static let essentialsOnly = true
     /// YouTube playlists by voice: the user took them out on 2026-12-25 and wanted them back the same day
     static let youTube = true
 
     private static let essentialTools: Set<String> = [
-        "phone_action", "home_work", "take_photo", "audio_output", "meeting", "open_claude", "web_search",
+        "phone_action", "home_work", "take_photo", "audio_output", "meeting", "open_claude", "web_search", "calendar",
     ]
 
     static func offers(tool: String) -> Bool {
         if tool == "meeting" { return meetingListening }
         return !essentialsOnly || essentialTools.contains(tool)
     }
+
+    /// Actions of the tool `calendar`: new entries are the Claude app's part
+    static func offers(calendarAction action: String) -> Bool { !essentialsOnly || action == "read" }
 
     /// Actions of the tool `phone_action`
     static func offers(action: String) -> Bool {

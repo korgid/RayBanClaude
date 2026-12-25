@@ -167,7 +167,7 @@ enum CalendarPlanner {
             // Example: (월암동), (우)42713 – https://regex101.com/?regex=%5C(%5B%5E)%5D*%5C)
             .replacingOccurrences(of: "\\([^)]*\\)", with: " ", options: .regularExpression)
         let parts = text.components(separatedBy: CharacterSet(charactersIn: ",\n\r;|"))
-            .map(clean).filter { !$0.isEmpty }
+            .map { clean($0) }.filter { !$0.isEmpty }
         guard !parts.isEmpty else { return nil }
 
         if let index = parts.firstIndex(where: { address(in: $0) != nil }), let address = address(in: parts[index]) {
@@ -186,11 +186,14 @@ enum CalendarPlanner {
         return Place(address: nil, name: first)
     }
 
+    /// What follows a house number: never more digits, a floor, a room, a time, a date or an amount
+    /// ("앞으로 2주", "예정대로 3월", "2동 301호", "010-1234" are no addresses)
+    private static let notANumberOf = "(?!\\d|[-.:/]\\d|\\s?(층|호|시|분|명|주|월|일|년|개|회|차|건|원|인|%))"
     private static let regionToken = "[가-힣]{1,8}(특별자치시|특별자치도|특별시|광역시|시|도|구|군|읍|면)"
     /// "성서서로15길 26", "테헤란로 152", "강남대로 396-1" – not "세미나로 3시"
-    private static let road = "[가-힣][가-힣0-9]*(대로|로|길)\\s?(\\d+(번)?길\\s?)?\\d+(-\\d+)?(?![\\d층호시분명])"
+    private static let road = "[가-힣][가-힣0-9]*(대로|로|길)\\s?(\\d+(번)?길\\s?)?\\d+(-\\d+)?\(notANumberOf)"
     /// "월암동 123-4" – only together with a region, because "2동 301" is a room
-    private static let lot = "[가-힣][가-힣0-9]*(동|리|가)\\s?(산\\s?)?\\d+(-\\d+)?(?![\\d층호시분명])"
+    private static let lot = "[가-힣][가-힣0-9]*(동|리|가)\\s?(산\\s?)?\\d+(-\\d+)?\(notANumberOf)"
     private static let shortRegions = "서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주"
 
     /// The address inside a text, from its first region word on; nil when there is none
@@ -202,6 +205,83 @@ enum CalendarPlanner {
             if let range = text.range(of: pattern, options: .regularExpression) { return clean(String(text[range])) }
         }
         return nil
+    }
+
+    // MARK: Where to drive for an entry
+
+    enum Goal: Equatable {
+        /// `source`: the field it was read from
+        case place(Place, source: Source)
+        /// Several different addresses in title and notes: the user has to say which one
+        case several([String])
+        case online
+        case none
+    }
+
+    enum Source: String { case location, title, notes }
+
+    /// The place field first. People also write the address into the title or the notes ("안전점검 대구 달서구 성서서로15길 26"):
+    /// that counts when the place field is empty, online, or only names a room.
+    static func goal(location: String?, title: String, notes: String?) -> Goal {
+        let location = location ?? ""
+        let field = place(from: location)
+        if let field, field.address != nil || !isRoom(field.name ?? "") { return .place(field, source: .location) }
+
+        for (text, source) in [(title, Source.title), (notes ?? "", Source.notes)] {
+            let found = addresses(in: text)
+            if found.count > 1 { return .several(found) }
+            if let address = found.first {
+                let name = field?.name ?? (source == .title ? clean(title.replacingOccurrences(of: address, with: " ")) : nil)
+                return .place(Place(address: address, name: name.flatMap { $0.isEmpty ? nil : $0 }), source: source)
+            }
+        }
+        if let field { return .place(field, source: .location) }
+        return location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .none : .online
+    }
+
+    /// Notes can hold whole mails; an address further down is somebody's signature
+    private static let maxSearched = 3_000
+
+    /// Every different address in running text. Stricter than the place field: without a town in front only
+    /// "성서서로15길 26" counts, because "앞으로 2" also ends in 로 and a number.
+    static func addresses(in text: String) -> [String] {
+        let plain = String(text.prefix(maxSearched))
+            // Example: <br>, </a> – https://regex101.com/?regex=%3C%5B%5E%3E%5D%2B%3E
+            .replacingOccurrences(of: "<[^>]+>", with: "\n", options: .regularExpression)
+            // Example: https://naver.me/abc – https://regex101.com/?regex=(https%3F%3A%2F%2F%7Cwww%5C.)%5CS%2B
+            .replacingOccurrences(of: "(https?://|www\\.)\\S+", with: " ", options: .regularExpression)
+        var found: [String] = []
+        for line in plain.components(separatedBy: .newlines) {
+            var rest = Substring(line)
+            while let range = firstAddress(in: rest) {
+                let address = clean(String(rest[range]))
+                // The same address once with and once without its town is one address
+                let key = compact(address)
+                if let index = found.firstIndex(where: { compact($0).hasSuffix(key) || key.hasSuffix(compact($0)) }) {
+                    if address.count > found[index].count { found[index] = address }
+                } else {
+                    found.append(address)
+                }
+                rest = rest[range.upperBound...]
+            }
+        }
+        return found
+    }
+
+    private static func firstAddress(in text: Substring) -> Range<Substring.Index>? {
+        let regions = "((\(regionToken)|\(shortRegions))\\s+)"
+        let side = "[가-힣][가-힣0-9]*(대로|로)\\s?\\d+(번)?길\\s?\\d+(-\\d+)?\(notANumberOf)"
+        return ["\(regions){1,4}([가-힣0-9]+(동|읍|면|리)\\s+)?\(road)", "\(regions){1,4}\(lot)", side]
+            .compactMap { text.range(of: $0, options: .regularExpression) }
+            .min { ($0.lowerBound, $1.upperBound) < ($1.lowerBound, $0.upperBound) }
+    }
+
+    /// "2층 회의실", "A동 301호", "대강당": a room inside a building, nothing a map can find
+    private static func isRoom(_ name: String) -> Bool {
+        let text = name.lowercased()
+        return ["회의실", "회의장", "강당", "교육장", "사무실", "세미나실", "휴게실", "meeting room", "conference room"].contains { text.contains($0) }
+            // Example: 301호, 3층 – https://regex101.com/?regex=%5Cd%5Cs%3F(%EC%B8%B5%7C%ED%98%B8)
+            || text.range(of: "\\d\\s?(층|호)", options: .regularExpression) != nil
     }
 
     private static func clean(_ text: String) -> String {

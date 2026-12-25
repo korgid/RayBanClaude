@@ -76,7 +76,7 @@ struct SettingsView: View {
                     dismiss()
                     viewModel.retryTalkShortcut()
                 } label: {
-                    Label(tr("Open it now", "지금 열어 보기"), systemImage: "arrow.up.forward.app")
+                    Label { Text(tr("Open it now", "지금 열어 보기")) } icon: { AppIconView(app: .claude, size: 26) }
                 }
             }
         } header: {

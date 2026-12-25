@@ -30,6 +30,7 @@ workflows:
           run handoff $S/TalkHandoff.swift Checks/Handoff/main.swift
           run photo $S/LatestPhoto.swift Checks/LatestPhoto/main.swift
           run rest $S/LockAndRest.swift Checks/Rest/main.swift
+          run icon $S/ClaudeIconLookup.swift Checks/ClaudeIcon/main.swift
           run youtube $S/YouTubePage.swift Checks/YouTube/main.swift
           run places $S/PlacePlanner.swift Checks/Places/main.swift
       - name: Engine for the meeting listening (sherpa-onnx + model, about 15 minutes)

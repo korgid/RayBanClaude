@@ -13,6 +13,10 @@ on:
         type: choice
         default: macos-26
         options: [macos-26, macos-26-intel]
+      only:
+        description: "Only the pictures whose name contains one of these (e.g. 01|02|15); empty = all"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -99,9 +103,12 @@ jobs:
           xcrun simctl install "$UDID" ios/build/Build/Products/Debug-iphonesimulator/RayBanClaude.app
 
       - name: Take screenshots
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           mkdir -p screenshots
           shoot() {
+            [ -z "$ONLY" ] || echo "$NAME" | grep -qE -- "$ONLY" || return 0
             xcrun simctl terminate "$UDID" com.raybanclaude.app 2>/dev/null || true
             xcrun simctl launch "$UDID" com.raybanclaude.app -demo "$@"
             # Slow on Intel Macs: wait until something is drawn (an empty page is a much smaller file), then let sheets settle
@@ -130,8 +137,10 @@ jobs:
           NAME=10-power-save shoot -demoEmpty -demoPowerSave "${KO[@]}"
           NAME=12-playlists shoot -demoPlaylists "${KO[@]}"
           NAME=13-settings shoot -demoSettings "${KO[@]}"
+          NAME=15-no-claude-icon shoot -demoEmpty -demoNoClaudeIcon "${KO[@]}"
           xcrun simctl ui "$UDID" appearance dark
           NAME=14-conversation-dark shoot "${KO[@]}"
+          NAME=16-first-screen-dark shoot -demoEmpty "${KO[@]}"
           ls -la screenshots
 
       - name: Crash reports

@@ -44,6 +44,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 ## Look of the Claude app (branch `claude/claude-look`, 2026-12-25)
 - The user's wish, with two pictures of the Claude app as the model; design shown first and accepted. White page, menu on the left (`SideMenu.swift`), conversation in `TranscriptView.swift`, one round input field, the functions as round buttons below it (`ContentView.swift`), all colors in `HUDStyle.swift`. No Claude logo or lettering (trademark): the menu says "Adventurer".
 - In the input field the microphone gives this app a command; the black button opens the spoken conversation in the Claude app, and stops this app while it listens or speaks. Menu and buttons take the same ways as spoken commands; microphone and sound are unchanged.
+- Which app a button belongs to (user, 2026-12-25: both by app icon): the microphone carries this app's icon, the button that opens the Claude app carries Claude's (`AppIconView`), also in the menu and Settings. Claude's icon is a trademark and never in this repository: the iPhone fetches it from Apple's App Store lookup, keeps it and asks again after a month (`ClaudeIconLookup.swift`, checks in `ios/Checks/ClaudeIcon`); without it the word "클로드" stands there.
 - The camera image is only a small card, and only while a camera delivers one.
 - `ios-screenshots.yml` takes pictures on a simulated iPhone SE (the user's model) and puts them on the branch `app-screenshots`; the engine is replaced by an empty stand-in there.
 

@@ -107,8 +107,9 @@ struct SideMenu: View {
                 }
             }
         }
-        row("bubble.left.and.bubble.right", color: .hudInk, title: tr("Talk with Claude", "클로드와 대화"),
-            trailing: "arrow.up.forward") { onTap(.talk) }
+        row(title: tr("Talk with Claude", "클로드와 대화"), trailing: "arrow.up.forward", action: { onTap(.talk) }) {
+            AppIconView(app: .claude, size: 28)
+        }
             .accessibilityHint(tr("Opens the Claude app", "누르면 클로드 앱이 열려요"))
     }
 
@@ -144,9 +145,16 @@ struct SideMenu: View {
     }
 
     private func row(_ icon: String, color: Color, title: String, trailing: String?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        row(title: title, trailing: trailing, action: action) {
+            Image(systemName: icon).font(.system(size: 20)).foregroundStyle(color)
+        }
+    }
+
+    private func row<Icon: View>(title: String, trailing: String?, action: @escaping () -> Void, @ViewBuilder icon: () -> Icon) -> some View {
+        let icon = icon()
+        return Button(action: action) {
             HStack(spacing: 16) {
-                Image(systemName: icon).font(.system(size: 20)).foregroundStyle(color).frame(width: 28)
+                icon.frame(width: 28)
                 Text(title).font(.body).foregroundStyle(Color.hudInk).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
                 if let trailing { chevron(trailing) }

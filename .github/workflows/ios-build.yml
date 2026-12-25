@@ -105,6 +105,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/LockAndRest.swift Checks/Rest/main.swift -o "$RUNNER_TEMP/rest-checks"
           "$RUNNER_TEMP/rest-checks"
 
+      - name: Checks for the Claude app's icon
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/ClaudeIconLookup.swift Checks/ClaudeIcon/main.swift -o "$RUNNER_TEMP/icon-checks"
+          "$RUNNER_TEMP/icon-checks"
+
       - name: Checks for home, work and places nearby
         working-directory: ios
         run: |

@@ -25,6 +25,10 @@ final class YouTubePlaylists: ObservableObject {
     private static let maxIdLength = 80
 
     private init() {
+        guard !DemoMode.isActive else {
+            items = [Item(id: UUID(), name: "좋아하는 연주곡", listId: "PLdemo0000")]
+            return
+        }
         guard let data = UserDefaults.standard.data(forKey: Self.storageKey),
               let saved = try? JSONDecoder().decode([Item].self, from: data) else { return }
         items = saved
@@ -99,7 +103,7 @@ final class YouTubePlaylists: ObservableObject {
     }
 
     private func persist() {
-        guard let data = try? JSONEncoder().encode(items) else { return }
+        guard !DemoMode.isActive, let data = try? JSONEncoder().encode(items) else { return }
         UserDefaults.standard.set(data, forKey: Self.storageKey)
     }
 }

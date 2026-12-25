@@ -12,4 +12,15 @@ enum DemoMode {
     static var showEmpty: Bool { isActive && arguments.contains("-demoEmpty") }
     static var showMenu: Bool { isActive && arguments.contains("-demoMenu") }
     static var showMeeting: Bool { isActive && arguments.contains("-demoMeeting") }
+    /// The menu with meeting listening, photos and YouTube unfolded instead of the directions
+    static var showOtherGroups: Bool { isActive && arguments.contains("-demoMenuOthers") }
+    /// The page where YouTube playlists are registered
+    static var showPlaylists: Bool { isActive && arguments.contains("-demoPlaylists") }
+    /// A route by voice that opened KakaoMap
+    static var showRoute: Bool { isActive && arguments.contains("-demoRoute") }
+    /// The latest photo looked at through the shortcut
+    static var showLatestPhoto: Bool { isActive && arguments.contains("-demoLatestPhoto") }
+    /// Listening on the other Bluetooth device
+    static var showOtherDevice: Bool { isActive && arguments.contains("-demoOtherDevice") }
+    static var showPowerSave: Bool { isActive && arguments.contains("-demoPowerSave") }
 }

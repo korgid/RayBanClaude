@@ -42,7 +42,8 @@ struct ContentView: View {
                 UIApplication.shared.isIdleTimerDisabled = viewModel.config.keepScreenOn
                 AppearanceController.apply(viewModel.config)
                 if DemoMode.showSettings { page = .settings }
-                if DemoMode.showMenu { menuOpen = true }
+                if DemoMode.showPlaylists { page = .playlists }
+                if DemoMode.showMenu || DemoMode.showOtherGroups { menuOpen = true }
             }
             .onChange(of: viewModel.config.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
             .onChange(of: scenePhase) { _, phase in

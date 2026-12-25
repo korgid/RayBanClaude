@@ -118,15 +118,20 @@ jobs:
           }
           # Korean, as on the user's iPhone
           KO=(-AppleLanguages "(ko)" -AppleLocale ko_KR)
-          NAME=1-first-screen shoot -demoEmpty "${KO[@]}"
-          NAME=2-conversation shoot "${KO[@]}"
-          NAME=3-menu shoot -demoMenu "${KO[@]}"
-          NAME=4-route shoot -demoConfirm "${KO[@]}"
-          NAME=5-meeting shoot -demoMeeting "${KO[@]}"
-          NAME=6-settings shoot -demoSettings "${KO[@]}"
+          NAME=01-first-screen shoot -demoEmpty "${KO[@]}"
+          NAME=02-menu-route shoot -demoMenu "${KO[@]}"
+          NAME=03-menu-others shoot -demoMenuOthers "${KO[@]}"
+          NAME=04-route shoot -demoRoute "${KO[@]}"
+          NAME=05-route-card shoot -demoConfirm "${KO[@]}"
+          NAME=06-meeting shoot -demoMeeting "${KO[@]}"
+          NAME=07-photo-glasses shoot "${KO[@]}"
+          NAME=08-photo-latest shoot -demoLatestPhoto "${KO[@]}"
+          NAME=09-other-bluetooth shoot -demoEmpty -demoOtherDevice "${KO[@]}"
+          NAME=10-power-save shoot -demoEmpty -demoPowerSave "${KO[@]}"
+          NAME=12-playlists shoot -demoPlaylists "${KO[@]}"
+          NAME=13-settings shoot -demoSettings "${KO[@]}"
           xcrun simctl ui "$UDID" appearance dark
-          NAME=7-conversation-dark shoot "${KO[@]}"
-          NAME=8-menu-dark shoot -demoMenu "${KO[@]}"
+          NAME=14-conversation-dark shoot "${KO[@]}"
           ls -la screenshots
 
       - name: Crash reports

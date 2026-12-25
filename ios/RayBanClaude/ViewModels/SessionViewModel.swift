@@ -50,7 +50,8 @@ final class SessionViewModel: ObservableObject {
         didSet {
             guard config != oldValue else { return }
             applyConfig()
-            config.save()
+            // Pictures must not leave settings behind for the next one
+            if !DemoMode.isActive { config.save() }
             if config.wakeWordEnabled != oldValue.wakeWordEnabled, state == .idle || state == .standby { goIdle() }
             if config.memoryEnabled != oldValue.memoryEnabled { syncMemory() }
             if config.speechLanguage != oldValue.speechLanguage, !DemoMode.isActive { refreshReinstallReminder() }
@@ -252,6 +253,7 @@ final class SessionViewModel: ObservableObject {
 
     /// A choice runs out by itself, and devices come and go
     func refreshListeningPlace() {
+        guard !DemoMode.isActive else { return }
         let place = AudioSessionManager.shared.shownPlace
         if place != listeningPlace { listeningPlace = place }
     }
@@ -820,23 +822,44 @@ final class SessionViewModel: ObservableObject {
         isConnected = true
         frameSourceStatus = .connected
         state = .idle
+        if DemoMode.showOtherDevice { listeningPlace = .other }
+        if DemoMode.showPowerSave { config.powerSave = true }
         guard !DemoMode.showEmpty else { return }
-        transcript = [
-            TranscriptMessage(role: .user, text: tr("What does this label say?", "이 라벨 읽어 줘.")),
-            TranscriptMessage(role: .system, text: tr("📸 Photo sent to Claude", "📸 사진을 찍었어요")),
-            TranscriptMessage(role: .assistant, text: tr("Isopropyl alcohol, 99.9 %. Highly flammable, so keep it away from heat and sparks.",
-                                                         "이소프로필 알코올 99.9%예요. 인화성이 높으니 열과 불꽃에서 멀리 두세요.")),
-        ]
+        transcript = demoTranscript
         if DemoMode.showConfirmation {
-            transcript.append(TranscriptMessage(role: .user, text: tr("Take me to work.", "회사로 안내해 줘.")))
-            phoneActions.showDemo(ActionConfirmation(kind: .navigate, title: tr("Start the route?", "길 안내를 열까요?"),
-                                                     options: [.init(label: tr("Work", "회사"), value: "")]))
+            phoneActions.showDemo(ActionConfirmation(kind: .navigate, title: tr("Start route to “Work” (car)?", "“회사”까지 자동차 길 안내를 시작할까요?"),
+                                                     options: [.init(label: tr("Start route", "카카오맵으로 길 안내"), value: "")]))
         }
         if DemoMode.showMeeting {
             meetingActive = true
             meetingHeardCount = 12
             meetingLastHeard = tr("The limit for this area is 50 ppm.", "이 구역 기준은 50ppm입니다.")
         }
+    }
+
+    private var demoTranscript: [TranscriptMessage] {
+        if DemoMode.showRoute || DemoMode.showConfirmation {
+            return [
+                TranscriptMessage(role: .user, text: tr("Take me to work.", "회사로 안내해 줘.")),
+                TranscriptMessage(role: .assistant, text: DemoMode.showConfirmation
+                    ? tr("The iPhone is locked. Unlock it and tap the card to start the route.", "아이폰이 잠겨 있어요. 잠금을 풀고 카드를 누르면 길 안내가 열려요.")
+                    : tr("KakaoMap is open with the route to work.", "카카오맵에 회사까지 가는 길을 열었어요. 안내시작을 누르면 출발해요.")),
+            ]
+        }
+        if DemoMode.showLatestPhoto {
+            return [
+                TranscriptMessage(role: .system, text: tr("🖼 “Analyze the latest photo”: latest photo handed to Claude (shortcut “사진분석”)",
+                                                          "🖼 “최근 사진 분석해 줘”: 최근 사진을 클로드로 보냈어요 (단축어 ‘사진분석’)")),
+                TranscriptMessage(role: .assistant, text: tr("A fire extinguisher next to a door. The gauge is in the green, so the pressure is fine.",
+                                                             "문 옆에 놓인 소화기예요. 압력계 바늘이 초록색 안에 있어서 압력은 정상으로 보여요.")),
+            ]
+        }
+        return [
+            TranscriptMessage(role: .user, text: tr("What does this label say?", "이 라벨 읽어 줘.")),
+            TranscriptMessage(role: .system, text: tr("📸 Photo sent to Claude", "📸 사진을 찍었어요")),
+            TranscriptMessage(role: .assistant, text: tr("Isopropyl alcohol, 99.9 %. Highly flammable, so keep it away from heat and sparks.",
+                                                         "이소프로필 알코올 99.9%예요. 인화성이 높으니 열과 불꽃에서 멀리 두세요.")),
+        ]
     }
 
     // MARK: - Setup

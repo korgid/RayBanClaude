@@ -8,7 +8,8 @@ import UIKit
 final class InboxStore: ObservableObject {
     @Published private(set) var items: [InboxPlanner.Item] = []
     @Published private(set) var isAllowed = false
-    @Published private(set) var hasList = false
+    /// The app's own list is not there and could not be created
+    @Published private(set) var listMissing = false
 
     var places: [InboxPlanner.Place] { InboxPlanner.places(in: items) }
 
@@ -47,7 +48,7 @@ final class InboxStore: ObservableObject {
     /// The Claude app cannot create a list, so this app does
     private func createListIfMissing() {
         guard ownLists.isEmpty else {
-            hasList = true
+            listMissing = false
             return
         }
         let standard = store.defaultCalendarForNewReminders()?.source
@@ -58,14 +59,14 @@ final class InboxStore: ObservableObject {
             list.source = source
             do {
                 try store.saveCalendar(list, commit: true)
-                hasList = true
+                listMissing = false
                 return
             } catch {
                 // Some accounts allow no new lists: the next one is tried
                 print("[Inbox] List not created: \(error.localizedDescription)")
             }
         }
-        hasList = false
+        listMissing = true
     }
 
     private var ownLists: [EKCalendar] {
@@ -101,7 +102,7 @@ final class InboxStore: ObservableObject {
         isAllowed = EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
         guard isAllowed else { return }
         let own = Set(ownLists.map(\.calendarIdentifier))
-        hasList = !own.isEmpty
+        if !own.isEmpty { listMissing = false }
         let found: [InboxPlanner.Item]? = await withCheckedContinuation { done in
             store.fetchReminders(matching: store.predicateForReminders(in: nil)) { reminders in
                 done.resume(returning: reminders?.map { Self.item($0, own: own) })

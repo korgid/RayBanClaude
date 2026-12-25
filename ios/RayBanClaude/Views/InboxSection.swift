@@ -20,6 +20,10 @@ struct InboxSection: View {
                     }
                 }
             }
+            if inbox.isAllowed, inbox.listMissing {
+                Label(tr("Create a list called “\(InboxPlanner.listTitle)” in Reminders once", "미리 알림 앱에 “\(InboxPlanner.listTitle)” 목록을 한 번 만들어 주세요"), systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(Color.hudWarn)
+            }
         } header: {
             HUDLabel(tr("Saved through Claude", "클로드에서 저장한 주소"))
         } footer: {

@@ -99,7 +99,6 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(viewModel.isConnected ? tr("Connected", "연결됨") : tr("Not connected", "연결 안 됨"))
                         .font(.hudDisplay(15))
-                        .textCase(.uppercase)
                         .foregroundStyle(Color.hudInk)
                     Text(connectionDetail)
                         .font(.caption).foregroundStyle(Color.hudMuted)
@@ -759,7 +758,7 @@ struct RayBanInstructionsView: View {
                     Section(hud: tr("2 · Connect in Meta Adventurer Claude", "2 · Meta Adventurer Claude에서 연결")) {
                         step(3, tr("Settings → \"Connect glasses via Meta AI\"", "설정 → “Meta AI로 안경 연결”"))
                         step(4, tr("In the Meta AI app tap \"Allow\" – you will land back here", "Meta AI 앱에서 “허용”을 누르면 이 앱으로 돌아와요"))
-                        step(5, tr("Switch to \"Glasses\" at the bottom right and confirm the camera permission", "오른쪽 아래에서 “안경”으로 바꾸고 카메라 권한을 확인해요"))
+                        step(5, tr("Tap ··· at the top right, choose the glasses camera and confirm the camera permission", "오른쪽 위 ··· 버튼에서 카메라를 “Meta 안경”으로 바꾸고 카메라 권한을 확인해요"))
                     }
                     Section(hud: tr("Tips for Gen 2", "사용 팁")) {
                         Text(tr("Unfold the temples – the stream stops when they are closed (it restarts automatically when you open them).", "안경다리를 펼쳐 주세요. 접으면 영상이 멈추고, 다시 펼치면 자동으로 이어져요."))

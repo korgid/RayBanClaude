@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// Look of the Claude app: warm paper tones, a clay accent, serif headlines, soft rounded cards.
+// Look of the Claude app on the iPhone: white, black type, gray round buttons, a pale blue bubble for the user's words.
 // Every color has a light and a dark value and follows the interface style chosen in Settings
 // (see AppearanceController). All UI colors live here – mode colors stay in VisionMode.
 // The "hud" names are kept from the earlier look so that the views did not have to change.
@@ -21,7 +21,7 @@ extension UIColor {
         }
     }
 
-    static let hudInk = UIColor.adaptive(light: 0x1F1E1D, dark: 0xF5F4EE)
+    static let hudInk = UIColor.adaptive(light: 0x0B0B0B, dark: 0xF5F5F5)
 }
 
 extension Color {
@@ -39,33 +39,40 @@ extension Color {
         Color(uiColor: .adaptive(light: light, dark: dark, lightOpacity: opacity, darkOpacity: opacity))
     }
 
-    /// Paper – base of all surfaces
-    static let hudBackground = adaptive(0xFAF9F5, 0x262624)
-    /// Cards and fields
-    static let hudSurface = adaptive(0xFFFFFF, 0x30302E)
-    /// Card over the camera image
-    static let hudPanel = adaptive(0xFFFFFF, 0x30302E, opacity: 0.92)
-    /// Clay – primary color
-    static let hudCyan = adaptive(0xC96442, 0xD97757)
-    /// Ochre – secondary color (user, timer, follow-up questions)
+    /// Base of the main screen
+    static let hudBackground = adaptive(0xFFFFFF, 0x1A1A1A)
+    /// Behind the cards of lists (settings, records)
+    static let hudGrouped = adaptive(0xF4F4F4, 0x111111)
+    /// Fields and tiles
+    static let hudSurface = adaptive(0xF1F1F1, 0x2C2C2C)
+    /// Cards and list rows
+    static let hudPanel = adaptive(0xFFFFFF, 0x242424)
+    /// Primary color: black on white, white on black
+    static let hudCyan = adaptive(0x000000, 0xFFFFFF)
+    /// Round buttons, and the one that is switched on
+    static let hudFill = adaptive(0xF1F1F1, 0x2C2C2C)
+    static let hudFillStrong = adaptive(0xE2E2E2, 0x454545)
+    /// The user's own words
+    static let hudBubble = adaptive(0xE6EFFA, 0x2B3A4E)
+    /// Switches in settings
+    static let hudSwitch = adaptive(0x2F6FDE, 0x4C8BF5)
+    /// Icons of the functions in the side menu
+    static let hudRose = adaptive(0xB9476F, 0xE07A9E)
+    static let hudViolet = adaptive(0x6A5BD6, 0x9D90F5)
+    /// Ochre – meetings, timers, approvals
     static let hudGold = adaptive(0x8F6417, 0xE0B062)
     /// Hairlines
-    static let hudLine = adaptive(0xE8E6DC, 0x3D3D3A)
-    static let hudLineStrong = adaptive(0xD1CFC5, 0x55554F)
+    static let hudLine = adaptive(0xE2E2E2, 0x3A3A3A)
+    static let hudLineStrong = adaptive(0xC6C6C6, 0x555555)
     /// Text
     static let hudInk = Color(uiColor: .hudInk)
-    static let hudMuted = adaptive(0x73726C, 0xA6A49B)
+    static let hudMuted = adaptive(0x666666, 0xA6A6A6)
     /// Status colors
     static let hudOK = adaptive(0x2E7D4F, 0x6FCF97)
     static let hudWarn = adaptive(0xA86B12, 0xE5B454)
     static let hudBad = adaptive(0xC0392B, 0xF0736A)
-    /// Soft fills and rings in the accent color
-    static let hudGlow = adaptive(0xC96442, 0xD97757, opacity: 0.16)
-    static let hudRing = adaptive(0xC96442, 0xD97757, opacity: 0.26)
-    static let hudRingStrong = adaptive(0xC96442, 0xD97757, opacity: 0.55)
-    static let hudGrid = adaptive(0xC96442, 0xD97757, opacity: 0.05)
-    /// Center of the mocked-up camera image in demo mode
-    static let hudViewfinder = Color(rgb: 0x1A2129)
+    /// Soft fill
+    static let hudGlow = adaptive(0x000000, 0xFFFFFF, opacity: 0.10)
 }
 
 extension Font {
@@ -74,15 +81,17 @@ extension Font {
         .system(size: size, weight: weight)
     }
 
-    /// Serif headline typeface
+    /// Headlines of cards
     static func hudDisplay(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font {
-        .system(size: size, weight: weight, design: .serif)
+        .system(size: size, weight: weight)
     }
 }
 
 /// Soft rounded cards
 enum HUDMetrics {
-    static let radius: CGFloat = 12
+    static let radius: CGFloat = 16
+    /// Round buttons, large enough for a thumb
+    static let button: CGFloat = 44
     static let hairline: CGFloat = 1
 }
 
@@ -101,7 +110,6 @@ struct HUDPanelModifier: ViewModifier {
         content
             .background {
                 ZStack(alignment: .leading) {
-                    shape.fill(.ultraThinMaterial).opacity(0.6)
                     shape.fill(Color.hudPanel)
                     if let tint {
                         shape.fill(tint.opacity(0.14))
@@ -129,6 +137,7 @@ extension View {
         scrollContentBackground(.hidden)
             .background(HUDBackdrop().ignoresSafeArea())
             .tint(.hudCyan)
+            .toggleStyle(SwitchToggleStyle(tint: .hudSwitch))
     }
 
     /// Row surface of a list section
@@ -138,26 +147,19 @@ extension View {
     }
 }
 
-/// The earlier look drew corner brackets here; the Claude look has none, so the path stays empty
-struct HUDCorners: Shape {
-    var length: CGFloat = 12
-
-    func path(in rect: CGRect) -> Path { Path() }
-}
-
-/// Plain paper background
+/// Plain background of lists
 struct HUDBackdrop: View {
     var body: some View {
-        Color.hudBackground.allowsHitTesting(false)
+        Color.hudGrouped.allowsHitTesting(false)
     }
 }
 
 /// Small label in technical type, e.g. section headers
 struct HUDLabel: View {
     let text: String
-    var color: Color = .hudCyan
+    var color: Color = .hudMuted
 
-    init(_ text: String, color: Color = .hudCyan) {
+    init(_ text: String, color: Color = .hudMuted) {
         self.text = text
         self.color = color
     }
@@ -213,43 +215,14 @@ struct HUDButtonStyle: ButtonStyle {
     }
 }
 
-// MARK: - Halo of the microphone button
-
-/// Soft, slowly breathing halo around the microphone button while the app waits for the wake word.
-/// With "Reduce Motion" enabled, it stands still.
-struct ReactorRings: View {
-    let diameter: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let period = 4.2
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
-            let time = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
-            let pulse = reduceMotion ? 1 : 0.72 + 0.28 * cos(2 * Double.pi * time / Self.period)
-            ZStack {
-                Circle().fill(Color.hudGlow).opacity(pulse)
-                Circle()
-                    .strokeBorder(Color.hudRing, lineWidth: HUDMetrics.hairline)
-                    .frame(width: diameter * 0.82, height: diameter * 0.82)
-            }
-        }
-        .frame(width: diameter, height: diameter)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
 // MARK: - Navigation bar
 
 @MainActor
 enum HUDAppearance {
-    /// Navigation bar titles (Settings, Memory …): large titles in serif type
+    /// Navigation bar titles (Settings, records …)
     static func apply() {
         let bar = UINavigationBar.appearance()
-        let large = UIFont.systemFont(ofSize: 30, weight: .semibold)
-        let serif = large.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: 30) } ?? large
-        bar.largeTitleTextAttributes = [.font: serif, .foregroundColor: UIColor.hudInk]
+        bar.largeTitleTextAttributes = [.font: UIFont.systemFont(ofSize: 30, weight: .semibold), .foregroundColor: UIColor.hudInk]
         bar.titleTextAttributes = [
             .font: UIFont.systemFont(ofSize: 16, weight: .semibold),
             .foregroundColor: UIColor.hudInk,

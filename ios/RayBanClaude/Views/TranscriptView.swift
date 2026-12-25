@@ -1,98 +1,147 @@
 import SwiftUI
+import UIKit
 
+/// The conversation as in the Claude app: your words in a pale blue bubble on the right, the answer plain on the page.
 struct TranscriptView: View {
     let messages: [TranscriptMessage]
+    /// What is being heard right now – shown as a bubble that is still being written
+    let live: String
     let fileRequest: @MainActor (String) -> URLRequest?
+
+    private static let endId = "end-of-conversation"
+
+    private var lastAnswerId: String? { messages.last { $0.role == .assistant }?.id }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: 18) {
                     ForEach(messages) { message in
-                        MessageBubble(message: message, fileRequest: fileRequest).id(message.id)
+                        MessageRow(message: message, showsActions: message.id == lastAnswerId, fileRequest: fileRequest)
+                            .id(message.id)
                     }
+                    if !live.isEmpty { UserBubble(text: live, pending: true) }
+                    if lastAnswerId != nil {
+                        Text(tr("Claude is AI and can make mistakes.", "Claude는 AI이며 실수할 수 있습니다."))
+                            .font(.footnote)
+                            .foregroundStyle(Color.hudMuted)
+                    }
+                    Color.clear.frame(height: 1).id(Self.endId)
                 }
-                .padding(.vertical, 12)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
             }
-            .onChange(of: messages.last?.id) { _, lastId in
-                guard let lastId else { return }
-                withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(lastId, anchor: .bottom) }
-            }
+            .scrollDismissesKeyboard(.interactively)
+            .onAppear { proxy.scrollTo(Self.endId, anchor: .bottom) }
+            .onChange(of: messages.last?.id) { _, _ in toEnd(proxy) }
+            // A streamed answer grows without a new message
+            .onChange(of: messages.last?.text) { _, _ in proxy.scrollTo(Self.endId, anchor: .bottom) }
+            .onChange(of: live) { _, _ in proxy.scrollTo(Self.endId, anchor: .bottom) }
         }
-        .background(Color.hudBackground.opacity(0.9))
-        .clipShape(RoundedRectangle(cornerRadius: HUDMetrics.radius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: HUDMetrics.radius, style: .continuous)
-            .strokeBorder(Color.hudLine, lineWidth: HUDMetrics.hairline))
+    }
+
+    private func toEnd(_ proxy: ScrollViewProxy) {
+        withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(Self.endId, anchor: .bottom) }
     }
 }
 
-struct MessageBubble: View {
+struct UserBubble: View {
+    let text: String
+    var pending = false
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 56)
+            Text(text)
+                .font(.body)
+                .foregroundStyle(Color.hudInk)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(Color.hudBubble, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .opacity(pending ? 0.6 : 1)
+        }
+    }
+}
+
+struct MessageRow: View {
     let message: TranscriptMessage
+    let showsActions: Bool
     let fileRequest: @MainActor (String) -> URLRequest?
 
     var body: some View {
         switch message.role {
         case .system:
             Text(message.text)
-                .font(.hudMono(11))
+                .font(.footnote)
                 .foregroundStyle(Color.hudMuted)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 2)
-        case .user, .assistant:
-            bubble
+                .frame(maxWidth: .infinity, alignment: .leading)
+        case .user:
+            UserBubble(text: message.text, pending: !message.delivered)
+        case .assistant:
+            answer
         }
     }
 
-    private var isUser: Bool { message.role == .user }
-
-    /// You in ochre, Claude in clay
-    private var roleColor: Color { isUser ? .hudGold : .hudCyan }
-
-    private var bubble: some View {
-        let shape = RoundedRectangle(cornerRadius: HUDMetrics.radius, style: .continuous)
-        return HStack(alignment: .bottom, spacing: 6) {
-            if isUser { Spacer(minLength: 60) }
-            VStack(alignment: isUser ? .trailing : .leading, spacing: 4) {
-                HStack(spacing: 4) {
-                    Text(isUser ? tr("You", "나") : "Claude")
-                        .font(.hudMono(11, weight: .semibold))
-                        .foregroundStyle(roleColor)
-                    if isUser && !message.delivered {
-                        Image(systemName: "clock").font(.system(size: 8)).foregroundStyle(Color.hudMuted)
-                            .accessibilityLabel(tr("sending", "보내는 중"))
-                    }
-                }
+    private var answer: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "waveform")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color.hudMuted)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
                 Text(message.text)
-                    .font(.system(size: 14))
+                    .font(.body)
                     .foregroundStyle(Color.hudInk)
-                    .multilineTextAlignment(isUser ? .trailing : .leading)
+                    .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-
                 ForEach(message.attachments) { attachment in
                     AttachmentView(attachment: attachment, request: fileRequest(attachment.path))
                 }
-
                 if !message.toolCalls.isEmpty {
-                    HStack(spacing: 4) {
-                        Image(systemName: "wrench.and.screwdriver").font(.system(size: 8))
-                        Text(message.toolCalls.prefix(2).joined(separator: ", ")).font(.hudMono(9))
-                        if message.toolCalls.count > 2 {
-                            Text("+\(message.toolCalls.count - 2)").font(.hudMono(9)).foregroundStyle(Color.hudMuted)
-                        }
-                    }
-                    .foregroundStyle(Color.hudCyan.opacity(0.75))
+                    Label(message.toolCalls.joined(separator: ", "), systemImage: "wrench.and.screwdriver")
+                        .font(.caption)
+                        .foregroundStyle(Color.hudMuted)
+                        .lineLimit(1)
                 }
+                if showsActions, !message.text.isEmpty { AnswerActions(text: message.text) }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            // As in the Claude app: your words in a soft bubble, Claude's answer plain on the paper
-            .background(isUser ? Color.hudLine : Color.clear, in: shape)
-            .clipShape(shape)
-            if !isUser { Spacer(minLength: 60) }
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
+    }
+}
+
+/// Copy and share under the latest answer
+private struct AnswerActions: View {
+    let text: String
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button {
+                UIPasteboard.general.string = text
+                copied = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+            } label: {
+                icon(copied ? "checkmark" : "square.on.square")
+            }
+            .accessibilityLabel(tr("Copy answer", "답변 복사"))
+            ShareLink(item: text) { icon("square.and.arrow.up") }
+                .accessibilityLabel(tr("Share answer", "답변 공유"))
+        }
+        .buttonStyle(.plain)
+        // The icons line up with the text, their touch areas reach further
+        .padding(.leading, -12)
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 16))
+            .foregroundStyle(Color.hudMuted)
+            .frame(width: HUDMetrics.button, height: HUDMetrics.button)
+            .contentShape(Rectangle())
     }
 }
 

@@ -7,6 +7,12 @@ on:
     branches: [main]
     paths: ["ios/**", ".github/workflows/ios-screenshots.yml"]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Mac type (macos-26 = Apple silicon; macos-26-intel when those are all busy)"
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-26-intel]
 
 permissions:
   contents: read
@@ -18,7 +24,9 @@ concurrency:
 jobs:
   screenshots:
     name: Simulator screenshots
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    permissions:
+      contents: write # the pictures go to the branch "app-screenshots"
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,10 +38,38 @@ jobs:
         with:
           xcode-version: latest-stable
 
-      - name: Install XcodeGen and generate project
+      - name: Install XcodeGen
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # Homebrew has no ready-made packages for Intel Macs any more and compiles for ten minutes: take the
+          # project's own release there, Homebrew only if that does not run
+          if [ "$(uname -m)" = "x86_64" ]; then
+            gh release download --repo yonaskolb/XcodeGen --pattern xcodegen.zip --dir "$RUNNER_TEMP/xcodegen" || true
+            unzip -q "$RUNNER_TEMP/xcodegen/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen" || true
+            tool="$(find "$RUNNER_TEMP/xcodegen" -type f -path '*/bin/xcodegen' | head -1)"
+            if [ -n "$tool" ] && "$tool" --version; then dirname "$tool" >> "$GITHUB_PATH"; exit 0; fi
+          fi
           brew install xcodegen
-          cd ios && xcodegen generate
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      # The meeting's recognition engine exists only for the iPhone; the simulator gets its header and an empty stand-in
+      - name: Stand-in for the recognition engine
+        working-directory: ios
+        run: |
+          tag="$(sed -n 's/^SHERPA_TAG=//p' Engine/build.sh)"
+          mkdir -p Engine/out/include/sherpa-onnx/c-api Engine/out/ios
+          curl -fL --retry 4 -o Engine/out/include/sherpa-onnx/c-api/c-api.h \
+            "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/$tag/sherpa-onnx/c-api/c-api.h"
+          for arch in arm64 x86_64; do
+            xcrun -sdk iphonesimulator clang -c -target "$arch-apple-ios17.2-simulator" Checks/SimulatorEngine/stub.c -o "$RUNNER_TEMP/stub-$arch.o"
+          done
+          lipo -create "$RUNNER_TEMP"/stub-*.o -output "$RUNNER_TEMP/stub.o"
+          xcrun libtool -static -o Engine/out/ios/libsherpa-onnx.a "$RUNNER_TEMP/stub.o"
+          cp Engine/out/ios/libsherpa-onnx.a Engine/out/ios/libonnxruntime.a
 
       - name: Build for the simulator
         working-directory: ios
@@ -44,14 +80,21 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
 
+      - name: Error output
+        if: failure()
+        working-directory: ios
+        run: grep -E -A4 "error:|Undefined symbols|ld:" build.log | head -200 || true
+
       - name: Start simulator
         run: |
-          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .udid')
+          # The user's iPhone: the smallest screen the app has to fit on
+          RUNTIME=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | last | .identifier')
+          UDID=$(xcrun simctl create "SE" com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation "$RUNTIME")
           echo "Simulator: $UDID"
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl ui "$UDID" appearance dark
+          xcrun simctl ui "$UDID" appearance light
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
           xcrun simctl install "$UDID" ios/build/Build/Products/Debug-iphonesimulator/RayBanClaude.app
 
@@ -66,9 +109,17 @@ jobs:
             # Smoke test: is the app still running?
             xcrun simctl spawn "$UDID" launchctl list | grep -q "com.raybanclaude.app" || { echo "App crashed ($NAME)"; exit 1; }
           }
-          NAME=1-gespraech shoot
-          NAME=2-anruf-rueckfrage shoot -demoConfirm
-          NAME=3-einstellungen shoot -demoSettings
+          # Korean, as on the user's iPhone
+          KO=(-AppleLanguages "(ko)" -AppleLocale ko_KR)
+          NAME=1-first-screen shoot -demoEmpty "${KO[@]}"
+          NAME=2-conversation shoot "${KO[@]}"
+          NAME=3-menu shoot -demoMenu "${KO[@]}"
+          NAME=4-route shoot -demoConfirm "${KO[@]}"
+          NAME=5-meeting shoot -demoMeeting "${KO[@]}"
+          NAME=6-settings shoot -demoSettings "${KO[@]}"
+          xcrun simctl ui "$UDID" appearance dark
+          NAME=7-conversation-dark shoot "${KO[@]}"
+          NAME=8-menu-dark shoot -demoMenu "${KO[@]}"
           ls -la screenshots
 
       - name: Crash reports
@@ -82,3 +133,13 @@ jobs:
           name: ios-screenshots
           path: screenshots/
           retention-days: 30
+
+      - name: Put the pictures on their own branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd screenshots
+          git init -q -b app-screenshots
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Screenshots of $GITHUB_SHA"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" app-screenshots

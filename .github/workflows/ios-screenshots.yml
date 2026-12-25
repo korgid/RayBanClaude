@@ -103,25 +103,30 @@ jobs:
           xcrun simctl install "$UDID" ios/build/Build/Products/Debug-iphonesimulator/RayBanClaude.app
 
       - name: Take screenshots
+        timeout-minutes: 20
         env:
           ONLY: ${{ inputs.only }}
         run: |
           mkdir -p screenshots
+          # simctl sometimes never comes back on a busy Mac: end it after so many seconds instead of waiting for the job's end
+          limited() { perl -e 'alarm shift; exec @ARGV or exit 127' "$@"; }
           shoot() {
             [ -z "$ONLY" ] || echo "$NAME" | grep -qE -- "$ONLY" || return 0
-            xcrun simctl terminate "$UDID" com.raybanclaude.app 2>/dev/null || true
-            xcrun simctl launch "$UDID" com.raybanclaude.app -demo "$@"
+            limited 60 xcrun simctl terminate "$UDID" com.raybanclaude.app 2>/dev/null || true
+            for try in 1 2 3; do
+              limited 60 xcrun simctl launch "$UDID" com.raybanclaude.app -demo "$@" && break
+            done
             # Slow on Intel Macs: wait until something is drawn (an empty page is a much smaller file), then let sheets settle
             for try in $(seq 1 15); do
               sleep 5
-              xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
+              limited 60 xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
               [ "$(stat -f %z "screenshots/$NAME.png")" -gt 60000 ] && break
             done
             [ "$(stat -f %z "screenshots/$NAME.png")" -gt 60000 ] || { echo "Nothing drawn ($NAME)"; exit 1; }
             sleep 8
-            xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
+            limited 60 xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
             # Smoke test: is the app still running?
-            xcrun simctl spawn "$UDID" launchctl list | grep -q "com.raybanclaude.app" || { echo "App crashed ($NAME)"; exit 1; }
+            limited 60 xcrun simctl spawn "$UDID" launchctl list | grep -q "com.raybanclaude.app" || { echo "App crashed ($NAME)"; exit 1; }
           }
           # Korean, as on the user's iPhone
           KO=(-AppleLanguages "(ko)" -AppleLocale ko_KR)

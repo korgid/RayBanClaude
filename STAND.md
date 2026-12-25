@@ -82,7 +82,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears â€
 - Only the time ends the wait: a recognition that gives up, a microphone that is not ready, the glasses still connecting and Siri letting go of the sound no longer end it. Ended early for another reason: a line in the conversation says so.
 - After a route or YouTube (switch in Settings, on): the sound mixes with the other app and the iPhone's own microphone listens (`AudioSessionManager.beside`), so the glasses keep music quality. YouTube on a loudspeaker: ends at once as before, lyrics would be commands. The route's own sentences are ignored (`TalkHandoff.isRouteVoice`).
 - While another app is in front iOS lets this app open nothing: a second route or video waits until the user comes back to this app.
-- Music or the Claude app was interrupted: 15 s at most. Not tested on real hardware yet.
+- Music or the Claude app was interrupted: the same time, then it gets the sound back. Not tested on real hardware yet.
 
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.

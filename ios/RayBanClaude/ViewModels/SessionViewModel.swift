@@ -1198,23 +1198,16 @@ final class SessionViewModel: ObservableObject {
                 let next = TalkHandoff.next(after: self.lastAnswer, waiting: waiting || self.answeringLocked || self.calendarInTurn, photo: self.photoInTurn,
                                             elsewhere: self.openedElsewhere && !beside, mayListen: self.config.autoListen && !self.config.powerSave)
                 self.lastAnswer = "" // a timer or a notice spoken later opens no microphone
-                // Music or the Claude app was interrupted: it gets the sound back sooner
-                let seconds = self.resumeMusicAfterTalk && !beside ? min(self.config.listenWait, ListeningWait.whileOthersWait) : self.config.listenWait
                 guard self.canTalk, next != .letGo else {
                     self.goIdle()
                     return
                 }
-                self.besideUntil = Date().addingTimeInterval(seconds)
-                self.listenWithChime(noSpeechTimeout: seconds, quietly: beside || next == .listenQuietly)
+                self.besideUntil = Date().addingTimeInterval(self.config.listenWait)
+                self.listenWithChime(quietly: beside || next == .listenQuietly)
                 return
             }
             // canTalk instead of isConnected – otherwise there was never a follow-up without a PC (direct)
             guard self.config.autoListen && self.canTalk else { self.goIdle(); return }
-            // Music is waiting: only a short moment for a follow-up, then the music comes back
-            if self.resumeMusicAfterTalk {
-                self.startListening(noSpeechTimeout: min(self.config.listenWait, ListeningWait.whileOthersWait))
-                return
-            }
             // Each answer reopens the window, so an ongoing back-and-forth never needs another call
             self.listenWithChime()
         }

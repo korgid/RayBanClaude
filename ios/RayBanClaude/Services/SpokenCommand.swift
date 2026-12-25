@@ -40,8 +40,6 @@ struct ListeningWait: Equatable {
     static let standard: TimeInterval = 20
     /// Offered in Settings
     static let choices: [TimeInterval] = [10, 20, 30]
-    /// Music or another app was interrupted: it comes back after this long at the latest
-    static let whileOthersWait: TimeInterval = 15
     /// After the sound moved to another device the user has at least this long
     static let afterMove: TimeInterval = 5
     /// A microphone that does not open at all is given up after this long

@@ -83,8 +83,8 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Conversation", "대화"))
         } footer: {
-            Text(tr("This app answers questions itself and opens the Claude app only when you call it (“call Claude”, the Claude button, or “Hey Siri” and the name of the shortcut). Weather, routes, calendar, playlists and saved places cost nothing; other questions use the Claude API. Weather data by Open-Meteo.com (CC BY 4.0). If the shortcut does not lead to Claude, the Claude app is opened with the question written into it. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “안경 클로드 질문”.",
-                    "질문에는 이 앱이 직접 답하고, 클로드 앱은 부를 때만 열어요(“클로드 불러 줘”, 화면의 클로드 버튼, 또는 “시리야”와 단축어 이름). 날씨, 길 안내, 일정 듣기, 재생목록, 저장한 주소는 요금이 없고, 그 밖의 질문은 클로드 API 요금이 들어요. 날씨 자료: Open-Meteo.com (CC BY 4.0). 단축어가 클로드로 이어지지 않으면 질문을 글로 적어 클로드 앱을 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “안경 클로드 질문”이라고 해도 돼요."))
+            Text(tr("This app answers questions itself and opens the Claude app only when you call it (“call Claude”, the Claude button, or “Hey Siri” and the name of the shortcut). Weather, routes, calendar, playlists and saved places cost nothing; other questions use the Claude API. Weather data by Open-Meteo.com (CC BY 4.0). If the shortcut does not lead to Claude, the Claude app is opened with the question written into it. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “동구 질문”.",
+                    "질문에는 이 앱이 직접 답하고, 클로드 앱은 부를 때만 열어요(“민희 불러 줘”나 “클로드 불러 줘”, 화면의 클로드 버튼, 또는 “시리야”와 단축어 이름). 날씨, 길 안내, 일정 듣기, 재생목록, 저장한 주소는 요금이 없고, 그 밖의 질문은 클로드 API 요금이 들어요. 날씨 자료: Open-Meteo.com (CC BY 4.0). 단축어가 클로드로 이어지지 않으면 질문을 글로 적어 클로드 앱을 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “동구 질문”이라고 해도 돼요."))
         }
     }
 
@@ -618,7 +618,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Language & Voice", "언어·목소리"))
         } footer: {
-            Text(tr("Two ways to call: Back Tap with the “기능듣기” shortcut, or Siri (“시리야, 기능듣기”). Until then the app holds nothing – music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "부르는 방법은 두 가지예요. 뒷면 탭에 연결한 “기능듣기” 단축어, 또는 시리(“시리야, 기능듣기”). 부를 때까지 앱은 안경을 전혀 잡지 않아서 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. ")
+            Text(tr("Two ways to call: Back Tap with the “동구” shortcut, or Siri (“시리야, 동구”). Until then the app holds nothing – music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "부르는 방법은 두 가지예요. 뒷면 탭에 연결한 “동구” 단축어, 또는 시리(“시리야, 동구”). 부를 때까지 앱은 안경을 전혀 잡지 않아서 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. ")
                  + (viewModel.config.connectionMode == .channel
                  ? tr("The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural.", "기본은 무료 아이폰 음성이에요. ElevenLabs 음성은 PC 대시보드에서 설정해요. iOS 설정 → 손쉬운 사용 → 음성 콘텐츠 → 음성에서 “프리미엄” 음성을 받으면 훨씬 자연스러워요.")
                  : tr("Without an ElevenLabs key the free iPhone voice is used.", "ElevenLabs 키가 없으면 무료 아이폰 음성을 써요.")))

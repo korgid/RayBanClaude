@@ -1304,7 +1304,7 @@ final class SessionViewModel: ObservableObject {
             : tr("Ending the conversation as you asked.", "요청하신 대로 대화를 마칠게요.")
         let what = tr("Microphone and voice are switched off.", "마이크와 음성도 끌게요.")
         let how = tr("To start again, tap the back of the iPhone or ask Siri for the glasses app.",
-                     "다시 시작하려면 휴대폰 뒷면을 두드리거나, 시리에게 기능듣기라고 말하세요.")
+                     "다시 시작하려면 휴대폰 뒷면을 두드리거나, 시리에게 동구라고 말하세요.")
         return explain ? "\(why) \(what) \(how)" : "\(why) \(what)"
     }
 
@@ -1868,6 +1868,8 @@ final class SessionViewModel: ObservableObject {
     /// On the way to the Claude app through the user's shortcut
     private var handoff: TalkHandoff?
     private var handoffShortcut = ""
+    /// The shortcuts already run for this one request
+    private var handoffTried: [String] = []
     /// What was asked, in case the shortcut fails and the question has to go along in writing
     private var handoffQuestion: String?
     /// The iPhone is locked: this app holds the conversation itself for now
@@ -1942,15 +1944,18 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
-    private func openTalk(question: String? = nil) async {
-        let name = config.talkShortcut.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// - Parameter again: the shortcut run just now does not exist; there may be one under the former name
+    private func openTalk(question: String? = nil, again: Bool = false) async {
+        let wanted = config.talkShortcut.trimmingCharacters(in: .whitespacesAndNewlines)
         var trust = ShortcutTrust.load()
         // The last time it did lead to Claude (nothing came back): earlier returns no longer count
-        if handoff != nil, handoffShortcut == name { trust.reset(); trust.save() }
+        if !again, handoff != nil, handoffShortcut == trust.name { trust.reset(); trust.save() }
         handoff = nil
-        if trust.usable(name), let url = TalkHandoff.shortcutURL(name: name) {
+        if !again { handoffTried = [] }
+        if let name = TalkHandoff.shortcut(wanted: wanted, tried: handoffTried, trust: trust), let url = TalkHandoff.shortcutURL(name: name) {
             handoff = TalkHandoff(startedAt: Date())
             handoffShortcut = name
+            handoffTried.append(name)
             handoffQuestion = question
             if await UIApplication.shared.open(url) {
                 transcript.append(TranscriptMessage(role: .system, text: tr("💬 Conversation handed to Claude (shortcut “\(name)”)", "💬 클로드 앱으로 넘겼어요 (단축어 ‘\(name)’)")))
@@ -2016,7 +2021,7 @@ final class SessionViewModel: ObservableObject {
                 tries += 1
             }
             releaseEverything()
-            await openClaudeApp(question: handoffQuestion)
+            if way == .error { await openTalk(question: handoffQuestion, again: true) } else { await openClaudeApp(question: handoffQuestion) }
         }
         return true
     }
@@ -2184,8 +2189,17 @@ final class SessionViewModel: ObservableObject {
         speak(text, audioPath: nil)
     }
 
-    private func handleUserSpeech(_ spoken: String) async {
+    private func handleUserSpeech(_ heard: String) async {
+        var spoken = TalkHandoff.withoutOwnName(heard)
+        // "동구" as the answer to "어느 구예요?" is the district
+        if spoken.isEmpty, TalkHandoff.keepsListening(after: lastAnswer, waiting: false, photo: false), !heard.contains("야") { spoken = heard }
         lastCommandText = spoken
+        if spoken.isEmpty, !heard.isEmpty {
+            // Only called by its name
+            transcript.append(TranscriptMessage(role: .user, text: heard))
+            answerHere(tr("Yes, go ahead.", "네, 말씀하세요."))
+            return
+        }
         let inboxReady = Task { await phoneActions.inbox.settle() } // what was just told the Claude app counts, too
         // "안경으로 듣기" / "블루투스로 듣기": done here at once, without asking Claude
         if let place = ListeningPlanner.command(in: spoken) {

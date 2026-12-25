@@ -127,6 +127,12 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Fixed sentences are written that way; the instructions to the model ask for it; `PoliteStyle.swift` turns formal endings of a generated text round just before it is spoken or shown. Text in quotation marks stays as it is, and so does what the app reads out itself (entries, notes, reminders) and the text of a KakaoTalk message. A word whose stem is not certain stays formal.
 - Checks: `ios/Checks/Polite/main.swift`; it also looks through all Swift files for a formal sentence, so a new one fails the build. Not compiled on a Mac and not heard on the iPhone yet.
 
+## Names: 동구 and 민희 (branch `claude/own-app-first`, 2026-12-26)
+- The user's names: "시리야, 동구" = this app (before "기능듣기"), "시리야, 민희" = the voice conversation of the Claude app (the user's own shortcut, before "듣기시작"). They replace the names in the sections above.
+- The user made the shortcut "동구"; so this app registers no phrase of the name alone (two of the same name), only "동구야", "동구 듣기", "동구 질문" and so on. "동구" is one of three `INAlternativeAppNames` (three is Apple's limit); "기능듣기" still works through the entry "기능". None of it tried on the iPhone.
+- A stored "듣기시작" becomes "민희". When that shortcut does not exist, "듣기시작" is run at once and from then on first (`TalkHandoff.shortcut`), until it is renamed.
+- "동구야, …" in front of a command is cut off, "동구" alone is answered. Without "야" or a comma the word stays, because 동구 is also a district ("동구 날씨", "동구로 가자"); "민희 불러 줘" opens the Claude app.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request – no continuous filming; a photo only when the question needs one.

@@ -21,7 +21,7 @@ enum WakeWord {
         ["claudi"], ["klaudi"], ["claudie"], ["klaudie"], ["clodi"], ["glaudi"],
         // Korean recognizer (ko-KR) writes the wake word in Hangul
         ["헤이", "클로드"], ["해이", "클로드"], ["헤이", "클라우드"], ["헤이", "클로즈"], ["헤이", "끌로드"], ["헤이", "클로드야"],
-        ["헤이클로드"], ["안녕", "클로드"], ["클로드야"], ["끌로드야"],
+        ["헤이클로드"], ["안녕", "클로드"], ["클로드야"], ["끌로드야"], ["동구야"], ["헤이", "동구"],
         // “AI Claude” – spoken “에이아이 클로드” (also accepted in the order “아이 에이 클로드”)
         ["에이아이", "클로드"], ["에이", "아이", "클로드"], ["아이", "에이", "클로드"], ["아이에이", "클로드"],
         ["ai", "클로드"], ["ai", "claude"], ["a", "i", "claude"], ["a", "i", "클로드"],
@@ -29,11 +29,11 @@ enum WakeWord {
     ]
 
     /// Helps the speech recognizer spell these words correctly
-    static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi", "헤이 클로드", "클로드", "클로드야", "AI 클로드", "에이아이 클로드",
+    static let contextualStrings = ["Hey Claude", "Oye Claude", "Claude", "Claudi", "헤이 클로드", "클로드", "클로드야", "동구야", "민희", "AI 클로드", "에이아이 클로드",
                                     "댓와일러", "한국댓와일러", "Datwyler"]
 
     /// Display text in the app
-    static var displayName: String { tr("“AI 클로드”, “헤이 클로드” or “클로드야”", "“AI 클로드”, “헤이 클로드” 또는 “클로드야”") }
+    static var displayName: String { tr("“AI 클로드”, “헤이 클로드”, “클로드야” or “동구야”", "“AI 클로드”, “헤이 클로드”, “클로드야” 또는 “동구야”") }
 
     static func normalize(_ word: String) -> String {
         word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US")).lowercased()

@@ -10,23 +10,43 @@ func check(_ ok: Bool, _ what: String) {
 }
 
 print("What counts as \"talk to Claude\"")
-for yes in ["클로드랑 대화할래", "클로드와 대화", "클로드 앱 열어 줘", "클로드 불러 줘", "클로드 연결해 줘", "클로드한테 넘겨 줘", "클로드랑 얘기할래", "open Claude"] {
+for yes in ["클로드랑 대화할래", "클로드와 대화", "클로드 앱 열어 줘", "클로드 불러 줘", "클로드 연결해 줘", "클로드한테 넘겨 줘", "클로드랑 얘기할래", "open Claude", "민희", "민희야", "민희 불러 줘", "민희랑 대화할래", "미니야"] {
     check(TalkHandoff.asksToTalk(yes), "yes: \(yes)")
 }
 for no in ["", "대화 시작", "대화하자.", "대화할래", "오늘 날씨 어때", "안경 클로드 불러 줘", "대화 종료", "클로드 대화 그만", "클로드가 뭐야", "회의듣기 시작", "집으로 가자", "유튜브 틀어 줘",
            "내일 3시 회의 넣어 줘", "클로드 대화 기록 보여 줘", "클로드랑 대화하지 마", "김 부장님과 대화한 내용 메모해 줘",
-           "클로드 시스템 도입 회의를 다음 주에 열어야 한다고 메모해 줘", "대화", "클로드"] {
+           "클로드 시스템 도입 회의를 다음 주에 열어야 한다고 메모해 줘", "대화", "클로드", "김민희 대리랑 대화한 내용", "민희한테 전화 연결해 줘", "동구", "동구야 오늘 날씨 어때"] {
     check(!TalkHandoff.asksToTalk(no), "no: \(no)")
 }
 
 check(TalkHandoff.asksToTalk("듣기 시작"), "yes: the shortcut's own name")
 check(!TalkHandoff.asksToTalk("안경으로 듣기 시작"), "no: 안경으로 듣기 시작")
-check(TalkHandoff.currentName(stored: nil) == "듣기시작", "fresh install: the user's shortcut")
-check(TalkHandoff.currentName(stored: "클로드시작") == "듣기시작", "old default follows the new name")
+check(TalkHandoff.currentName(stored: nil) == "민희", "fresh install: the user's shortcut")
+check(["클로드시작", "듣기시작"].allSatisfy { TalkHandoff.currentName(stored: $0) == "민희" }, "old defaults follow the new name")
 check(TalkHandoff.currentName(stored: "내 대화") == "내 대화", "a name of one's own stays")
 
+print("This app's own name in front of a command")
+for (heard, command) in [("동구야, 오늘 날씨 어때", "오늘 날씨 어때"), ("동구야 집으로 가자", "집으로 가자"), ("동구야", ""), ("동구", ""), ("동구.", ""), ("동구, 유튜브 틀어 줘", "유튜브 틀어 줘"),
+                         ("헤이 동구 유튜브 틀어 줘", "유튜브 틀어 줘"), ("동구 날씨 어때", "동구 날씨 어때"), ("동구로 가자", "동구로 가자"), ("동구 맛집 알려 줘", "동구 맛집 알려 줘"),
+                         ("대구 동구 날씨", "대구 동구 날씨"), ("동구청으로 안내해 줘", "동구청으로 안내해 줘"), ("집으로 가자", "집으로 가자")] {
+    check(TalkHandoff.withoutOwnName(heard) == command, "\(heard) → \(command)")
+}
+
+print("The shortcut not renamed yet")
+var names = ShortcutTrust()
+func pick(_ tried: [String], wanted: String = "민희") -> String? { TalkHandoff.shortcut(wanted: wanted, tried: tried, trust: names) }
+check(pick([]) == "민희", "the new name first")
+names.bounced("민희", way: .error)
+check(pick(["민희"]) == "듣기시작", "missing: the former name at once")
+check(pick([]) == "듣기시작", "next time the former name without a detour")
+names.bounced("듣기시작", way: .error)
+check(pick(["듣기시작"]) == "민희", "renamed meanwhile: the new name again")
+names.bounced("민희", way: .error)
+check(pick(["듣기시작", "민희"]) == nil, "neither exists: the Claude app itself, no circle")
+check(pick(["내 대화"], wanted: "내 대화") == nil && pick([], wanted: "") == nil, "a name of one's own has no second one")
+
 print("Claude may open its app only when the user named it")
-for yes in ["클로드 앱으로 물어볼래", "공식 클로드 켜 줘", "이건 클로드한테 물어볼게", "클로드랑 이어서 이야기하고 싶어"] { check(TalkHandoff.callsClaude(yes), "yes: \(yes)") }
+for yes in ["클로드 앱으로 물어볼래", "공식 클로드 켜 줘", "이건 클로드한테 물어볼게", "클로드랑 이어서 이야기하고 싶어", "민희한테 물어볼게"] { check(TalkHandoff.callsClaude(yes), "yes: \(yes)") }
 for no in ["", "오늘 뉴스 알려 줘", "산업안전보건법 제38조가 뭐야", "클로드야 이거 번역해 줘", "앱 하나 추천해 줘", "대화가 안 통해"] { check(!TalkHandoff.callsClaude(no), "no: \(no)") }
 
 print("Meeting listening asked for while it is off")

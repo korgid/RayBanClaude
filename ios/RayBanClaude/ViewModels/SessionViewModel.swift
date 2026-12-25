@@ -1844,6 +1844,9 @@ final class SessionViewModel: ObservableObject {
     private var photoInTurn = false
     /// The calendar was read out: "거기로 안내해 줘" may follow without calling the app again
     private var calendarInTurn = false
+    /// "메모 전체 읽어 줘" soon after that still means the entry – the camera stays off
+    private var calendarReadAt: Date?
+    private static let calendarFollowUp: TimeInterval = 180
     /// Claude decided that the question is conversation (tool open_claude)
     private var handoffRequested = false
     /// On the way to the Claude app through the user's shortcut
@@ -2291,7 +2294,8 @@ final class SessionViewModel: ObservableObject {
         let fromLibrary = uploads.isEmpty && (PhotoLibrary.asksForLatest(text) || LatestPhoto.asksForLatest(text))
         let libraryPhoto = fromLibrary ? await PhotoLibrary.latest(screenshotsOnly: PhotoLibrary.asksForScreenshot(text)) : nil
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
-        let needsImage = uploads.isEmpty && !fromLibrary && !KakaoTalkPlanner.asksToSend(text) && VisionIntent.needsImage(text)
+        let aboutEntry = (calendarReadAt.map { Date().timeIntervalSince($0) < Self.calendarFollowUp } ?? false) && VisionIntent.followsCalendar(text)
+        let needsImage = uploads.isEmpty && !fromLibrary && !aboutEntry && !KakaoTalkPlanner.asksToSend(text) && VisionIntent.needsImage(text)
         // Let the user know the app is working (silence otherwise looks like it froze):
         // a short beep repeats like a ringing tone until the answer starts
         if !musicYield, !silentAnswer { Chime.shared.startWorkingBeep() } // not over the user's music, not into a meeting
@@ -2735,8 +2739,10 @@ final class SessionViewModel: ObservableObject {
         case "read":
             outcome = await calendar.read(from: input["date"] as? String, to: input["end_date"] as? String, query: input["query"] as? String,
                                           justAdded: (input["just_added"] as? NSNumber)?.boolValue ?? false,
-                                          forRoute: (input["for_route"] as? NSNumber)?.boolValue ?? false)
+                                          forRoute: (input["for_route"] as? NSNumber)?.boolValue ?? false,
+                                          details: (input["details"] as? NSNumber)?.boolValue ?? false)
             calendarInTurn = outcome.ok
+            if outcome.ok { calendarReadAt = Date() }
         case "add":
             outcome = await calendar.add(title: input["title"] as? String, date: input["date"] as? String, time: input["time"] as? String,
                                          allDay: (input["all_day"] as? NSNumber)?.boolValue ?? false,

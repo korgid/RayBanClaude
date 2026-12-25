@@ -137,6 +137,33 @@ do {
 }
 
 do {
+    print("One entry in full")
+    let long = (1...40).map { "\($0). 화학물질 보관 장소의 표지를 확인하고 담당자를 정합니다." }.joined(separator: "\n")
+    check(long.count > 1_000 && CalendarPlanner.fullNotes(long)! == (long, false), "long notes stay whole, with their lines")
+    check(CalendarPlanner.fullNotes("<p>안건</p><ul><li>예산 &amp; 인원</li><li>점검</li></ul>")!.text == "안건\n예산 & 인원\n점검", "HTML becomes lines")
+    check(CalendarPlanner.fullNotes("온도 <5도, 농도 >10%")!.text == "온도 <5도, 농도 >10%", "signs in the text stay")
+    let meet = "준비물 가져오기\n\n-::~:~::~:~:~::-\nJoin with Google Meet: https://meet.google.com/abc-defg-hij\nPIN: 123\n-::~:~::~:~:~::-\n끝나고 정리"
+    check(CalendarPlanner.fullNotes(meet)!.text == "준비물 가져오기\n끝나고 정리", "without Google's own block")
+    check(CalendarPlanner.fullNotes("안건\n-::~:~::-\n끝나고 정리")!.text == "안건\n끝나고 정리", "a single mark hides nothing")
+    check(CalendarPlanner.fullNotes("자료 https://naver.me/abc 참고")!.text == "자료 (링크) 참고", "no web address is read out")
+    check(CalendarPlanner.fullNotes(" \n<br>") == nil && CalendarPlanner.fullNotes(nil) == nil, "no notes")
+    let cut = CalendarPlanner.fullNotes(String(repeating: "가", count: 3_001))!
+    check(cut.cut && cut.text.count == 3_001, "far too long: cut, and said so")
+    check(CalendarPlanner.onlineMeeting(in: [nil, nil, meet]) == "Google Meet", "link inside Google's block is found")
+    check(CalendarPlanner.onlineMeeting(in: ["https://us02web.zoom.us/j/1", nil]) == "Zoom" && CalendarPlanner.onlineMeeting(in: ["본사 회의실", nil]) == nil, "Zoom, and none")
+    func guest(_ name: String?, _ answer: CalendarPlanner.Guest.Answer = .coming, organizer: Bool = false, user: Bool = false) -> CalendarPlanner.Guest {
+        .init(name: name, answer: answer, isOrganizer: organizer, isUser: user)
+    }
+    check(CalendarPlanner.people([guest("김민수", organizer: true), guest("이영희", .open), guest("a@b.kr"), guest(nil), guest("나", user: true)])
+          == "4 besides the user: 김민수 (organizer, coming), 이영희 (no answer yet); 2 without a name", "names, never mail addresses")
+    check(CalendarPlanner.people([guest("a@b.kr")]) == "1 besides the user: 1 without a name", "only a mail address: a number")
+    check(CalendarPlanner.people([guest("나", user: true)]) == nil && CalendarPlanner.people([]) == nil, "nobody else")
+    check(CalendarPlanner.people((1...25).map { guest("직원\($0)") })!.hasSuffix("; 5 more names"), "a long list is shortened")
+    for text in ["메모 전체 읽어 줘", "나머지도 읽어 줘", "두 번째 내용 보여 줘"] { check(VisionIntent.followsCalendar(text), "still the entry: \(text)") }
+    for text in ["이거 읽어 줘", "설명서 읽어 줘", "간판 내용 읽어 줘", "저 메모지 읽어 줘"] { check(!VisionIntent.followsCalendar(text), "something in view: \(text)") }
+}
+
+do {
     print("Texts, confirmation and key")
     func when(_ s: Date, _ e: Date, _ allDay: Bool = false) -> String { CalendarPlanner.when(start: s, end: e, allDay: allDay, calendar: seoul) }
     check(when(at(2026, 12, 24, 15), at(2026, 12, 24, 16)) == "Thu, Dec 24, 2026, 15:00–16:00", "one hour")

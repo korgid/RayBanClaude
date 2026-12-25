@@ -62,6 +62,13 @@ enum VisionIntent {
         calendarWords.contains { text.contains($0) } && !inViewWords.contains { text.contains($0) }
     }
 
+    /// "메모 전체 읽어 줘", "나머지도 읽어 줘" right after the calendar was read: still the entry, not something in view
+    private static let entryWords = ["메모", "내용", "참석", "설명", "나머지", "전체", "전부", "번째", "장소", "주소", "링크"]
+
+    static func followsCalendar(_ text: String) -> Bool {
+        entryWords.contains { text.contains($0) } && !text.contains("설명서") && !inViewWords.contains { text.contains($0) }
+    }
+
     static func needsImage(_ text: String) -> Bool {
         let lowered = text.lowercased()
         if asksForCalendar(lowered) { return false }

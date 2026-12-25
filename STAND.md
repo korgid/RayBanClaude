@@ -18,6 +18,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears â€
 ### Reading is back (branch `claude/claude-look`, 2026-12-25)
 - The Claude app adds entries, this app reads the same Google calendar (`AppFeatures.offers(calendarAction:)`: only `read`) and drives to an entry: address from the place field, else from title or notes (`CalendarPlanner.goal`); several addresses are asked about.
 - An entry that was just added elsewhere, or nothing found: the iPhone is asked to fetch and the calendar is read again for up to 6 seconds. iOS decides itself when it fetches.
+- One entry in full (`details`): whole notes up to 3,000 characters, names and answers of the people (never mail addresses), service of an online meeting link. A repeating entry asked for by name: only its next date.
 - Calendar questions never switch the camera on (`VisionIntent.asksForCalendar`).
 
 ## Car, glasses and phone calls (branch `claude/claude-style-theme`, 2026-12-24)

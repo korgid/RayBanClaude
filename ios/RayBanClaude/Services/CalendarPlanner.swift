@@ -316,6 +316,73 @@ enum CalendarPlanner {
         return words.count > limit ? String(words.prefix(limit)) + "…" : words
     }
 
+    // MARK: One entry in full
+
+    /// More than this would take many minutes to read out
+    static let maxFullNotes = 3_000
+    static let maxNames = 20
+
+    /// The whole notes with their lines, ready to be read out: no HTML, no Google Meet block, no web addresses
+    static func fullNotes(_ text: String?, limit: Int = maxFullNotes) -> (text: String, cut: Bool)? {
+        let all = (text ?? "")
+            // Example: <br>, </p>, <li> – https://regex101.com/?regex=%3C(br%7C%2Fp%7C%2Fdiv%7Cli)%5B%5E%3E%5D*%3E
+            .replacingOccurrences(of: "<(br|/p|/div|li)[^>]*>", with: "\n", options: [.regularExpression, .caseInsensitive])
+            // Example: <b>, </a> – https://regex101.com/?regex=%3C%2F%3F%5Ba-z%5D%5B%5E%3E%5D*%3E
+            .replacingOccurrences(of: "</?[a-z][^>]*>", with: " ", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "&nbsp;", with: " ").replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">").replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&amp;", with: "&")
+            // Example: https://naver.me/abc – https://regex101.com/?regex=(https%3F%3A%2F%2F%7Cwww%5C.)%5CS%2B
+            .replacingOccurrences(of: "(https?://|www\\.)\\S+", with: "(링크)", options: .regularExpression)
+            .components(separatedBy: .newlines)
+            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        // Google puts its own part between two lines of "-::~:~::~:~"; a single such line hides nothing
+        let marks = all.filter { $0.hasPrefix("-::~") }.count
+        var inMeetBlock = false
+        let lines = all.filter { line in
+            if line.hasPrefix("-::~") {
+                inMeetBlock = !inMeetBlock && marks.isMultiple(of: 2)
+                return false
+            }
+            return !inMeetBlock && !line.isEmpty
+        }
+        let whole = lines.joined(separator: "\n")
+        guard !whole.isEmpty else { return nil }
+        return whole.count > limit ? (String(whole.prefix(limit)) + "…", true) : (whole, false)
+    }
+
+    struct Guest {
+        /// As the calendar gives it: often missing, or only the mail address
+        let name: String?
+        let answer: Answer
+        let isOrganizer: Bool
+        let isUser: Bool
+        enum Answer: String { case coming, maybe, declined, open = "no answer yet" }
+    }
+
+    /// "4 besides the user: 김민수 (organizer, coming), 이영희 (no answer yet); 2 without a name". Mail addresses never go out.
+    static func people(_ guests: [Guest]) -> String? {
+        let others = guests.filter { !$0.isUser }
+        guard !others.isEmpty else { return nil }
+        let named = others.compactMap { guest -> String? in
+            guard let name = guest.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty, !name.contains("@") else { return nil }
+            return "\(name) (\(guest.isOrganizer ? "organizer, " : "")\(guest.answer.rawValue))"
+        }
+        var parts = [named.prefix(maxNames).joined(separator: ", ")].filter { !$0.isEmpty }
+        if named.count > maxNames { parts.append("\(named.count - maxNames) more names") }
+        if others.count > named.count { parts.append("\(others.count - named.count) without a name") }
+        return "\(others.count) besides the user: " + parts.joined(separator: "; ")
+    }
+
+    private static let meetingSites: [(site: String, name: String)] = [
+        ("meet.google.com", "Google Meet"), ("zoom.us", "Zoom"), ("teams.microsoft.com", "Teams"), ("teams.live.com", "Teams"), ("webex.com", "Webex"),
+    ]
+
+    /// The service of a link to an online meeting, wherever the entry carries it
+    static func onlineMeeting(in texts: [String?]) -> String? {
+        let text = texts.compactMap { $0 }.joined(separator: "\n").lowercased()
+        return meetingSites.first { text.contains($0.site) }?.name
+    }
+
     /// "Thu, Dec 24, 2026, 15:00–16:00", over several days with both days, or "all day"
     static func when(start: Date, end: Date, allDay: Bool, calendar: Calendar) -> String {
         let day = formatter("EEE, MMM d, yyyy", calendar)

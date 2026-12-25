@@ -187,6 +187,8 @@ enum WeatherSpeech {
         /// First hour with rain or snow, nil = none expected
         let from: Int?
         let snow: Bool
+        /// It begins as rain, and snow follows on the same day (or the other way round)
+        let mixed: Bool
         /// Highest chance of the hours looked at
         let chance: Int
     }
@@ -197,15 +199,18 @@ enum WeatherSpeech {
         let hours = (start..<((day + 1) * hoursPerDay)).filter { report.hourly.chance.indices.contains($0) }
         func value(_ list: [Double?], _ index: Int) -> Double { list.indices.contains(index) ? list[index] ?? 0 : 0 }
         let first = hours.first { value(report.hourly.chance, $0) >= likely || value(report.hourly.amount, $0) >= wet }
-        return Rain(from: first.map { $0 % hoursPerDay }, snow: first.map { value(report.hourly.snow, $0) > 0 } ?? false,
+        let snowsFirst = first.map { value(report.hourly.snow, $0) > 0 } ?? false
+        // Per hour: snowfall, or something wet without snowfall
+        let kinds = Set(hours.filter { value(report.hourly.amount, $0) > 0 || value(report.hourly.snow, $0) > 0 }.map { value(report.hourly.snow, $0) > 0 })
+        return Rain(from: first.map { $0 % hoursPerDay }, snow: snowsFirst, mixed: kinds.contains(!snowsFirst),
                     chance: Int(hours.map { value(report.hourly.chance, $0) }.max() ?? 0))
     }
 
     private static func rainSentence(_ rain: Rain, day: Int, now: Int) -> String {
         guard let from = rain.from else { return "비나 눈 소식은 없어요. 확률은 가장 높을 때 \(rain.chance)%예요." }
-        let what = rain.snow ? "눈이" : "비가"
+        let what = rain.mixed ? "비나 눈이" : rain.snow ? "눈이" : "비가"
         let when = day == 0 && from == now ? "지금부터" : "\(hour(from))쯤부터"
-        return "\(when) \(what) 올 수 있어요. 확률은 가장 높을 때 \(rain.chance)%예요. \(rain.snow ? "길이 미끄러울 수 있어요." : "우산을 챙기세요.")"
+        return "\(when) \(what) 올 수 있어요. 확률은 가장 높을 때 \(rain.chance)%예요. \(rain.mixed ? "우산을 챙기고 미끄러운 길을 조심하세요." : rain.snow ? "길이 미끄러울 수 있어요." : "우산을 챙기세요.")"
     }
 
     // MARK: Answers

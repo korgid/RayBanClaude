@@ -244,7 +244,7 @@ struct ContentView: View {
                 .font(.system(size: 28, weight: .medium, design: .serif))
                 .foregroundStyle(Color.hudInk)
                 .accessibilityAddTraits(.isHeader)
-            if !viewModel.canTalk && !viewModel.config.isConfigured && !viewModel.config.hasDirectKey { pairingHint }
+            if !DemoMode.isActive && !viewModel.canTalk && !viewModel.config.isConfigured && !viewModel.config.hasDirectKey { pairingHint }
             example("location", tr("Directions", "길 안내"), tr("“Take me to work”", "“회사로 안내해 줘”"))
             if AppFeatures.meetingListening {
                 example("waveform.badge.mic", tr("Meeting listening", "회의듣기"), tr("“Start listening to the meeting”", "“회의듣기 시작”"))
@@ -646,9 +646,12 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .padding(9)
-        .background(Color.hudBackground, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .background {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color.hudBackground)
+                .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
+        }
         .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Color.hudLineStrong, lineWidth: HUDMetrics.hairline))
-        .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
     }
 
     private static let inputButton: CGFloat = 38
@@ -776,8 +779,7 @@ struct PermissionCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(tr("Claude wants to run \(request.toolName)", "Claude가 \(request.toolName) 실행을 요청해요"), systemImage: "lock.shield.fill")
                 .font(.hudDisplay(13))
-                .foregroundStyle(Color.hudGold)
-                .hudGlow(.hudGold, radius: 4)
+                .foregroundStyle(Color.hudInk)
             if !request.description.isEmpty {
                 Text(request.description).font(.caption).foregroundStyle(Color.hudInk)
             }
@@ -799,12 +801,12 @@ struct PermissionCard: View {
                 Button { answer(true) } label: {
                     Label(tr("Allow", "허용"), systemImage: "checkmark").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(HUDButtonStyle(color: .hudOK, filled: true))
+                .buttonStyle(HUDButtonStyle(filled: true))
             }
             Text(tr("Or just say \"Yes\" or \"No\".", "“네” 또는 “아니요”라고 말해도 돼요.")).font(.hudMono(10)).foregroundStyle(Color.hudMuted)
         }
         .padding(14)
-        .hudPanel(border: Color.hudGold.opacity(0.7), glow: Color.hudGold.opacity(0.3), accent: .hudGold, tint: .hudGold)
+        .hudPanel(border: .hudLineStrong, glow: .hudGlow)
     }
 }
 
@@ -950,8 +952,7 @@ struct ActionConfirmationCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(confirmation.title, systemImage: icon)
                 .font(.hudDisplay(14))
-                .foregroundStyle(Color.hudOK)
-                .hudGlow(.hudOK, radius: 4)
+                .foregroundStyle(Color.hudInk)
             if case .message(let text) = confirmation.kind {
                 Text("“\(text)”").font(.caption).foregroundStyle(Color.hudInk).lineLimit(3)
             }
@@ -959,7 +960,7 @@ struct ActionConfirmationCard: View {
                 Button { onSelect(option) } label: {
                     Label(option.label, systemImage: icon).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(HUDButtonStyle(color: .hudOK, filled: true))
+                .buttonStyle(HUDButtonStyle(filled: true))
             }
             Button(role: .cancel, action: onCancel) {
                 Text(tr("Cancel", "취소")).frame(maxWidth: .infinity)
@@ -970,6 +971,6 @@ struct ActionConfirmationCard: View {
             }
         }
         .padding(14)
-        .hudPanel(border: Color.hudOK.opacity(0.7), glow: Color.hudOK.opacity(0.25), accent: .hudOK, tint: .hudOK)
+        .hudPanel(border: .hudLineStrong, glow: .hudGlow)
     }
 }

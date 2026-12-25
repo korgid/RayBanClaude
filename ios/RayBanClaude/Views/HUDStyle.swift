@@ -211,6 +211,7 @@ struct HUDButtonStyle: ButtonStyle {
             .padding(.vertical, 10)
             .background(filled ? color : color.opacity(0.08), in: shape)
             .overlay(shape.strokeBorder(color.opacity(filled ? 1 : 0.7), lineWidth: HUDMetrics.hairline))
+            .contentShape(shape)
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

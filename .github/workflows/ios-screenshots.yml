@@ -104,6 +104,13 @@ jobs:
           shoot() {
             xcrun simctl terminate "$UDID" com.raybanclaude.app 2>/dev/null || true
             xcrun simctl launch "$UDID" com.raybanclaude.app -demo "$@"
+            # Slow on Intel Macs: wait until something is drawn (an empty page is a much smaller file), then let sheets settle
+            for try in $(seq 1 15); do
+              sleep 5
+              xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
+              [ "$(stat -f %z "screenshots/$NAME.png")" -gt 60000 ] && break
+            done
+            [ "$(stat -f %z "screenshots/$NAME.png")" -gt 60000 ] || { echo "Nothing drawn ($NAME)"; exit 1; }
             sleep 8
             xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
             # Smoke test: is the app still running?

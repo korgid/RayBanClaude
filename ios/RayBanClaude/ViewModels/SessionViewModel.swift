@@ -979,6 +979,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func bridgeStateChanged(_ bridgeState: ClaudeBridge.ConnectionState) {
+        guard !DemoMode.isActive else { return }
         isConnected = bridgeState == .connected
         switch bridgeState {
         case .connected:

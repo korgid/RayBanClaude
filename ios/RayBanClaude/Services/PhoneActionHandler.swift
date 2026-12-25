@@ -98,6 +98,44 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     @Published var confirmation: ActionConfirmation?
     @Published var messageDraft: MessageDraft?
 
+    /// Asked for while the iPhone was locked. Opens by itself once it is unlocked with this app in front – the user does
+    /// not touch the screen for it.
+    private var waiting: (askedAt: Date, open: @MainActor () async -> Void)?
+
+    var opensWhenUnlocked: Bool {
+        guard let waiting else { return false }
+        return Date().timeIntervalSince(waiting.askedAt) < WaitingRequest.lifetime
+    }
+
+    private func openWhenUnlocked(_ what: String, _ open: @escaping @MainActor () async -> Void) {
+        waiting = (Date(), open)
+        AppNotices.waiting(for: what)
+    }
+
+    /// - Returns: false when nothing was waiting (or it is too old: a route's card then stays for a tap)
+    func openWaiting() async -> Bool {
+        guard opensWhenUnlocked, let open = waiting?.open else {
+            waiting = nil
+            return false
+        }
+        waiting = nil
+        await open()
+        return true
+    }
+
+    /// A new command counts: nothing opens by itself any more, a route's card stays
+    func forgetWaiting() { waiting = nil }
+
+    /// The card of a route, as if it had been tapped
+    private func openCardWhenUnlocked(_ what: String) {
+        openWhenUnlocked(what) { [weak self] in
+            guard let self, let card = self.confirmation, card.kind == .navigate, let option = card.options.first else { return }
+            self.confirm(option)
+        }
+    }
+
+    private static let youTubeWaits = "The iPhone is locked, so YouTube cannot open yet. It opens by itself as soon as the user unlocks the iPhone. Say exactly that in one short sentence."
+
     /// Timer/alarm expired while the app is open → announce it
     var onTimerFired: ((RunningTimer) -> Void)?
     /// KakaoNavi was opened from the card – it speaks from here on
@@ -183,7 +221,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
                 kind: .navigate,
                 title: korean ? "“\(destination)”까지 \(travel.koreanName) 길 안내를 시작할까요?" : "Start route to “\(destination)” (\(travel.rawValue))?",
                 options: [.init(label: korean ? "카카오맵으로 길 안내" : "Start route", value: destination)])
-            return ActionResult(ok: true, message: "The iPhone is locked or the app is in the background, so KakaoMap cannot be opened from here. A card is ready on the iPhone for the \(travel.rawValue) route to \(destination): it opens when the user unlocks the iPhone and taps it or says yes.")
+            openCardWhenUnlocked(korean ? "\(destination)까지 길 안내" : "Route to \(destination)")
+            return ActionResult(ok: true, message: "The iPhone is locked, so KakaoMap cannot open yet. The \(travel.rawValue) route to \(destination) opens by itself as soon as the user unlocks the iPhone. Say exactly that in one short sentence.")
         case .reminder:
             guard let text = action.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
                 return ActionResult(ok: false, message: "What should I remind you of?")
@@ -209,7 +248,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     /// Only YouTube's own addresses are accepted – nothing else is ever opened from here.
     private func openYouTube(query: String?, link: String?) async -> ActionResult {
         guard UIApplication.shared.applicationState == .active else {
-            return ActionResult(ok: false, message: "YouTube can only be opened while the iPhone is unlocked with this app in front")
+            openWhenUnlocked(korean ? "유튜브 열기" : "Open YouTube") { [weak self] in _ = await self?.openYouTube(query: query, link: link) }
+            return ActionResult(ok: true, message: Self.youTubeWaits)
         }
         var target: URL?
         if let link, let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -247,7 +287,10 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             return ActionResult(ok: false, message: "No registered playlist is called “\(name)”. Ask which one they mean. Registered playlists: \(known)")
         }
         guard UIApplication.shared.applicationState == .active else {
-            return ActionResult(ok: false, message: "YouTube can only be opened while the iPhone is unlocked with this app in front")
+            openWhenUnlocked(korean ? "유튜브 \(item.name) 재생" : "Play \(item.name)") { [weak self] in
+                _ = await self?.playPlaylist(named: item.name, shuffle: shuffle)
+            }
+            return ActionResult(ok: true, message: Self.youTubeWaits)
         }
         let videos = await playlists.videoIds(of: item)
         let start = shuffle ? videos.randomElement() : videos.first
@@ -506,6 +549,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     func confirm(_ option: ActionConfirmation.Option) {
         guard let pending = confirmation else { return }
         confirmation = nil
+        waiting = nil
+        AppNotices.clearWaiting()
         switch pending.kind {
         case .call:
             let digits = option.value.filter { $0.isNumber || $0 == "+" }
@@ -665,7 +710,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
                 kind: .navigate,
                 title: korean ? "“\(target.name)”까지 \(travel.koreanName) 길 안내를 시작할까요?" : "Start route to “\(target.name)” (\(travel.rawValue))?",
                 options: [.init(label: korean ? (useNavi ? "카카오내비로 길 안내" : "카카오맵으로 길 안내") : "Start route", value: target.search)])
-            return ActionResult(ok: true, message: "The iPhone is locked or the app is in the background, so no other app can be opened from here. A card is ready on the iPhone for the route to \(target.name): it opens when the user unlocks the iPhone and taps it.")
+            openCardWhenUnlocked(korean ? "\(target.name)까지 길 안내" : "Route to \(target.name)")
+            return ActionResult(ok: true, message: "The iPhone is locked, so no other app can open yet. The route to \(target.name) opens by itself as soon as the user unlocks the iPhone. Say exactly that in one short sentence.")
         }
         let result = await openRoute(to: target, travel: travel, navi: navi)
         let why = result.why.map { " KakaoNavi was not used: \($0)." } ?? ""
@@ -765,6 +811,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     func dismissConfirmation() {
         pendingRoute = nil
         confirmation = nil
+        waiting = nil
+        AppNotices.clearWaiting()
     }
 
     /// For demo mode only (screenshots)

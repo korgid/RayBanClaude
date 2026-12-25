@@ -29,6 +29,7 @@ workflows:
           run listening $S/ListeningPlace.swift $S/SpokenCommand.swift Checks/Listening/main.swift
           run handoff $S/TalkHandoff.swift Checks/Handoff/main.swift
           run photo $S/PhotoHandoff.swift Checks/PhotoHandoff/main.swift
+          run rest $S/LockAndRest.swift Checks/Rest/main.swift
           run youtube $S/YouTubePage.swift Checks/YouTube/main.swift
           run places $S/PlacePlanner.swift Checks/Places/main.swift
       - name: Engine for the meeting listening (sherpa-onnx + model, about 15 minutes)

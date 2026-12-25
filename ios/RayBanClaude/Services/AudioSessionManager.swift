@@ -263,9 +263,10 @@ final class AudioSessionManager {
         return "iPhone"
     }
 
-    func deactivate() {
+    /// - Parameter resumeOthers: tell the app that was interrupted (music, the Claude app) that it may go on
+    func deactivate(resumeOthers: Bool = true) {
         sessionActive = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        try? AVAudioSession.sharedInstance().setActive(false, options: resumeOthers ? .notifyOthersOnDeactivation : [])
     }
 
     private func setupNotifications() {
@@ -300,7 +301,8 @@ final class AudioSessionManager {
             NotificationCenter.default.post(name: .audioInterruptionBegan, object: nil)
         case .ended:
             let optionsRaw = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
-            if AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume) {
+            // A meeting goes on in any case: the other app is done, and nobody would switch the listening on again
+            if meetingMic || AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume) {
                 // Only if the app still holds the audio. After a call it used to be switched on again although the
                 // conversation was over – the car then showed a phone call that did not exist
                 if sessionActive { try? configureForVoiceChat() }

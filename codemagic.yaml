@@ -35,7 +35,7 @@ workflows:
           run places $S/PlacePlanner.swift Checks/Places/main.swift
       - name: Engine for the meeting listening (sherpa-onnx + model, about 15 minutes)
         working_directory: ios
-        script: bash Engine/build.sh
+        script: bash Engine/build.sh && bash Engine/voice.sh
       - name: Generate the Xcode project
         working_directory: ios
         script: |

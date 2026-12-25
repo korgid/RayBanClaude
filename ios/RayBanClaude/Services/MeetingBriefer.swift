@@ -363,7 +363,7 @@ final class MeetingBriefer: ObservableObject {
                 noted += 1
                 // The verdict comes first in the body ("틀립니다. …"), so no spoken label is needed
                 onWhisper?(whisper.body)
-            case .heard:
+            case .heard, .translation:
                 break
             }
         }

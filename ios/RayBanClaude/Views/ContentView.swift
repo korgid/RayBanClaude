@@ -45,10 +45,14 @@ struct ContentView: View {
                 if DemoMode.showPlaylists { page = .playlists }
                 if DemoMode.showMenu || DemoMode.showOtherGroups { menuOpen = true }
             }
+            .task { await ClaudeAppIcon.shared.refresh() }
             .onChange(of: viewModel.config.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
             .onChange(of: scenePhase) { _, phase in
                 viewModel.scenePhaseChanged(phase)
-                if phase == .active { AppearanceController.apply(viewModel.config) }
+                if phase == .active {
+                    AppearanceController.apply(viewModel.config)
+                    Task { await ClaudeAppIcon.shared.refresh() }
+                }
             }
             // Light or dark: at once when the setting changes, and every half minute for "by time of day"
             .onChange(of: viewModel.config.appearanceMode) { _, _ in AppearanceController.apply(viewModel.config) }
@@ -641,7 +645,7 @@ struct ContentView: View {
                 }
             if textInput.isEmpty, viewModel.attachedPhotos.isEmpty {
                 if !isBusy {
-                    Button(action: micTapped) { circleIcon("mic") }
+                    Button(action: micTapped) { AppIconView(app: .own, size: Self.inputButton, sign: "mic.fill") }
                         .accessibilityLabel(viewModel.state == .disconnected ? tr("Connect", "연결") : tr("Speak a command", "말로 시키기"))
                 }
                 blackButton
@@ -679,8 +683,8 @@ struct ContentView: View {
         }
     }
 
-    /// As in the Claude app the black button is the spoken conversation (it opens there); while this app is listening,
-    /// thinking or speaking it stops that
+    /// The Claude app's icon opens the spoken conversation there (the microphone beside it carries this app's icon, so the
+    /// two are not mixed up); while this app is listening, thinking or speaking a black button stops that
     @ViewBuilder
     private var blackButton: some View {
         if isBusy {
@@ -692,7 +696,7 @@ struct ContentView: View {
             }
             .accessibilityLabel(busyLabel)
         } else if viewModel.config.talkInClaude {
-            Button { run(.talk) } label: { circleIcon("waveform", filled: true) }
+            Button { run(.talk) } label: { AppIconView(app: .claude, size: Self.inputButton, sign: "waveform") }
                 .accessibilityLabel(tr("Talk with Claude", "클로드와 대화"))
                 .accessibilityHint(tr("Opens the Claude app", "누르면 클로드 앱이 열려요"))
         }

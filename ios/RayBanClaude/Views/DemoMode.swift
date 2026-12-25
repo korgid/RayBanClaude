@@ -23,4 +23,6 @@ enum DemoMode {
     /// Listening on the other Bluetooth device
     static var showOtherDevice: Bool { isActive && arguments.contains("-demoOtherDevice") }
     static var showPowerSave: Bool { isActive && arguments.contains("-demoPowerSave") }
+    /// The Claude app's icon could not be fetched
+    static var withoutClaudeIcon: Bool { isActive && arguments.contains("-demoNoClaudeIcon") }
 }

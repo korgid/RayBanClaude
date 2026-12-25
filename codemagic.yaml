@@ -30,6 +30,7 @@ workflows:
           run handoff $S/TalkHandoff.swift Checks/Handoff/main.swift
           run photo $S/LatestPhoto.swift Checks/LatestPhoto/main.swift
           run rest $S/LockAndRest.swift Checks/Rest/main.swift
+          run icon $S/ClaudeIconLookup.swift Checks/ClaudeIcon/main.swift
           run youtube $S/YouTubePage.swift Checks/YouTube/main.swift
           run free $S/FreeCommand.swift $S/InboxPlanner.swift $S/PlacePlanner.swift $S/CalendarPlanner.swift Checks/FreeCommands/main.swift
           run inbox $S/InboxPlanner.swift $S/FreeCommand.swift $S/PlacePlanner.swift $S/CalendarPlanner.swift Checks/Inbox/main.swift

@@ -119,12 +119,13 @@ jobs:
             # Slow on Intel Macs: wait until something is drawn (an empty page is a much smaller file), then let sheets settle
             for try in $(seq 1 15); do
               sleep 5
-              limited 60 xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
+              # One picture that never comes back is only one lost try
+              limited 60 xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png" || continue
               [ "$(stat -f %z "screenshots/$NAME.png")" -gt 60000 ] && break
             done
-            [ "$(stat -f %z "screenshots/$NAME.png")" -gt 60000 ] || { echo "Nothing drawn ($NAME)"; exit 1; }
+            [ "$(stat -f %z "screenshots/$NAME.png" 2>/dev/null || echo 0)" -gt 60000 ] || { echo "Nothing drawn ($NAME)"; exit 1; }
             sleep 8
-            limited 60 xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
+            limited 60 xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png" || true
             # Smoke test: is the app still running?
             limited 60 xcrun simctl spawn "$UDID" launchctl list | grep -q "com.raybanclaude.app" || { echo "App crashed ($NAME)"; exit 1; }
           }

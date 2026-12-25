@@ -97,8 +97,6 @@ struct ClaudeConfig: Codable, Equatable {
     var talkInClaude: Bool = true
     /// The user's shortcut that starts the conversation in the Claude app
     var talkShortcut: String = TalkHandoff.defaultShortcut
-    /// The user's shortcut that gives the latest photo to Claude
-    var photoShortcut: String = PhotoHandoff.defaultShortcut
 
     /// Light or dark interface
     var appearanceMode: AppearanceMode = .system
@@ -139,7 +137,7 @@ struct ClaudeConfig: Codable, Equatable {
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, systemVoiceId, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, conversationMode, conversationTimeout, powerSave, monthlyBudgetUSD, costSaver, bargeIn
-        case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut, photoShortcut
+        case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
     }
 
     var isConfigured: Bool { baseURL != nil && !channelToken.isEmpty }
@@ -311,7 +309,6 @@ extension ClaudeConfig {
         talkInClaude = try c.decodeIfPresent(Bool.self, forKey: .talkInClaude) ?? defaults.talkInClaude
         // Without its other functions the app has nothing to hold a conversation with
         if AppFeatures.essentialsOnly { talkInClaude = true }
-        photoShortcut = try c.decodeIfPresent(String.self, forKey: .photoShortcut) ?? defaults.photoShortcut
         talkShortcut = TalkHandoff.currentName(stored: try c.decodeIfPresent(String.self, forKey: .talkShortcut))
         lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes
         darkFromMinutes = try c.decodeIfPresent(Int.self, forKey: .darkFromMinutes) ?? defaults.darkFromMinutes

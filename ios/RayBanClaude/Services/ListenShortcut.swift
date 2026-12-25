@@ -36,6 +36,24 @@ final class ShortcutBridge {
         }
     }
 
+    /// "사진분석": kept until the session is ready, like the listening
+    var photoHandler: (() -> Void)? {
+        didSet {
+            guard photoPending, let photoHandler else { return }
+            photoPending = false
+            photoHandler()
+        }
+    }
+    private var photoPending = false
+
+    func requestLatestPhoto() {
+        if let photoHandler {
+            photoHandler()
+        } else {
+            photoPending = true
+        }
+    }
+
     /// Power save from a shortcut – only if the app is running (nothing to put to sleep otherwise)
     var sleepHandler: (() -> Void)?
 
@@ -54,6 +72,21 @@ struct StartListeningIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         ShortcutBridge.shared.requestListening()
+        return .result()
+    }
+}
+
+/// "사진분석": this app looks at the latest photo of the iPhone and explains it aloud. It opens the app, so Siri wants the
+/// iPhone unlocked first – nobody else can have the photos described. (The Claude app's own action of that name takes no
+/// photo from a shortcut.)
+struct ExplainLatestPhotoIntent: AppIntent {
+    static let title: LocalizedStringResource = "사진분석"
+    static let description = IntentDescription("아이폰에 있는 가장 최근 사진을 바로 설명해 줘요. 다른 동작을 이어 줄 필요가 없어요.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        ShortcutBridge.shared.requestLatestPhoto()
         return .result()
     }
 }
@@ -145,6 +178,17 @@ struct ClaudeShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "기능듣기",
             systemImageName: "mic.fill"
+        )
+        AppShortcut(
+            intent: ExplainLatestPhotoIntent(),
+            phrases: [
+                "\(.applicationName) 사진분석",
+                "\(.applicationName) 사진 분석",
+                "\(.applicationName) 최근 사진 분석",
+                "Explain the latest photo with \(.applicationName)",
+            ],
+            shortTitle: "사진분석",
+            systemImageName: "photo"
         )
         AppShortcut(
             intent: AskIntent(),

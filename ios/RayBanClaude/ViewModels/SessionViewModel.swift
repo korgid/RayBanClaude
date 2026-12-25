@@ -777,7 +777,7 @@ final class SessionViewModel: ObservableObject {
     private func handleMeetingSegment(_ text: String) {
         // The app's own whisper, heard back by the microphone on the table, is not part of the meeting
         recentWhispers.removeAll { Date().timeIntervalSince($0.time) > Self.whisperEchoWindow }
-        guard !MeetingCommands.isEcho(text, of: recentWhispers.map { $0.text }) else { return }
+        guard !MeetingCommands.isEcho(text, of: recentWhispers.flatMap { [$0.text, KoreanReading.spoken($0.text)] }) else { return }
         // A piece that is nothing but "회의듣기 종료": the meeting ends, wake word or not (a long sentence never counts)
         if MeetingCommands.asksToStop(text) {
             speak(stopMeeting(because: tr("voice command “\(text)”", "음성 명령 “\(text)”")), audioPath: nil)

@@ -94,6 +94,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - The model mumbles figures, units and abbreviations: `KoreanReading.swift` writes them as they are said before it gets them, and cuts long sentences at commas so that an answer begins soon. New unit or name read wrongly: add it there and to `ios/Checks/Voice/main.swift`.
 - Answers, notices and meeting tips use it. The interpretation in a meeting stays with the iPhone's voice (delay first; switch in Settings), the countdown before a photo always does.
 - The iPhone's voice steps in by itself: other languages, too little memory, no sound within 5 s, or two starts in a row in which the app ended. Settings → Language & Voice has the switch back, a sample and how long the last sentence took to make.
+- The echo checks (cutting in, meeting) know both the written and the spoken form: "ISO 14001" comes back through the microphone as "아이에스오 만사천일" and would otherwise count as the user's words.
 - `ios/Engine/voice.sh` fetches the model (pinned by checksum). The project behind it was archived by Supertone in 2026-07. Model license OpenRAIL-M: its text is in the app (Settings → About) and has to stay with it.
 - Measured in the cloud only (2 threads, 8 steps): 1-3 s sentences in 0.7-1.1 s, 6 s in 1.6-1.9 s. Not tested on the iPhone yet: speed, memory beside the meeting's recognition, sound with a locked iPhone.
 

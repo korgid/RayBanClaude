@@ -1335,7 +1335,7 @@ final class SpeechManager: NSObject, ObservableObject {
     /// - Parameter brisk: a little faster than usual - an interpretation has to keep up with the speaker
     /// - Parameter urgent: has to come this very moment (countdown before a photo) - always the iPhone's voice
     func sayBriefly(_ text: String, brisk: Bool = false, urgent: Bool = false) {
-        briefReference = Self.compact(text)
+        briefReference = echoes(of: text)
         try? AudioSessionManager.shared.configureForVoiceChat()
         guard speaksNaturally, !urgent, !brisk || naturalVoiceInterprets, !KoreanReading.pieces(text).isEmpty else {
             enqueueBrief(.iPhone(briefUtterance(text, brisk: brisk)))
@@ -1487,7 +1487,13 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     private func noteSpoken(_ text: String) {
-        spokenReference += Self.compact(text)
+        spokenReference += echoes(of: text)
+    }
+
+    /// What the microphone may pick up: the app's own voice says "아이에스오 만 사천일" where "ISO 14001" is written,
+    /// and the recognition may write down either
+    private func echoes(of text: String) -> String {
+        Self.compact(text) + (speaksNaturally ? Self.compact(KoreanReading.spoken(text)) : "")
     }
 
     private func startBargeListening() {

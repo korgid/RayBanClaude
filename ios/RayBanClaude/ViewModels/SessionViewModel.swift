@@ -2458,7 +2458,10 @@ final class SessionViewModel: ObservableObject {
         case .unknown: return "어느 지역인지 알 수 없어요. 어느 지역 날씨를 볼까요?"
         case .notFound: return nil
         }
-        guard let report = await weather.forecast(at: point) else { return "날씨 자료를 받지 못했어요. 인터넷 연결을 확인하고 다시 말해 주세요." }
+        guard let report = await weather.forecast(at: point) else {
+            return weather.limitReached ? "무료 날씨 자료의 하루 이용 한도가 지금 이 인터넷 연결에서 다 찼어요. 와이파이와 모바일 데이터를 바꾸거나 나중에 다시 말해 주세요."
+                : "날씨 자료를 받지 못했어요. 인터넷 연결을 확인하고 다시 말해 주세요."
+        }
         if question.topic == .dust {
             guard let dust = await weather.airQuality(at: point) else { return "미세먼지 자료를 받지 못했어요. 잠시 뒤 다시 말해 주세요." }
             return WeatherSpeech.dust(question, area: area, air: dust, hour: WeatherSpeech.hour(of: report), now: Date(), calendar: .current)

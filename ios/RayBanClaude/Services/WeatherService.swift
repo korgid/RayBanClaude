@@ -8,6 +8,10 @@ final class WeatherService {
 
     private var weather: [String: Kept<WeatherReport>] = [:]
     private var air: [String: Kept<AirReport>] = [:]
+    /// The free service allows 10,000 requests a day for one internet address, and a mobile network shares an address
+    /// among many people: it can be used up without any fault of the user's
+    private(set) var limitReached = false
+    private static let tooManyRequests = 429
     private static let freshFor: TimeInterval = 600
     private static let timeout: TimeInterval = 8
     /// Steps per degree: 0.05 degrees, about five kilometres
@@ -32,8 +36,11 @@ final class WeatherService {
             + query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         guard let url = parts?.url else { return nil }
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: Self.timeout)
-        guard let (data, response) = try? await URLSession.shared.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
-              let value = try? JSONDecoder().decode(Value.self, from: data) else { return nil }
+        limitReached = false
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return nil }
+        let status = (response as? HTTPURLResponse)?.statusCode
+        limitReached = status == Self.tooManyRequests
+        guard status == 200, let value = try? JSONDecoder().decode(Value.self, from: data) else { return nil }
         self[keyPath: kept][key] = Kept(value: value, at: Date())
         return value
     }

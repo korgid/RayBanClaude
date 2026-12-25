@@ -6,6 +6,7 @@ import PhotosUI
 /// the app's functions as round buttons below it.
 struct ContentView: View {
     @ObservedObject var viewModel: SessionViewModel
+    @ObservedObject private var playlists = YouTubePlaylists.shared
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page: AppPage?
@@ -249,6 +250,9 @@ struct ContentView: View {
                 example("waveform.badge.mic", tr("Meeting listening", "회의듣기"), tr("“Start listening to the meeting”", "“회의듣기 시작”"))
             }
             example("camera", tr("Photos", "사진 분석"), tr("“What is this?”", "“이게 뭐야?”"))
+            if AppFeatures.youTube {
+                example("play.rectangle", tr("YouTube", "유튜브"), tr("“Shuffle my favourite instrumentals”", "“좋아하는 연주곡 섞어서 틀어 줘”"))
+            }
             example("hifispeaker", tr("Glasses and other Bluetooth", "안경·블루투스 전환"), tr("“Listen on the glasses”", "“안경으로 듣기”"))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -331,6 +335,9 @@ struct ContentView: View {
             showPhotoPicker = true
         case .listeningPlace:
             viewModel.toggleListeningPlace()
+        case .playlist(let name, let shuffle):
+            send(shuffle ? tr("Play my YouTube playlist \(name) shuffled.", "유튜브 \(name) 재생목록 섞어서 틀어 줘.")
+                         : tr("Play my YouTube playlist \(name).", "유튜브 \(name) 재생목록 틀어 줘."))
         case .talk:
             viewModel.talkWithClaude()
         case .open(let target):
@@ -346,7 +353,7 @@ struct ContentView: View {
 
     /// The row of round buttons at the bottom; a function that is switched on is wide and filled
     private var functionButtons: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: AppFeatures.youTube ? 16 : 24) {
             Menu {
                 Button { run(.route(.home)) } label: { Label(tr("Home", "집으로"), systemImage: "house") }
                 Button { run(.route(.work)) } label: { Label(tr("Work", "회사로"), systemImage: "building.2") }
@@ -362,6 +369,7 @@ struct ContentView: View {
                 Button { run(.photoFromLibrary) } label: { Label(tr("Choose from the library", "사진첩에서 고르기"), systemImage: "photo.on.rectangle") }
             } label: { roundIcon("camera") }
                 .accessibilityLabel(tr("Photos", "사진 분석"))
+            if AppFeatures.youTube { youTubeButton }
             Button { run(.listeningPlace) } label: {
                 roundIcon(viewModel.listeningPlace == .glasses ? "eyeglasses" : "hifispeaker", on: viewModel.listeningPlace == .glasses)
             }
@@ -369,6 +377,26 @@ struct ContentView: View {
             .accessibilityHint(viewModel.listeningPlace == .glasses ? tr("Switches to the other Bluetooth device", "누르면 다른 블루투스 기기로 바꿔요") : tr("Switches to the glasses", "누르면 안경으로 바꿔요"))
         }
         .buttonStyle(.plain)
+    }
+
+    /// The registered playlists, each in order or shuffled; without one, straight to the page where they are registered
+    @ViewBuilder
+    private var youTubeButton: some View {
+        if playlists.items.isEmpty {
+            Button { run(.open(.playlists)) } label: { roundIcon("play.rectangle") }
+                .accessibilityLabel(tr("Register a YouTube playlist", "유튜브 재생목록 등록"))
+        } else {
+            Menu {
+                ForEach(playlists.items) { item in
+                    Menu(item.name) {
+                        Button { run(.playlist(item.name, shuffle: false)) } label: { Label(tr("In order", "차례대로"), systemImage: "play") }
+                        Button { run(.playlist(item.name, shuffle: true)) } label: { Label(tr("Shuffled", "섞어서"), systemImage: "shuffle") }
+                    }
+                }
+                Button { run(.open(.playlists)) } label: { Label(tr("Manage playlists", "재생목록 관리"), systemImage: "pencil") }
+            } label: { roundIcon("play.rectangle") }
+                .accessibilityLabel(tr("YouTube", "유튜브"))
+        }
     }
 
     private func roundIcon(_ name: String, on: Bool = false) -> some View {

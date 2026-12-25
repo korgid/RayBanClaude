@@ -15,6 +15,8 @@ enum FunctionTap {
     case photoWithGlasses
     case photoFromLibrary
     case listeningPlace
+    /// A registered YouTube playlist by its name
+    case playlist(String, shuffle: Bool)
     case talk
     case open(AppPage)
     case newConversation
@@ -24,12 +26,13 @@ enum FunctionTap {
 /// settings and "new" at the bottom.
 struct SideMenu: View {
     @ObservedObject var viewModel: SessionViewModel
+    @ObservedObject private var playlists = YouTubePlaylists.shared
     let onTap: (FunctionTap) -> Void
 
     @State private var openGroups: Set<FunctionGroup> = [.route]
     @State private var functionsShown = true
 
-    private enum FunctionGroup { case route, meeting, photo }
+    private enum FunctionGroup { case route, meeting, photo, youTube }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -93,7 +96,14 @@ struct SideMenu: View {
                                                         : tr("Sound: other Bluetooth", "다른 블루투스로 듣는 중"),
             trailing: "arrow.left.arrow.right") { onTap(.listeningPlace) }
         if AppFeatures.youTube {
-            row("play.rectangle", color: .hudBad, title: tr("YouTube playlists", "유튜브 재생목록"), trailing: nil) { onTap(.open(.playlists)) }
+            group(.youTube, icon: "play.rectangle", color: .hudBad, title: tr("YouTube", "유튜브")) {
+                ForEach(playlists.items) { item in
+                    child("play.circle", item.name) { onTap(.playlist(item.name, shuffle: false)) }
+                }
+                child("pencil", playlists.items.isEmpty ? tr("Register a playlist", "재생목록 등록") : tr("Manage playlists", "재생목록 관리")) {
+                    onTap(.open(.playlists))
+                }
+            }
         }
         row("bubble.left.and.bubble.right", color: .hudInk, title: tr("Talk with Claude", "클로드와 대화"),
             trailing: "arrow.up.forward") { onTap(.talk) }

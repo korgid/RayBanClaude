@@ -1357,7 +1357,8 @@ final class SpeechManager: NSObject, ObservableObject {
         guard briefJobs.removeValue(forKey: id) != nil else { return }
         if wave == nil { noteNaturalVoiceFailed() }
         // While it was being made the sound may have gone to a call or been given back, or an answer has begun
-        guard AudioSessionManager.shared.holdsSound, !isSpeaking else { return }
+        // (or, in a meeting, the user has begun to give a command)
+        guard AudioSessionManager.shared.holdsSound, !isSpeaking, !(meetingMode && isTakingCommand) else { return }
         enqueueBrief(wave.map { .sound($0) } ?? .iPhone(briefUtterance(text, brisk: brisk)))
     }
 

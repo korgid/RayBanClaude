@@ -38,10 +38,23 @@ jobs:
         with:
           xcode-version: latest-stable
 
-      - name: Install XcodeGen and generate project
+      - name: Install XcodeGen
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # Homebrew has no ready-made packages for Intel Macs any more and compiles for ten minutes: take the
+          # project's own release there, Homebrew only if that does not run
+          if [ "$(uname -m)" = "x86_64" ]; then
+            gh release download --repo yonaskolb/XcodeGen --pattern xcodegen.zip --dir "$RUNNER_TEMP/xcodegen" || true
+            unzip -q "$RUNNER_TEMP/xcodegen/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen" || true
+            tool="$(find "$RUNNER_TEMP/xcodegen" -type f -path '*/bin/xcodegen' | head -1)"
+            if [ -n "$tool" ] && "$tool" --version; then dirname "$tool" >> "$GITHUB_PATH"; exit 0; fi
+          fi
           brew install xcodegen
-          cd ios && xcodegen generate
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
 
       # The meeting's recognition engine exists only for the iPhone; the simulator gets its header and an empty stand-in
       - name: Stand-in for the recognition engine

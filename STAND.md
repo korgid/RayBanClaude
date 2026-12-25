@@ -77,6 +77,13 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears â€
 - Second record from the iPhone (glasses as output, 34 of 34 pieces, two terms explained). Since then: answers get room to finish (1000 tokens live, 4000 for the summary) and half an explanation is not read out (`MeetingCommands.isWholeSentence`); a check gives only the fact it rests on; the saved record gets its spacing set right by the fast model after the summary, line by line and only when every letter is unchanged (`respacedLines`); the record's title shows both times as 22:46; the record's diagnostics end with what the meeting cost. An hour is estimated at about 0.9 dollars (checks 0.7, terms 0.1, summary 0.05).
 - Not tested on the iPhone yet: a whole hour, and whether the wake word is spelled as expected.
 
+## Listening on between commands (branch `claude/longer-listening`, 2026-12-25)
+- The user's wish: after every command the app waits 20 s for the next one instead of going to "Ready" at once; 10/20/30 s in Settings (`ListeningWait` in `SpokenCommand.swift`). Two tones up = listening, two tones down = over.
+- Only the time ends the wait: a recognition that gives up, a microphone that is not ready, the glasses still connecting and Siri letting go of the sound no longer end it. Ended early for another reason: a line in the conversation says so.
+- After a route or YouTube (switch in Settings, on): the sound mixes with the other app and the iPhone's own microphone listens (`AudioSessionManager.beside`), so the glasses keep music quality. YouTube on a loudspeaker: ends at once as before, lyrics would be commands. The route's own sentences are ignored (`TalkHandoff.isRouteVoice`).
+- While another app is in front iOS lets this app open nothing: a second route or video waits until the user comes back to this app.
+- Music or the Claude app was interrupted: 15 s at most. Not tested on real hardware yet.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request â€“ no continuous filming; a photo only when the question needs one.

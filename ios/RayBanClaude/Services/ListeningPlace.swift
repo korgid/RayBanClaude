@@ -131,9 +131,13 @@ struct CallPause {
     let wasListening: Bool
     private(set) var callSeen = false
     private(set) var answered = false
+    /// It was no call, and the sound is free again (Siri has closed, a short sound is over)
+    private(set) var soundIsBack = false
 
     /// A sound that belongs to no phone call (another app, Siri) is recognized after this time
     static let callAppearsWithin: TimeInterval = 1
+    /// The app was waiting for the user's words: that long the sound may take to come back
+    static let listeningReturnsWithin: TimeInterval = 6
     /// After this long nobody waits for the rest of an old answer
     static let maxAge: TimeInterval = 150
 
@@ -148,11 +152,17 @@ struct CallPause {
         if connected { answered = true }
     }
 
+    /// Only counts while the user was being listened to: an answer never talks into another app
+    mutating func noteSoundBack() { if wasListening, !callSeen { soundIsBack = true } }
+
     func step(callInProgress: Bool, now: Date) -> Step {
         let age = now.timeIntervalSince(startedAt)
         if answered { return .release }
         if callInProgress { return .wait }
-        guard callSeen else { return age < Self.callAppearsWithin ? .wait : .release }
+        guard callSeen else {
+            if soundIsBack { return .resume }
+            return age < (wasListening ? Self.listeningReturnsWithin : Self.callAppearsWithin) ? .wait : .release
+        }
         return age < Self.maxAge ? .resume : .release
     }
 }

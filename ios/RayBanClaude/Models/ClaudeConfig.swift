@@ -84,8 +84,10 @@ struct ClaudeConfig: Codable, Equatable {
     var bargeIn: Bool = true
     /// Power save: stop the microphone, camera and wake-word listening until the user taps to wake
     var powerSave: Bool = false
-    /// How many seconds the open conversation keeps listening after an answer (then back to the wake word)
-    var conversationTimeout: Double = 60
+    /// How many seconds the app waits for the first word: after being called, and after an answer
+    var listenWait: TimeInterval = ListeningWait.standard
+    /// Go on listening also after a route or YouTube was started (iPhone microphone, beside the other app's sound)
+    var listenBeside: Bool = true
     /// Cost guard: this month's limit in USD. Starts at 50 every month; the user can raise it by voice in
     /// steps of 10 up to 80 (see CostTracker) – it is not edited in Settings.
     var monthlyBudgetUSD: Double = CostTracker.baseLimitUSD
@@ -136,7 +138,7 @@ struct ClaudeConfig: Codable, Equatable {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, systemVoiceId, autoListen, wakeWordEnabled
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
-        case glassesGestures, conversationMode, conversationTimeout, powerSave, monthlyBudgetUSD, costSaver, bargeIn
+        case glassesGestures, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
     }
 
@@ -301,7 +303,8 @@ extension ClaudeConfig {
         glassesGestures = try c.decodeIfPresent(Bool.self, forKey: .glassesGestures) ?? defaults.glassesGestures
         conversationMode = try c.decodeIfPresent(Bool.self, forKey: .conversationMode) ?? defaults.conversationMode
         bargeIn = try c.decodeIfPresent(Bool.self, forKey: .bargeIn) ?? defaults.bargeIn
-        conversationTimeout = try c.decodeIfPresent(Double.self, forKey: .conversationTimeout) ?? defaults.conversationTimeout
+        listenWait = ListeningWait.offered(try c.decodeIfPresent(TimeInterval.self, forKey: .listenWait))
+        listenBeside = try c.decodeIfPresent(Bool.self, forKey: .listenBeside) ?? defaults.listenBeside
         powerSave = try c.decodeIfPresent(Bool.self, forKey: .powerSave) ?? defaults.powerSave
         monthlyBudgetUSD = try c.decodeIfPresent(Double.self, forKey: .monthlyBudgetUSD) ?? defaults.monthlyBudgetUSD
         costSaver = try c.decodeIfPresent(Bool.self, forKey: .costSaver) ?? defaults.costSaver

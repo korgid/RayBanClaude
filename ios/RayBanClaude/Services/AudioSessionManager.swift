@@ -16,6 +16,13 @@ final class AudioSessionManager {
     /// speaker. No `.defaultToSpeaker` either: without glasses the sound must never go out loud into the room.
     private let meetingOptions: AVAudioSession.CategoryOptions = [.allowBluetoothA2DP]
 
+    /// Beside a running route or video: this app's sound mixes with the other app instead of stopping it, and the
+    /// iPhone's own microphone listens. With the glasses' microphone iOS would turn their music into phone sound.
+    private let besideOptions: AVAudioSession.CategoryOptions = [.mixWithOthers, .allowBluetoothA2DP, .defaultToSpeaker]
+
+    /// Listening goes on while KakaoNavi, KakaoMap or YouTube plays. Takes effect with the next `configureForVoiceChat()`
+    var beside = false
+
     private init() {
         setupNotifications()
     }
@@ -29,12 +36,13 @@ final class AudioSessionManager {
     func configureForVoiceChat() throws {
         let session = AVAudioSession.sharedInstance()
         // `.voiceChat` filters out everything but a near voice – wrong for a room, so the meeting uses `.default`
-        let mode: AVAudioSession.Mode = meetingMic ? .default : .voiceChat
-        let wanted = meetingMic ? meetingOptions : options
+        let mode: AVAudioSession.Mode = usesOwnMic ? .default : .voiceChat
+        let wanted = meetingMic ? meetingOptions : beside ? besideOptions : options
         let alreadyConfigured = session.category == .playAndRecord
             && session.mode == mode
             && session.categoryOptions.isSuperset(of: wanted)
-            && (!meetingMic || !session.categoryOptions.contains(.allowBluetoothHFP))
+            && (!usesOwnMic || !session.categoryOptions.contains(.allowBluetoothHFP))
+            && session.categoryOptions.contains(.mixWithOthers) == wanted.contains(.mixWithOthers)
         if !alreadyConfigured {
             try session.setCategory(.playAndRecord, mode: mode, options: wanted)
         }
@@ -58,7 +66,7 @@ final class AudioSessionManager {
         let current = session.currentRoute.inputs.first
 
         // Meeting: the iPhone microphone listens; with it the sound goes to the glasses over Bluetooth audio (A2DP)
-        if meetingMic {
+        if usesOwnMic {
             if let builtIn = inputs.first(where: { $0.portType == .builtInMic }), current?.uid != builtIn.uid {
                 setPreferred(builtIn, in: session)
             }
@@ -72,6 +80,18 @@ final class AudioSessionManager {
         }
         guard current?.uid != target.id, let port = inputs.first(where: { $0.uid == target.id }) else { return }
         setPreferred(port, in: session)
+    }
+
+    /// The iPhone's own microphone listens, whatever is connected
+    private var usesOwnMic: Bool { meetingMic || beside }
+
+    /// Only the user hears the sound: glasses, earphones, a headset – no car, no speaker, not the iPhone itself
+    var soundIsOnEars: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains { port in
+            if port.portType == .headphones { return true }
+            let kind = device(port).kind
+            return kind == .glasses || kind == .headset
+        }
     }
 
     // MARK: - Glasses or another Bluetooth device
@@ -106,7 +126,7 @@ final class AudioSessionManager {
 
     @discardableResult
     func choose(_ wanted: ListeningPlace) -> SwitchResult {
-        guard sessionActive, !interrupted, !meetingMic else {
+        guard sessionActive, !interrupted, !usesOwnMic else {
             store(wanted)
             return meetingMic ? .afterMeeting : .stored
         }
@@ -140,7 +160,7 @@ final class AudioSessionManager {
     private static let settleStep: UInt64 = 100_000_000
 
     private var isOnTarget: Bool {
-        if meetingMic { return true }
+        if usesOwnMic { return true }
         let session = AVAudioSession.sharedInstance()
         let current = session.currentRoute.inputs.first
         let target = ListeningPlanner.target(available: (session.availableInputs ?? []).map(device), current: current.map(device), place: place)
@@ -209,7 +229,7 @@ final class AudioSessionManager {
     func foreignRouteNote() -> String? {
         let session = AVAudioSession.sharedInstance()
         let route = session.currentRoute
-        if meetingMic { return nil } // the iPhone microphone is wanted there
+        if usesOwnMic { return nil } // the iPhone microphone is wanted there
         if route.inputs.contains(where: isGlasses) { return nil }
         if let other = route.inputs.first(where: { device($0).kind.isOther }), (session.availableInputs ?? []).contains(where: isGlasses) {
             return tr("Sound is on \(other.portName). Say “listen on the glasses” to switch.",
@@ -266,6 +286,7 @@ final class AudioSessionManager {
     /// - Parameter resumeOthers: tell the app that was interrupted (music, the Claude app) that it may go on
     func deactivate(resumeOthers: Bool = true) {
         sessionActive = false
+        beside = false
         try? AVAudioSession.sharedInstance().setActive(false, options: resumeOthers ? .notifyOthersOnDeactivation : [])
     }
 

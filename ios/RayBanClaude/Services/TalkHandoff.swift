@@ -48,12 +48,36 @@ struct TalkHandoff {
 
     // MARK: - After a function
 
-    /// Keep the microphone after an answer? Only when the app itself waits for something: it asked a question, a
-    /// calendar entry or a card is open, or a photo was just discussed. Otherwise everything is let go at once.
+    /// Does the app itself wait for something: it asked a question, a calendar entry or a card is open, or a photo was
+    /// just discussed?
     static func keepsListening(after answer: String, waiting: Bool, photo: Bool) -> Bool {
         if waiting || photo { return true }
         let closing = CharacterSet(charactersIn: "\"'”’)」 ").union(.whitespacesAndNewlines)
         return answer.trimmingCharacters(in: closing).hasSuffix("?")
+    }
+
+    enum AfterAnswer: Equatable {
+        /// The app waits for an answer; when none comes it says that it is ending
+        case listen
+        /// Everything is done, but the user may go on; without a word it ends without a word
+        case listenQuietly
+        case letGo
+    }
+
+    /// - Parameter elsewhere: a route or video was opened, and this app cannot listen beside it
+    static func next(after answer: String, waiting: Bool, photo: Bool, elsewhere: Bool, mayListen: Bool) -> AfterAnswer {
+        if keepsListening(after: answer, waiting: waiting, photo: photo) { return .listen }
+        let said = !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return said && mayListen && !elsewhere ? .listenQuietly : .letGo
+    }
+
+    /// The voice of KakaoNavi or KakaoMap, heard through the microphone from a car's loudspeaker: not a command
+    private static let guidanceWords = ["안내를시작", "안내를종료", "경로를재", "경로를다시", "미터앞", "미터전방", "킬로미터", "전방에", "좌회전", "우회전", "유턴", "직진",
+                                        "과속", "단속", "제한속도", "차로로", "목적지까지", "목적지에도착", "목적지부근"]
+
+    static func isRouteVoice(_ text: String) -> Bool {
+        let compact = String(text.filter { $0.isLetter || $0.isNumber })
+        return guidanceWords.contains { compact.contains($0) }
     }
 
     // MARK: - Links

@@ -33,3 +33,41 @@ struct SpokenCommand {
         return next.count < current.count || quiet(at: now) >= Self.gap
     }
 }
+
+/// How long the app waits for the first word. The recognition gives up on its own after a few seconds of silence, the
+/// sound moves between devices, the microphone is not ready at once: none of that may shorten the wait.
+struct ListeningWait: Equatable {
+    static let standard: TimeInterval = 20
+    /// Offered in Settings
+    static let choices: [TimeInterval] = [10, 20, 30]
+    /// Music or another app was interrupted: it comes back after this long at the latest
+    static let whileOthersWait: TimeInterval = 15
+    /// After the sound moved to another device the user has at least this long
+    static let afterMove: TimeInterval = 5
+    /// A microphone that does not open at all is given up after this long
+    static let microphoneOpensWithin: TimeInterval = 6
+    /// Less than this is not worth another recognition
+    private static let shortest: TimeInterval = 0.5
+
+    let length: TimeInterval
+    let startedAt: Date
+    private(set) var deadline: Date
+
+    init(_ length: TimeInterval, at now: Date = Date()) {
+        self.length = length
+        startedAt = now
+        deadline = now.addingTimeInterval(length)
+    }
+
+    func left(at now: Date = Date()) -> TimeInterval { deadline.timeIntervalSince(now) }
+    func goesOn(at now: Date = Date()) -> Bool { left(at: now) > Self.shortest }
+    func waited(at now: Date = Date()) -> TimeInterval { now.timeIntervalSince(startedAt) }
+
+    /// The sound has reached its device: only now can the user be heard, so the full time counts from here
+    mutating func restart(at now: Date = Date()) { deadline = now.addingTimeInterval(length) }
+
+    mutating func moved(at now: Date = Date()) { deadline = max(deadline, now.addingTimeInterval(Self.afterMove)) }
+
+    /// A stored value that is no longer offered counts as the standard
+    static func offered(_ stored: TimeInterval?) -> TimeInterval { stored.flatMap { choices.contains($0) ? $0 : nil } ?? standard }
+}

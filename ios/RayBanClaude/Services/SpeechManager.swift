@@ -122,6 +122,9 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     var isListening: Bool { listenMode != nil }
+    /// Waiting for a command or hearing one – also in the short gap in which the recognition is started again
+    var isTakingCommand: Bool { listenMode == .command || isReopening }
+    private var isReopening = false
 
     /// Recognized command after a speech pause
     var onSpeechPause: ((String) -> Void)?
@@ -481,8 +484,6 @@ final class SpeechManager: NSObject, ObservableObject {
     /// background every restart is more likely to fail)
     private let standbyRefreshInterval: TimeInterval = 50
     private let onDeviceStandbyRefreshInterval: TimeInterval = 240
-    /// How long to wait for the command after the wake word
-    private let wakeCommandTimeout: TimeInterval = 7
 
     override init() {
         super.init()
@@ -696,8 +697,7 @@ final class SpeechManager: NSObject, ObservableObject {
             meetingLastResult = Date()
             standbyRetries = 0
             routeRestarts = 0
-            commandTimeout = nil
-            commandDeadline = nil
+            commandWait = nil
             commandPrefix = ""
             listenMode = .meeting
             meetingListener.start()
@@ -746,8 +746,8 @@ final class SpeechManager: NSObject, ObservableObject {
         }
         listenMode = mode
         routeRestarts = 0
-        commandTimeout = noSpeechTimeout
-        commandDeadline = noSpeechTimeout.map { Date().addingTimeInterval($0) }
+        commandWait = noSpeechTimeout.map { ListeningWait($0) }
+        commandOpened = true
         commandPrefix = mode == .command ? prefix.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         spokenCommand = SpokenCommand(prefix: commandPrefix)
 
@@ -788,6 +788,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
     func stopListening() {
         generation += 1 // discard in-flight callbacks
+        isReopening = false
         silenceTimer?.invalidate()
         silenceTimer = nil
         noSpeechTimer?.invalidate()
@@ -841,6 +842,17 @@ final class SpeechManager: NSObject, ObservableObject {
         }
     }
 
+    /// Before a route or video opens: record with the iPhone's own microphone, beside the other app's sound
+    func recordBesideOtherApp() throws {
+        stopListening()
+        AudioSessionManager.shared.beside = true
+        rebuildEngine()
+        do { try ensureEngineRunning() } catch {
+            AudioSessionManager.shared.beside = false
+            throw error
+        }
+    }
+
     /// Release the microphone completely (no wake word, app disconnected) – the orange dot disappears too
     func releaseMicrophone() {
         stopListening()
@@ -854,8 +866,21 @@ final class SpeechManager: NSObject, ObservableObject {
         switch mode {
         case .standby, .meeting: enterStandby()
         case .command:
-            if pauseHandled { handleRecognitionEnd() } else { resumeCommand(heard: transcribedText, timeout: commandTimeout, attempt: routeRestarts + 1) }
+            if pauseHandled { handleRecognitionEnd() } else {
+                let attempt = routeRestarts + 1
+                if attempt <= maxRouteRestarts { commandWait?.moved() }
+                let (heard, wait) = (transcribedText, commandWait)
+                // It keeps changing: a breath in between instead of restarting without end
+                if attempt > maxRouteRestarts, heard.isEmpty {
+                    stopListening()
+                    reopenSoon(heard: heard, wait: wait, attempt: attempt)
+                } else {
+                    resumeCommand(heard: heard, wait: wait, attempt: attempt)
+                }
+            }
         case nil:
+            // Beside another app the recording has to stay on: iOS lets no app switch it on from the background
+            if AudioSessionManager.shared.beside { try? ensureEngineRunning() }
             // The answer is being spoken: go on listening for the user cutting in
             guard isSpeaking, bargeRequest != nil, bargeRestarts < maxRouteRestarts else { return }
             bargeRestarts += 1
@@ -864,53 +889,98 @@ final class SpeechManager: NSObject, ObservableObject {
         }
     }
 
-    /// The sound moved to another device (car ↔ glasses) while a question was being spoken: go on listening there
-    /// with the words heard so far. It used to count as silence and ended the conversation.
-    private func resumeCommand(heard: String, timeout: TimeInterval?, attempt: Int) {
-        guard attempt <= maxRouteRestarts else {
-            stopListening()
-            // What was said is never thrown away: it is sent as it is
-            if heard.isEmpty { onListeningStopped?(nil) } else { onSpeechPause?(heard) }
-            return
-        }
+    /// Waits for a command. A microphone that is not ready yet (Siri is just letting go of it, the glasses are still
+    /// connecting) is tried again instead of ending the listening at once.
+    func openCommand(wait seconds: TimeInterval) throws {
         do {
-            try startListening(mode: .command, noSpeechTimeout: heard.isEmpty ? (timeout ?? wakeCommandTimeout) : nil, prefix: heard)
-            routeRestarts = attempt
+            try startListening(mode: .command, noSpeechTimeout: seconds)
+        } catch let error as SpeechError {
+            if case .recognizerUnavailable = error { throw error }
+            openLater(seconds)
         } catch {
-            // The new microphone needs a moment
-            let session = generation
-            DispatchQueue.main.asyncAfter(deadline: .now() + routeRestartDelay) { [weak self] in
-                guard let self, self.generation == session, self.listenMode == nil, !self.isSpeaking else { return }
-                self.resumeCommand(heard: heard, timeout: timeout, attempt: attempt + 1)
-            }
+            openLater(seconds)
         }
     }
 
-    private var commandTimeout: TimeInterval?
-    /// Until then the app waits for the first word, also when a recognition gives up earlier
-    private var commandDeadline: Date?
+    private func openLater(_ seconds: TimeInterval) {
+        commandOpened = false
+        reopenSoon(heard: "", wait: ListeningWait(seconds), attempt: 1)
+    }
+
+    /// The sound has arrived on the device it belongs on: the waiting time counts from now
+    func restartWait() {
+        guard isTakingCommand, transcribedText.isEmpty, var wait = commandWait else { return }
+        wait.restart()
+        commandWait = wait
+        if listenMode == .command { startNoSpeechTimer(wait.left(), session: generation) }
+    }
+
+    /// Go on listening with the words heard so far – the sound moved to another device, or the recognition gave up.
+    /// Without a word yet only the waiting time decides when it is over, not the number of tries.
+    private func resumeCommand(heard: String, wait: ListeningWait?, attempt: Int) {
+        guard heard.isEmpty ? wait?.goesOn() == true : attempt <= maxRouteRestarts else {
+            stopListening()
+            // What was said is never thrown away: it is sent as it is
+            if heard.isEmpty { endWait(wait) } else { onSpeechPause?(heard) }
+            return
+        }
+        do {
+            try startListening(mode: .command, noSpeechTimeout: heard.isEmpty ? wait?.left() : nil, prefix: heard)
+            commandWait = wait
+            commandOpened = true
+            routeRestarts = attempt
+        } catch {
+            // The new microphone needs a moment
+            if heard.isEmpty, !commandOpened, let wait, wait.waited() > ListeningWait.microphoneOpensWithin {
+                stopListening()
+                onVoiceNote?(tr("The microphone did not open: \(error.localizedDescription)", "마이크가 열리지 않았어요: \(error.localizedDescription)"))
+                onListeningStopped?(nil)
+                return
+            }
+            reopenSoon(heard: heard, wait: wait, attempt: attempt + 1)
+        }
+    }
+
+    private func reopenSoon(heard: String, wait: ListeningWait?, attempt: Int) {
+        isReopening = true
+        commandWait = wait
+        let session = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + routeRestartDelay) { [weak self] in
+            guard let self, self.generation == session, self.listenMode == nil, !self.isSpeaking else { return }
+            self.resumeCommand(heard: heard, wait: self.commandWait, attempt: attempt)
+        }
+    }
+
+    /// Nobody said a word. Ended clearly before the time was up: written down, so that it does not go unnoticed
+    private func endWait(_ wait: ListeningWait?) {
+        if let wait, wait.waited() < wait.length - ListeningWait.afterMove {
+            onVoiceNote?(tr("Listening ended after \(Int(wait.waited())) of \(Int(wait.length)) seconds.",
+                            "\(Int(wait.length))초를 기다려야 하는데 \(Int(wait.waited()))초 만에 듣기가 끝났어요."))
+        }
+        onListeningStopped?(nil)
+    }
+
+    /// Until its end the app waits for the first word, also when a recognition gives up earlier
+    private var commandWait: ListeningWait?
+    /// The microphone was open at least once in this wait
+    private var commandOpened = false
     private var spokenCommand = SpokenCommand()
-    private let minRemainingWait: TimeInterval = 0.5
 
     /// The recognition ended by itself in the middle of a question or while waiting for one: go on listening
     private func continueCommand() {
         let heard = transcribedText
         guard heard.isEmpty else {
             // New words since the last start: that was real speech, not a recognition failing again and again
-            resumeCommand(heard: heard, timeout: nil, attempt: heard == commandPrefix ? routeRestarts + 1 : 1)
+            resumeCommand(heard: heard, wait: nil, attempt: heard == commandPrefix ? routeRestarts + 1 : 1)
             return
         }
-        guard let left = commandDeadline?.timeIntervalSinceNow, left > minRemainingWait else {
-            stopListening()
-            onListeningStopped?(nil)
-            return
-        }
+        let wait = commandWait
         stopListening()
-        let session = generation
-        DispatchQueue.main.asyncAfter(deadline: .now() + routeRestartDelay) { [weak self] in
-            guard let self, self.generation == session, self.listenMode == nil, !self.isSpeaking else { return }
-            self.resumeCommand(heard: "", timeout: max(left - self.routeRestartDelay, self.minRemainingWait), attempt: 1)
+        guard let wait, wait.goesOn() else {
+            endWait(wait)
+            return
         }
+        reopenSoon(heard: "", wait: wait, attempt: 1)
     }
     private var routeRestarts = 0
     private var bargeRestarts = 0
@@ -931,20 +1001,21 @@ final class SpeechManager: NSObject, ObservableObject {
             onWakeWord?()
             transcribedText = command
             if command.isEmpty {
-                startNoSpeechTimer(wakeCommandTimeout, session: generation)
+                commandWait = ListeningWait(ListeningWait.standard)
+                startNoSpeechTimer(ListeningWait.standard, session: generation)
             } else {
                 resetSilenceTimer()
             }
         case .command:
-            // An empty result is not a word yet: the waiting time goes on
-            if !text.isEmpty {
-                noSpeechTimer?.invalidate()
-                noSpeechTimer = nil
-            }
             let heard = viaWakeWord ? (WakeWord.command(in: text) ?? text) : text
             let hadWords = !transcribedText.isEmpty
             spokenCommand.update(heard)
             transcribedText = spokenCommand.text
+            // Nothing but the wake word, or an empty result, is not a word yet: the waiting time goes on
+            if !transcribedText.isEmpty {
+                noSpeechTimer?.invalidate()
+                noSpeechTimer = nil
+            }
             if isFinal {
                 // The recognition may close a sentence at the first short pause – the user still gets the full one
                 if hadWords || !transcribedText.isEmpty, spokenCommand.quiet() >= pauseThreshold { handlePause() } else { continueCommand() }
@@ -1245,7 +1316,8 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     private func startBargeListening() {
-        guard bargeInEnabled, !meetingMode, bargeRequest == nil, listenMode == nil else { return }
+        // Beside a route or video the other app's voice would cut every answer off
+        guard bargeInEnabled, !meetingMode, !AudioSessionManager.shared.beside, bargeRequest == nil, listenMode == nil else { return }
         guard let recognizer = speechRecognizer, recognizer.isAvailable else { return }
         do { try ensureEngineRunning() } catch { return }
 

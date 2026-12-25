@@ -39,6 +39,23 @@ check(TalkHandoff.keepsListening(after: "내일 3시 회의예요. 저장할까�
 check(TalkHandoff.keepsListening(after: "읽어 드렸어요.", waiting: true, photo: false), "entry or card open: listen")
 check(TalkHandoff.keepsListening(after: "소화기예요.", waiting: false, photo: true), "photo: a follow-up is possible")
 
+func next(_ answer: String, waiting: Bool = false, photo: Bool = false, elsewhere: Bool = false, mayListen: Bool = true) -> TalkHandoff.AfterAnswer {
+    TalkHandoff.next(after: answer, waiting: waiting, photo: photo, elsewhere: elsewhere, mayListen: mayListen)
+}
+check(next("내일은 회의가 한 건 있어요.") == .listenQuietly, "done: the next command is waited for")
+check(next("저장할까요?") == .listen && next("소화기예요.", photo: true) == .listen, "asked back or photo: listen")
+check(next("카카오내비로 안내할게요.", elsewhere: true) == .letGo, "route without listening beside it: let go")
+check(next("어디로 갈까요?", elsewhere: true) == .listen, "a question always gets its answer")
+check(next("") == .letGo && next("했어요.", mayListen: false) == .letGo, "nothing said, or switched off in Settings: let go")
+
+print("The route's own voice")
+for text in ["300미터 앞 우회전입니다", "경로 안내를 시작합니다.", "잠시 후 좌회전하세요", "시속 80킬로미터 과속 단속 구간입니다"] {
+    check(TalkHandoff.isRouteVoice(text), "route: \(text)")
+}
+for text in ["오늘 일정 알려 줘", "카톡으로 도착한다고 보내 줘", "회사로 안내해 줘", "유튜브 틀어 줘", "종료", "절전", "최근 사진 분석해 줘"] {
+    check(!TalkHandoff.isRouteVoice(text), "command: \(text)")
+}
+
 print("Links")
 let link = TalkHandoff.shortcutURL(name: " 클로드시작 ")
 let parts = link.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }

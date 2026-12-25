@@ -71,6 +71,9 @@ final class Chime {
     static let shared = Chime()
     private var player: AVAudioPlayer?
     private let wav = Chime.makeWAV()
+    private let endWav = Chime.makeWAV(tones: [(880, 0.10), (587, 0.14)])
+    /// How long the ending tones take, with a little room
+    static let endLength: UInt64 = 450_000_000
     private let shutterWav = Chime.makeShutterWAV()
 
     // Working beep: a short "띠" repeated like a ringing tone until the answer starts
@@ -114,6 +117,11 @@ final class Chime {
 
     func play() {
         playData(wav, volume: 0.7)
+    }
+
+    /// The listening is over: the two tones the other way round
+    func playEnd() {
+        playData(endWav, volume: 0.5)
     }
 
     /// Camera shutter click – played the moment a photo is taken

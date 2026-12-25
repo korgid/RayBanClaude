@@ -552,19 +552,19 @@ struct SettingsView: View {
                 LabeledContent(tr("Send after speech pause", "말을 멈춘 뒤 보내기까지"), value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
                 Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...4.0, step: 0.25)
             }
+            Picker(tr("Wait for your first word", "말씀을 기다리는 시간"), selection: $viewModel.config.listenWait) {
+                ForEach(ListeningWait.choices, id: \.self) { seconds in
+                    Text(tr("\(Int(seconds)) seconds", "\(Int(seconds))초")).tag(seconds)
+                }
+            }
             Toggle(viewModel.usesKorean ? "답변 후에도 잠깐 더 듣기" : "Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
+            Toggle(tr("Also after a route or YouTube (iPhone microphone)", "길 안내·유튜브를 켠 뒤에도 듣기 (아이폰 마이크)"), isOn: $viewModel.config.listenBeside)
+                .disabled(!viewModel.config.autoListen)
             Toggle(viewModel.usesKorean ? "말하는 중에 끼어들기 (말을 걸면 멈추고 듣기)" : "Cut in while Claude speaks (your voice stops the answer)",
                    isOn: $viewModel.config.bargeIn)
             if viewModel.config.autoListen {
                 Toggle(viewModel.usesKorean ? "연속 대화 (한 번 부르면 이어서 질문 가능)" : "Conversation mode (ask follow-ups without the wake word)",
                        isOn: $viewModel.config.conversationMode)
-                if viewModel.config.conversationMode {
-                    VStack(alignment: .leading) {
-                        LabeledContent(viewModel.usesKorean ? "대화 유지 시간" : "Conversation stays open",
-                                       value: String(format: viewModel.usesKorean ? "%.0f초" : "%.0f s", viewModel.config.conversationTimeout))
-                        Slider(value: $viewModel.config.conversationTimeout, in: 10...60, step: 5)
-                    }
-                }
             }
             Toggle(viewModel.usesKorean ? "앱이 열려 있는 동안 화면 끄지 않기" : "Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
             Toggle(viewModel.usesKorean ? "절전 모드 (깨울 때까지 마이크·카메라 끔)" : "Power save (mic & camera off until you wake it)",

@@ -159,5 +159,41 @@ do {
     check(said([(1, "내일"), (2, "내일")]).quiet(at: start.addingTimeInterval(3)) == 2, "the same text again is no new word")
 }
 
+do {
+    print("Waiting for the first word")
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    func at(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }
+    check(ListeningWait.standard == 20 && ListeningWait.choices == [10, 20, 30], "20 seconds, or 10 or 30")
+    check(ListeningWait.offered(nil) == 20 && ListeningWait.offered(60) == 20 && ListeningWait.offered(30) == 30, "stored values")
+    var wait = ListeningWait(20, at: start)
+    // The recognition gives up every three seconds: the wait goes on until its time is up
+    check([3, 6, 9, 12, 15, 18, 19].allSatisfy { wait.goesOn(at: at($0)) } && !wait.goesOn(at: at(20)), "a recognition that gives up does not end it")
+    check(wait.waited(at: at(6)) == 6 && wait.left(at: at(6)) == 14, "waited and left")
+    wait.restart(at: at(3))
+    check(wait.goesOn(at: at(22)) && !wait.goesOn(at: at(23)), "glasses connected after 3 s: the full time from there")
+    wait.moved(at: at(5))
+    check(wait.left(at: at(5)) == 18, "sound moved early: nothing changes")
+    wait.moved(at: at(22))
+    check(wait.left(at: at(22)) == ListeningWait.afterMove, "sound moved at the end: a little longer")
+}
+
+do {
+    print("Sound gone for a moment while listening (Siri closing)")
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    func at(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }
+    var siri = CallPause(startedAt: start, rest: "", wasListening: true)
+    check(siri.step(callInProgress: false, now: at(2)) == .wait, "not back yet: wait")
+    siri.noteSoundBack()
+    check(siri.step(callInProgress: false, now: at(2.3)) == .resume, "back: go on listening")
+    check(CallPause(startedAt: start, rest: "", wasListening: true).step(callInProgress: false, now: at(7)) == .release, "not back: another app has it")
+    var speaking = CallPause(startedAt: start, rest: "나머지", wasListening: false)
+    speaking.noteSoundBack()
+    check(speaking.step(callInProgress: false, now: at(1.2)) == .release, "an answer never goes on into another app")
+    var call = CallPause(startedAt: start, rest: "", wasListening: true)
+    call.noteCalls(ringingOrActive: true, connected: true)
+    call.noteSoundBack()
+    check(call.step(callInProgress: false, now: at(3)) == .release, "an answered call stays the end")
+}
+
 print(failures == 0 ? "All listening checks passed" : "\(failures) listening checks FAILED")
 exit(failures == 0 ? 0 : 1)

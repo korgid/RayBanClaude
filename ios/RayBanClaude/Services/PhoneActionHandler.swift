@@ -139,12 +139,35 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         }
     }
 
-    private static let youTubeWaits = "The iPhone is locked, so YouTube cannot open yet. It opens by itself as soon as the user unlocks the iPhone. Say exactly that in one short sentence."
+    private static var youTubeWaits: String { waits("YouTube") }
 
     /// Timer/alarm expired while the app is open → announce it
     var onTimerFired: ((RunningTimer) -> Void)?
     /// KakaoNavi was opened from the card – it speaks from here on
     var onNaviStarted: (() -> Void)?
+    enum Neighbour { case route, video }
+    /// Right before another app comes to the front with its own sound (this app is still allowed to record then)
+    var beforeOpening: ((Neighbour) async -> Void)?
+
+    private func open(_ url: URL, _ neighbour: Neighbour, options: [UIApplication.OpenExternalURLOptionsKey: Any] = [:]) async -> Bool {
+        await beforeOpening?(neighbour)
+        return await UIApplication.shared.open(url, options: options)
+    }
+
+    /// iOS lets only the app in front open another one
+    private static func waits(_ what: String) -> String {
+        let (why, when) = UIApplication.shared.isProtectedDataAvailable
+            ? ("Another app is in front, so iOS lets this app open nothing right now.", "comes back to this app")
+            : ("The iPhone is locked, so no other app can open yet.", "unlocks the iPhone")
+        return "\(why) \(what) opens by itself as soon as the user \(when). Say exactly that in one short sentence."
+    }
+
+    private static func waitsShown(_ name: String) -> String {
+        UIApplication.shared.isProtectedDataAvailable
+            ? tr("Route to \(name) opens when you come back to this app", "이 앱으로 돌아오면 \(name)까지 길 안내가 열려요")
+            : tr("Route to \(name) opens after unlocking", "잠금을 풀면 \(name)까지 길 안내가 열려요")
+    }
+
     /// Returns the photo Claude just saw (or takes a new one) – for save_photo
     var latestPhoto: (() async -> Data?)?
     /// Memory for “Remember where I parked”
@@ -231,8 +254,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
                 title: korean ? "“\(destination)”까지 \(travel.koreanName) 길 안내를 시작할까요?" : "Start route to “\(destination)” (\(travel.rawValue))?",
                 options: [.init(label: korean ? "카카오맵으로 길 안내" : "Start route", value: destination)])
             openCardWhenUnlocked(korean ? "\(destination)까지 길 안내" : "Route to \(destination)")
-            return ActionResult(ok: true, message: "The iPhone is locked, so KakaoMap cannot open yet. The \(travel.rawValue) route to \(destination) opens by itself as soon as the user unlocks the iPhone. Say exactly that in one short sentence.",
-                                 shown: tr("Route to \(destination) opens after unlocking", "잠금을 풀면 \(destination)까지 길 안내가 열려요"))
+            return ActionResult(ok: true, message: Self.waits("The \(travel.rawValue) route to \(destination)"),
+                                 shown: Self.waitsShown(destination))
         case .reminder:
             guard let text = action.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
                 return ActionResult(ok: false, message: "What should I remind you of?")
@@ -272,9 +295,9 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         }
         guard let target else { return ActionResult(ok: false, message: "What should I look for on YouTube?") }
         // Universal link: opens the YouTube app when it is installed
-        let inApp = await UIApplication.shared.open(target, options: [.universalLinksOnly: true])
+        let inApp = await open(target, .video, options: [.universalLinksOnly: true])
         if !inApp {
-            guard await UIApplication.shared.open(target) else {
+            guard await open(target, .video) else {
                 return ActionResult(ok: false, message: "YouTube could not be opened")
             }
         }
@@ -309,9 +332,9 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         var target = URLComponents(string: start == nil ? "https://www.youtube.com/playlist" : "https://www.youtube.com/watch")
         target?.queryItems = (start.map { [URLQueryItem(name: "v", value: $0)] } ?? []) + [URLQueryItem(name: "list", value: item.listId)]
         guard let url = target?.url else { return ActionResult(ok: false, message: "YouTube could not be opened") }
-        let inApp = await UIApplication.shared.open(url, options: [.universalLinksOnly: true])
+        let inApp = await open(url, .video, options: [.universalLinksOnly: true])
         if !inApp {
-            guard await UIApplication.shared.open(url) else {
+            guard await open(url, .video) else {
                 return ActionResult(ok: false, message: "YouTube could not be opened")
             }
         }
@@ -647,7 +670,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         if let place = await coordinate(of: destination),
            // Example: kakaomap://route?sp=35.8562,128.4896&ep=37.4979,127.0276&by=FOOT
            let url = URL(string: "kakaomap://route?\(from.map { "sp=\($0)&" } ?? "")ep=\(place.latitude),\(place.longitude)&by=\(travel.kakao)"),
-           await UIApplication.shared.open(url) {
+           await open(url, .route) {
             return .route
         }
         var search = URLComponents(string: "kakaomap://search")
@@ -655,11 +678,11 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         // Without a position the search looks around home or work
         let centre = from ?? places?.fallbackCentre.map { "\($0.latitude),\($0.longitude)" }
         search?.queryItems = [URLQueryItem(name: "q", value: destination)] + (centre.map { [URLQueryItem(name: "p", value: $0)] } ?? [])
-        if let url = search?.url, await UIApplication.shared.open(url) { return .search }
+        if let url = search?.url, await open(url, .route) { return .search }
 
         var web = URLComponents(string: "https://map.kakao.com/")
         web?.queryItems = [URLQueryItem(name: "q", value: destination)]
-        if let url = web?.url, await UIApplication.shared.open(url) { return .web }
+        if let url = web?.url, await open(url, .route) { return .web }
         return .failed
     }
 
@@ -736,8 +759,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
                 title: korean ? "“\(target.name)”까지 \(travel.koreanName) 길 안내를 시작할까요?" : "Start route to “\(target.name)” (\(travel.rawValue))?",
                 options: [.init(label: korean ? (useNavi ? "카카오내비로 길 안내" : "카카오맵으로 길 안내") : "Start route", value: target.search)])
             openCardWhenUnlocked(korean ? "\(target.name)까지 길 안내" : "Route to \(target.name)")
-            return ActionResult(ok: true, message: "The iPhone is locked, so no other app can open yet. The route to \(target.name) opens by itself as soon as the user unlocks the iPhone. Say exactly that in one short sentence.",
-                                 shown: tr("Route to \(target.name) opens after unlocking", "잠금을 풀면 \(target.name)까지 길 안내가 열려요"))
+            return ActionResult(ok: true, message: Self.waits("The route to \(target.name)"),
+                                 shown: Self.waitsShown(target.name))
         }
         let result = await openRoute(to: target, travel: travel, navi: navi)
         let why = result.why.map { " KakaoNavi was not used: \($0)." } ?? ""
@@ -770,7 +793,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             if !CalendarPlanner.isKakaoKey(kakaoKey) {
                 why = "no Kakao app key is entered under 설정 → 길 안내"
             } else if let position {
-                if let url = naviURL(name: target.name, to: position), await UIApplication.shared.open(url) { return (.navi, nil) }
+                if let url = naviURL(name: target.name, to: position), await open(url, .route) { return (.navi, nil) }
                 why = "the KakaoNavi app did not open (is it installed?)"
             } else {
                 why = "it needs the exact position of the place, which was not found"
@@ -781,7 +804,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             // Example: kakaomap://route?sp=35.8562,128.4896&ep=37.4979,127.0276&by=CAR
             let from = start.map { "sp=\($0.latitude),\($0.longitude)&" } ?? ""
             if let url = URL(string: "kakaomap://route?\(from)ep=\(position.latitude),\(position.longitude)&by=\(travel.kakao)"),
-               await UIApplication.shared.open(url) { return (.route, why) }
+               await open(url, .route) { return (.route, why) }
         }
         return (await openRoute(to: target.search, travel: travel), why)
     }

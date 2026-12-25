@@ -539,5 +539,21 @@ do {
     check(!MeetingCommands.asksToStop("번역 끝났어요") && MeetingCommands.asksToStop("회의듣기 종료", interpreting: true), "in a meeting these words are talk; the meeting words still end both")
 }
 
+print("21. An unfinished sentence waits for its end, and the app's own interpretation is not heard as talk")
+do {
+    let fresh = "I gave out homework assignments when the work came back. I calculated grades what struck me?"
+    let kept = MeetingCommands.interpretation("KO|숙제를 내 주고, 걷은 뒤에는 성적을 계산했어요.\nREST|what struck me?", of: fresh)
+    check(kept.rest == "what struck me?" && kept.whole.hasPrefix("숙제를"), "the beginning of the next sentence is kept back")
+    check(MeetingCommands.interpretation("REST|When I was 27 years old.", of: "When I was 27 years old.").rest.isEmpty, "all of it can never be kept back")
+    check(MeetingCommands.interpretation("KO|네.\nREST|something never said", of: fresh).rest.isEmpty, "words that are not the end of the piece are not kept back")
+    let only = MeetingCommands.interpretation("REST|what struck me?", of: fresh)
+    check(only.whole.isEmpty && only.rest == "what struck me?", "a line of kept words is never read out as Korean")
+    check(MeetingCommands.interpretation("KO|네.", of: fresh).rest.isEmpty, "without the line nothing waits")
+    // From the iPhone's record of 2026-12-26: the end of one interpretation and the next one in a single piece
+    let said = ["그래서 질문했습니다. 학년이 끝날 때까지 어떤 교사들이 여전히 교직에 남아 있을까요?", "그리고 그중에서 누가 가장 효과적일까요?"]
+    check(MeetingCommands.isEcho("날까지 어떤 교석들이 여자들이 교직 에 남아있 을까요그 중 누가 가장 효과적 일까요?", of: said), "two interpretations heard back in one piece are known as the app's own voice")
+    check(!MeetingCommands.isEcho("다음 분기 감사 일정은 3월 둘째 주로 잡았습니다", of: said), "other Korean talk is still talk")
+}
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

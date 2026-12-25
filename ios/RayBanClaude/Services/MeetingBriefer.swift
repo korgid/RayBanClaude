@@ -145,6 +145,9 @@ final class MeetingBriefer: ObservableObject {
         interpretDelays = []
         foreignSince = nil
         lastInterpretation = ""
+        restTask?.cancel()
+        restWaiting = ""
+        restRounds = 0
         troubleTold = false
         limitTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.maxDuration * 1_000_000_000))
@@ -214,11 +217,14 @@ final class MeetingBriefer: ObservableObject {
     /// Everything said in another language since the last request goes out as one request the moment the lane is
     /// free: nobody waits for the end of a sentence, and a long speech is never dropped - what came in while the
     /// model worked is simply the next request.
-    private func interpretIfNeeded() {
+    private func interpretIfNeeded(everything: Bool = false) {
         let fresh = pending[.interpret] ?? ""
         guard isActive, !analyzing.contains(.interpret), !fresh.isEmpty, let ask else { return }
         analyzing.insert(.interpret)
         pending[.interpret] = ""
+        restTask?.cancel()
+        // The same words came back twice as unfinished, or the speaker has stopped: now they are interpreted as they are
+        let whole = everything || restRounds >= Self.maxRestRounds
         if foreignSince == nil { foreignSince = lines.last?.time }
         let since = foreignSince ?? Date()
         foreignSince = nil
@@ -235,7 +241,7 @@ final class MeetingBriefer: ObservableObject {
 
         NEW (interpret only this):
         \(fresh)
-        \(behind ? "\nThe voice in the user's ear is BEHIND: add the SAY line." : "")
+        \(behind ? "\nThe voice in the user's ear is BEHIND: add the SAY line." : "")\(whole ? "\nThe speaker has PAUSED: interpret all of NEW now, no REST line." : "")
         """
         let system = Self.interpretSystemPrompt
         Task { [weak self] in
@@ -248,7 +254,16 @@ final class MeetingBriefer: ObservableObject {
             self.analyzing.remove(.interpret)
             self.asked += 1
             if let answer {
-                let result = MeetingCommands.interpretation(answer)
+                let result = MeetingCommands.interpretation(answer, of: fresh)
+                let rest = whole ? "" : result.rest
+                self.restRounds = rest.isEmpty ? 0 : self.restRounds + 1
+                if !rest.isEmpty {
+                    // The beginning of a sentence that is still being said waits for its end in the next piece
+                    let waiting = self.pending[.interpret] ?? ""
+                    self.pending[.interpret] = rest + (waiting.isEmpty ? "" : " ") + waiting
+                    self.foreignSince = Date()
+                    if waiting.isEmpty { self.interpretRestLater(rest) }
+                }
                 if !result.whole.isEmpty {
                     self.lastInterpretation = result.whole
                     self.interpreted += 1
@@ -268,21 +283,56 @@ final class MeetingBriefer: ObservableObject {
                 }
                 guard !waiting.isEmpty else { return } // the next piece tries again; no loop against a dead network
             }
-            self.interpretIfNeeded()
+            if (self.pending[.interpret] ?? "") != self.restWaiting { self.interpretIfNeeded() }
         }
     }
+
+    /// The end of the sentence never came (the speaker stopped, or silence followed): after a moment the
+    /// words that were kept back are interpreted as they are. Nothing said is ever left without its Korean.
+    private func interpretRestLater(_ rest: String) {
+        restWaiting = rest
+        let session = sessionId
+        restTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.restPatience)
+            guard let self, !Task.isCancelled, self.sessionId == session, (self.pending[.interpret] ?? "") == rest else { return }
+            self.interpretIfNeeded(everything: true)
+        }
+    }
+
+    private var restTask: Task<Void, Never>?
+    /// The words kept back that nothing new has joined yet
+    private var restWaiting = ""
+    private var restRounds = 0
+    private static let maxRestRounds = 2
+    /// Longer than the longest piece of sound while another language is spoken (8 s would be the next piece)
+    private static let restPatience: UInt64 = 6_000_000_000
 
     private static let interpretSystemPrompt = """
         You are the simultaneous interpreter in a meeting. The user wears smart glasses and hears your Korean in \
         the ear while the speaker keeps talking. You get what a speech recognizer wrote down of speech in another \
         language (English, Chinese, Japanese ...), piece by piece.
-        Interpret NEW into natural spoken Korean (해요체), the way a good human interpreter would say it: by meaning \
+        Interpret NEW into natural spoken Korean, the way a good human interpreter would say it: by meaning \
         and context, not word by word; smooth and easy to follow by ear; no translationese. Use "Said before" and \
-        your last interpretation to resolve what "it", "they" or "that" refer to and to keep terms consistent.
+        your last interpretation to resolve what "it", "they" or "that" refer to and to keep terms consistent \
+        (the speaker's "I" stays "저", never turns into "they").
+        One voice throughout: polite 해요체 in every sentence ("~했어요", "~거예요"), never 합니다체 ("~했습니다") \
+        in one line and 해요체 in the next. Hangul only: no Chinese characters (never "別", write "별로"), no \
+        Japanese characters. Do not open a line with "그리고", "그래서" or "그런데" just because the English has \
+        "And" or "So": use a connective only where the meaning needs it.
         Never change the facts: every number, amount, unit, date, time, name and every negation (not, never, no \
         longer, unless) must come out exactly as said. Add nothing, explain nothing, comment on nothing.
-        NEW may begin or end in the middle of a sentence, because it is cut while the speaker talks: interpret what \
-        is there so that it joins on to your last interpretation; do not wait and do not guess the rest.
+        The sound is cut into pieces while the speaker talks, wherever a short pause falls. So the full stops, \
+        question marks and capital letters in NEW are the recognizer's guesses and often wrong at the cuts: \
+        "I calculated grades what struck me? Was that IQ was not the only difference between my best? And my \
+        worst students" is "I calculated grades. What struck me was that IQ was not the only difference between \
+        my best and my worst students." Put the sentences together by their meaning first, then interpret.
+        - NEW begins with words that only finish the sentence of your last interpretation ("And easily." after \
+        "...your ability to learn quickly"): say just that completion, briefly ("그리고 쉽게요."), or leave it out \
+        when your last interpretation already covers it. Never attach such words to the next sentence.
+        - NEW ends with the beginning of a sentence whose end has not been said yet ("...when the work came back. \
+        I calculated grades. What struck me"): interpret the complete sentences and return the unfinished words \
+        exactly as they stand in NEW on a line REST|. They come back with the next piece. A sentence that is \
+        complete is never put on REST, and never more than one unfinished sentence. Never guess how it ends.
         The recognizer mishears words: where a word makes no sense, interpret what the speaker most likely said \
         when the context makes it clear, otherwise keep the word as it sounds. Korean words inside NEW stay as they are. \
         If NEW is only noise or a filler without meaning, answer SKIP.
@@ -293,6 +343,9 @@ final class MeetingBriefer: ObservableObject {
         Only when told that the voice is BEHIND, add a second line for the ear: the same content in the fewest \
         words that lose no fact, request, question, number, name or negation:
         SAY|<the short version, in one line>
+        Only when NEW ends in an unfinished sentence (and you were not told that the speaker has PAUSED):
+        REST|<the last words of NEW, unchanged, that wait for the end of their sentence>
+        When all of NEW is one unfinished sentence, answer with the REST line alone.
         """
 
     private func analyzeIfNeeded(_ lane: Lane) {
@@ -365,7 +418,7 @@ final class MeetingBriefer: ObservableObject {
             case .fact:
                 lines.append(Line(time: Date(), kind: .fact, text: "\(whisper.subject) → \(whisper.body)"))
                 noted += 1
-                // The verdict comes first in the body ("틀립니다. …"), so no spoken label is needed
+                // The verdict comes first in the body ("틀려요. …"), so no spoken label is needed
                 onWhisper?(whisper.body)
             case .heard, .translation:
                 break
@@ -471,9 +524,9 @@ final class MeetingBriefer: ObservableObject {
     }
 
     private static func checkSystemPrompt(korean: Bool) -> String {
-        let right = korean ? "맞습니다." : "Correct."
-        let wrong = korean ? "틀립니다." : "Wrong."
-        let unsure = korean ? "확인이 필요합니다." : "Needs checking."
+        let right = korean ? "맞아요." : "Correct."
+        let wrong = korean ? "틀려요." : "Wrong."
+        let unsure = korean ? "확인이 필요해요." : "Needs checking."
         return """
         \(sharedIntro)
 
@@ -509,14 +562,14 @@ final class MeetingBriefer: ObservableObject {
         SKIP
         or at most two lines:
         FACT|<the claim in a few words>|<verdict word and the one sentence>
-        Write the verdict in \(korean ? "natural, correct Korean" : "English").
+        Write the verdict in \(korean ? "natural, correct Korean in polite 해요체: every sentence ends in ~요 (\"기준은 16시간이에요.\"), never in ~습니다/~입니다" : "English").
         """
     }
 
     private static func summarySystemPrompt(korean: Bool) -> String {
         """
         You get the speech-recognition transcript of a meeting (speakers not labelled, some words misrecognized). \
-        Write a short record in \(korean ? "correct, natural Korean" : "English"), plain text without Markdown symbols: \
+        Write a short record in \(korean ? "correct, natural Korean in polite 해요체 throughout (every sentence ends in ~요, never in ~습니다/~입니다)" : "English"), plain text without Markdown symbols: \
         the topics discussed, decisions, open points, and to-dos with the responsible person where one was named. \
         Only what the transcript supports - mark unclear passages as unclear instead of guessing. \
         Be brief enough to finish: for a long meeting the most important points, at most about 1500 characters. \

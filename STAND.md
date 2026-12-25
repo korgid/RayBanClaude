@@ -41,10 +41,9 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - YouTube "섞어서": starts at a random one of about the first 100 videos (`YouTubePage.swift`, read from the playlist page; the feed with 15 is the fallback), then the playlist goes on in its own order. A completely shuffled temporary list (`watch_videos?video_ids=`) could not be tried from the cloud (YouTube asks for a robot check there), and whether the iOS app takes it is unknown.
 - `AppFeatures.essentialsOnly` (in `MeetingCommands.swift`) filters tools and actions, `DirectClaudeClient.essentials` is the shorter instruction. Everything else is still in the code; `false` brings it back. Data already on the iPhone (notes, memory) is not deleted and stays visible in Settings.
 
-## Latest photo through the Claude app (branch `claude/functions-only`, 2026-12-25)
-- "최근 사진 분석해 줘" / "사진분석": runs the user's shortcut "사진분석" (latest photo → Claude's action "Analyze Photo"), which reports back by x-callback-url (`PhotoHandoff.swift`, checks in `ios/Checks/PhotoHandoff`). Text comes back: read aloud. No text, no shortcut or an error: this app looks at the photo itself (API), so there is always a spoken answer.
-- Questions about a detail of the latest photo, a locked iPhone and a running meeting go straight to this app's own answer. A new photo with the glasses ("이거 뭐야?") is unchanged.
-- Unknown, documented nowhere: whether "Analyze Photo" returns text or opens the Claude app.
+## Latest photo (branch `claude/claude-look`, 2026-12-25)
+- "최근 사진 분석해 줘" / "사진분석", or this app's own action "사진분석" (Siri: name of the user's shortcut, or "기능 사진분석"): this app reads the latest photo of the iPhone and explains it aloud (`LatestPhoto.swift`, `ExplainLatestPhotoIntent`, checks in `ios/Checks/LatestPhoto`). A new photo with the glasses ("이거 뭐야?") is unchanged.
+- The way through the Claude app was taken out: its shortcut action "사진 분석" has no field for a photo (screenshot of the user's iPhone).
 
 ## Functions only, conversations in the Claude app (branch `claude/functions-only`, 2026-12-24)
 - The official Claude app holds every conversation (its own voice); this app carries out functions and answers questions about photos. Claude decides with the tool `open_claude`; "클로드랑 대화할래" goes there without the API.

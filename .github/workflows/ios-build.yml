@@ -93,10 +93,10 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/TalkHandoff.swift Checks/Handoff/main.swift -o "$RUNNER_TEMP/handoff-checks"
           "$RUNNER_TEMP/handoff-checks"
 
-      - name: Checks for the latest photo handed to the Claude app
+      - name: Checks for questions about the latest photo
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/PhotoHandoff.swift Checks/PhotoHandoff/main.swift -o "$RUNNER_TEMP/photo-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/LatestPhoto.swift Checks/LatestPhoto/main.swift -o "$RUNNER_TEMP/photo-checks"
           "$RUNNER_TEMP/photo-checks"
 
       - name: Checks for power save, the locked iPhone and other apps' sound

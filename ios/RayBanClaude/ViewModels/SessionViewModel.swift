@@ -198,7 +198,6 @@ final class SessionViewModel: ObservableObject {
     private static let stallSecondsMidAnswer: TimeInterval = 25
     private static let stallCheckStep: UInt64 = 1_000_000_000
     private static let stallAnswerTimeout: TimeInterval = 8
-    private static let stallSleepDelay: UInt64 = 1_800_000_000
     private static let stallStopWords = ["종료", "그만", "절전", "꺼", "stop", "quit"]
     /// After cutting in, wait at most this often (× 100 ms) until the old answer has been dropped
     private static let cancelWaitTries = 20
@@ -950,6 +949,7 @@ final class SessionViewModel: ObservableObject {
         bridge.updateConfig(config)
         speechManager.setLanguage(config.speechLanguage)
         speechManager.setVoice(id: config.systemVoiceId)
+        speechManager.configureNaturalVoice(on: config.naturalVoice, interpreting: config.naturalVoiceInterprets)
         speechManager.setPauseThreshold(config.speechPauseThreshold)
         speechManager.configureElevenLabs(apiKey: config.elevenLabsAPIKey, voiceId: config.elevenLabsVoiceId)
         // Power save: no wake-word listening, no camera (until the user taps to wake)
@@ -1809,8 +1809,7 @@ final class SessionViewModel: ObservableObject {
     private func stopAfterStall() async {
         directTask?.cancel()
         transcript.append(TranscriptMessage(role: .system, text: tr("⏹ No response – stopped (power save)", "⏹ 응답이 없어 종료했어요 (절전)")))
-        speechManager.sayBriefly(tr("Stopped. Resting now.", "종료하고 절전으로 쉴게요."))
-        try? await Task.sleep(nanoseconds: Self.stallSleepDelay) // let the sentence finish before the audio goes off
+        await sayAndWait(tr("Stopped. Resting now.", "종료하고 절전으로 쉴게요.")) // finished before the audio goes off
         if !config.powerSave { togglePowerSave() }
     }
 
@@ -2363,10 +2362,10 @@ final class SessionViewModel: ObservableObject {
         let korean = usesKorean
         for number in stride(from: min(seconds, CaptureTiming.maxDelay), through: 1, by: -1) {
             guard !turnDropped || !isProcessing else { return }
-            speechManager.sayBriefly(CaptureTiming.spoken(number, korean: korean))
+            speechManager.sayBriefly(CaptureTiming.spoken(number, korean: korean), urgent: true)
             try? await Task.sleep(nanoseconds: Self.countdownStep)
         }
-        speechManager.sayBriefly(CaptureTiming.shutterWord(korean: korean))
+        speechManager.sayBriefly(CaptureTiming.shutterWord(korean: korean), urgent: true)
         try? await Task.sleep(nanoseconds: Self.shutterPause)
     }
 

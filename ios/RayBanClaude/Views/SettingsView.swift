@@ -534,6 +534,36 @@ struct SettingsView: View {
         }
     }
 
+    /// The app's own voice, and the way back to the iPhone's
+    @ViewBuilder
+    private var naturalVoiceRows: some View {
+        Toggle("자연스러운 새 목소리로 말하기", isOn: Binding(
+            get: { viewModel.config.naturalVoice },
+            set: { on in
+                if on { viewModel.speechManager.retryNaturalVoice() }
+                viewModel.config.naturalVoice = on
+            }))
+        if viewModel.config.naturalVoice {
+            Toggle("회의 통역도 새 목소리로 (조금 늦게 나와요)", isOn: $viewModel.config.naturalVoiceInterprets)
+            Button {
+                viewModel.speechManager.previewNaturalVoice(text: "안녕하세요. 회사까지 12.5km, 24분 걸려요.")
+            } label: {
+                Label("새 목소리 들어보기", systemImage: "play.circle")
+            }
+            Text(naturalVoiceStatus).font(.caption).foregroundStyle(Color.hudMuted)
+        }
+    }
+
+    private var naturalVoiceStatus: String {
+        guard viewModel.speechManager.naturalVoiceIsUsable else {
+            return "지금은 새 목소리를 쓸 수 없어 아이폰 목소리로 말해요. 스위치를 껐다 켜면 다시 시도해요."
+        }
+        let speed = viewModel.speechManager.naturalVoiceReport.map {
+            String(format: " 마지막 문장: %.1f초 길이를 %.1f초에 만들었어요.", $0.sound, $0.work)
+        } ?? ""
+        return "끄면 아래에서 고른 아이폰 목소리로 말해요. 사진 찍기 전 숫자 세기는 늘 아이폰 목소리예요." + speed
+    }
+
     private static func qualityLabel(_ quality: AVSpeechSynthesisVoiceQuality, korean: Bool) -> String {
         switch quality {
         case .premium: return korean ? "프리미엄" : "Premium"
@@ -547,6 +577,7 @@ struct SettingsView: View {
             Picker(viewModel.usesKorean ? "언어" : "Language", selection: $viewModel.config.speechLanguage) {
                 ForEach(ClaudeConfig.supportedLanguages, id: \.code) { Text($0.name).tag($0.code) }
             }
+            if viewModel.usesKorean { naturalVoiceRows }
             voicePickerRow
             VStack(alignment: .leading) {
                 LabeledContent(tr("Send after speech pause", "말을 멈춘 뒤 보내기까지"), value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
@@ -603,6 +634,7 @@ struct SettingsView: View {
             if let url = URL(string: "https://github.com/MoinMornhart/RayBanClaude") {
                 Link(destination: url) { Label(tr("Project on GitHub", "GitHub 프로젝트"), systemImage: "chevron.left.forwardslash.chevron.right") }
             }
+            NavigationLink(tr("License of the new voice (Supertonic 3)", "새 목소리(Supertonic 3) 라이선스")) { VoiceLicenseView() }
         } header: {
             HUDLabel(tr("About Meta Adventurer Claude", "Meta Adventurer Claude 정보"))
         } footer: {
@@ -625,6 +657,21 @@ struct SettingsView: View {
             isTesting = false
         }
     }
+}
+
+// MARK: - License of the app's own voice
+
+/// OpenRAIL-M asks that everybody who gets the model gets its terms with it
+struct VoiceLicenseView: View {
+    var body: some View {
+        ScrollView {
+            Text(Self.text).font(.footnote).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding()
+        }
+        .navigationTitle("Supertonic 3")
+    }
+
+    private static let text: String = Bundle.main.url(forResource: "supertonic-LICENSE", withExtension: "txt")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "OpenRAIL-M, Copyright (c) 2026 Supertone Inc."
 }
 
 // MARK: - Custom mode

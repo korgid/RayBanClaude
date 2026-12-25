@@ -1,6 +1,7 @@
 import Foundation
 import Speech
 import AVFoundation
+import UIKit
 
 // MARK: - ElevenLabs voices (optional, paid)
 
@@ -221,6 +222,11 @@ final class SpeechManager: NSObject, ObservableObject {
     private let appleSynthesizer = AVSpeechSynthesizer()
     /// Separate synthesizer for short cues, so they never end or restart a spoken answer
     private let briefSynthesizer = AVSpeechSynthesizer()
+
+    /// The app's own voice (Supertonic, on the iPhone). The iPhone's voice steps in wherever it cannot speak
+    private let naturalVoice = NaturalVoice(folder: Bundle.main.resourcePath ?? "", attemptsKey: "RayBanClaudeNaturalVoiceAttempts")
+    private var naturalVoiceOn = false
+    private var naturalVoiceInterprets = false
 
     private var silenceTimer: Timer?
     private var noSpeechTimer: Timer?
@@ -491,6 +497,8 @@ final class SpeechManager: NSObject, ObservableObject {
     override init() {
         super.init()
         appleSynthesizer.delegate = self
+        briefSynthesizer.delegate = self
+        observeNaturalVoice()
         setLanguage(languageCode)
         observeEngine()
         meetingListener.onText = { [weak self] text in
@@ -618,12 +626,67 @@ final class SpeechManager: NSObject, ObservableObject {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(identifier: id) ?? Self.chosenVoice(id: "", code: languageCode)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
-        briefSynthesizer.speak(utterance)
-        // The sample ends → let go of the audio again (a car would go on showing a phone call)
+        dropBriefs()
+        enqueueBrief(.iPhone(utterance))
+        letGoAfterPreview()
+    }
+
+    /// The same with the app's own voice
+    func previewNaturalVoice(text: String) {
+        stopSpeaking()
+        dropBriefs()
+        sayBriefly(text)
+        letGoAfterPreview()
+    }
+
+    /// The sample ends → let go of the audio again (a car would go on showing a phone call)
+    private func letGoAfterPreview() {
         Task { [weak self] in
-            repeat { try? await Task.sleep(nanoseconds: 300_000_000) } while self?.briefSynthesizer.isSpeaking == true
+            repeat { try? await Task.sleep(nanoseconds: 300_000_000) } while self?.isBriefSpeaking == true
             guard let self, self.listenMode == nil, !self.isSpeaking, !self.meetingMode, !self.audioEngine.isRunning else { return }
             AudioSessionManager.shared.deactivate()
+        }
+    }
+
+    // MARK: The app's own voice
+
+    /// - Parameter interpreting: also for the interpretation in a meeting, where the iPhone's voice begins sooner
+    func configureNaturalVoice(on: Bool, interpreting: Bool) {
+        if on, !naturalVoiceOn { naturalVoiceTold = false }
+        if !on, naturalVoiceOn { naturalVoice.release() }
+        naturalVoiceOn = on
+        naturalVoiceInterprets = interpreting
+    }
+
+    /// The user switched it on by hand: try again even if it failed before
+    func retryNaturalVoice() { naturalVoice.retry() }
+
+    /// The voice is in this app and works
+    var naturalVoiceIsUsable: Bool { naturalVoice.isUsable }
+    /// The last sentence: seconds of sound and seconds it took to make
+    var naturalVoiceReport: (sound: TimeInterval, work: TimeInterval)? { naturalVoice.lastReport }
+
+    /// Korean is what it was chosen for; with an ElevenLabs key that voice speaks
+    private var speaksNaturally: Bool {
+        naturalVoiceOn && elevenLabsClient == nil && languageCode.hasPrefix("ko") && naturalVoice.isUsable
+    }
+
+    private var naturalVoiceTold = false
+
+    private func noteNaturalVoiceFailed() {
+        guard !naturalVoiceTold else { return }
+        naturalVoiceTold = true
+        onVoiceNote?(tr("The new voice could not speak in time – the iPhone's voice goes on.", "새 목소리가 제때 나오지 않아 아이폰 목소리로 이어서 말해요."))
+    }
+
+    private func observeNaturalVoice() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.naturalVoice.release() }
+        }
+        // A call or another app: nothing that was waiting may talk into it
+        center.addObserver(forName: .audioInterruptionBegan, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.dropBriefs() }
         }
     }
 
@@ -686,6 +749,8 @@ final class SpeechManager: NSObject, ObservableObject {
         if isSpeaking { stopSpeaking() }
         stopBargeListening()
         stopListening()
+        // Loaded while the user speaks, the answer begins sooner
+        if mode == .command, speaksNaturally { naturalVoice.prepare() }
 
         if mode == .meeting, usesMeetingEngine {
             // No recognition of Apple's: the recording goes to the app's own, piece by piece, for as long as the
@@ -1212,6 +1277,13 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Local speech output: ElevenLabs (if key set), otherwise the free iPhone voice.
     func speak(_ text: String) {
+        // The app's own voice makes sentence by sentence: the first one is heard while the next is being made
+        if speaksNaturally, !KoreanReading.pieces(text).isEmpty {
+            beginStream()
+            streamSay(text)
+            endStream()
+            return
+        }
         stopSpeaking()
         isSpeaking = true
         noteSpoken(text)
@@ -1261,19 +1333,112 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// A word or two right now on the iPhone voice (countdown) – does not touch the speaking state
     /// - Parameter brisk: a little faster than usual - an interpretation has to keep up with the speaker
-    func sayBriefly(_ text: String, brisk: Bool = false) {
+    /// - Parameter urgent: has to come this very moment (countdown before a photo) - always the iPhone's voice
+    func sayBriefly(_ text: String, brisk: Bool = false, urgent: Bool = false) {
         briefReference = Self.compact(text)
         try? AudioSessionManager.shared.configureForVoiceChat()
+        guard speaksNaturally, !urgent, !brisk || naturalVoiceInterprets, !KoreanReading.pieces(text).isEmpty else {
+            enqueueBrief(.iPhone(briefUtterance(text, brisk: brisk)))
+            return
+        }
+        let id = UUID()
+        briefJobs[id] = naturalVoice.make(text, speed: brisk ? Self.briskRate : 1) { [weak self] wave in
+            MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk) }
+        }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.naturalVoicePatience * 1_000_000_000))
+            guard let self, let job = self.briefJobs[id] else { return }
+            job.cancel()
+            self.briefMade(id, wave: nil, text: text, brisk: brisk)
+        }
+    }
+
+    private func briefMade(_ id: UUID, wave: Data?, text: String, brisk: Bool) {
+        guard briefJobs.removeValue(forKey: id) != nil else { return }
+        if wave == nil { noteNaturalVoiceFailed() }
+        // While it was being made the sound may have gone to a call or been given back, or an answer has begun
+        guard AudioSessionManager.shared.holdsSound, !isSpeaking else { return }
+        enqueueBrief(wave.map { .sound($0) } ?? .iPhone(briefUtterance(text, brisk: brisk)))
+    }
+
+    private func briefUtterance(_ text: String, brisk: Bool) -> AVSpeechUtterance {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.chosenVoice(id: appleVoiceId, code: languageCode)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * (brisk ? Self.briskRate : 1)
-        briefSynthesizer.speak(utterance)
+        return utterance
+    }
+
+    /// Short notices of both voices, one after the other
+    private enum Brief {
+        case iPhone(AVSpeechUtterance)
+        case sound(Data)
+    }
+
+    private var briefQueue: [Brief] = []
+    private var briefJobs: [UUID: NaturalVoice.Job] = [:]
+    private var briefPlaying = false
+    private var briefUtteranceId: ObjectIdentifier?
+    private var briefToken = 0
+    private let briefPlayer = AudioDataPlayer()
+    /// The iPhone's voice takes over when the app's own has not made a sentence after this long
+    private static let naturalVoicePatience: TimeInterval = 5
+    /// No notice lasts this long: whatever never reported its end must not hold up the next one
+    private static let longestBrief: TimeInterval = 60
+
+    private func enqueueBrief(_ brief: Brief) {
+        briefQueue.append(brief)
+        pumpBriefs()
+    }
+
+    private func pumpBriefs() {
+        guard !briefPlaying, !briefQueue.isEmpty else { return }
+        briefPlaying = true
+        briefToken += 1
+        let token = briefToken
+        switch briefQueue.removeFirst() {
+        case .iPhone(let utterance):
+            briefUtteranceId = ObjectIdentifier(utterance)
+            briefSynthesizer.speak(utterance)
+        case .sound(let wave):
+            briefPlayer.play(data: wave) { [weak self] in self?.briefEnded(token) }
+        }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.longestBrief * 1_000_000_000))
+            guard let self, self.briefPlaying, self.briefToken == token else { return }
+            self.stopBrief()
+            self.pumpBriefs()
+        }
+    }
+
+    private func briefEnded(_ token: Int) {
+        guard briefPlaying, briefToken == token else { return }
+        briefPlaying = false
+        briefUtteranceId = nil
+        pumpBriefs()
+    }
+
+    private func stopBrief() {
+        briefPlaying = false
+        briefUtteranceId = nil
+        briefPlayer.stop()
+        briefSynthesizer.stopSpeaking(at: .immediate)
+    }
+
+    /// Nothing that waits is said any more
+    private func dropBriefs() {
+        briefJobs.values.forEach { $0.cancel() }
+        briefJobs.removeAll()
+        briefQueue.removeAll()
+        stopBrief()
     }
 
     private static let briskRate: Float = 1.12
 
+    /// A notice is being said or is about to be (one that is still being made does not count: an answer goes first)
+    private var isBriefAudible: Bool { briefPlaying || !briefQueue.isEmpty }
+
     /// A short notice ("대화를 종료할게요.") is still being said
-    var isBriefSpeaking: Bool { briefSynthesizer.isSpeaking }
+    var isBriefSpeaking: Bool { isBriefAudible || !briefJobs.isEmpty }
 
     func stopSpeaking() {
         AudioDataPlayer.shared.stop()
@@ -1288,6 +1453,9 @@ final class SpeechManager: NSObject, ObservableObject {
         streamQueue.removeAll()
         streamBusy = false
         streamAppleOnly = false
+        naturalJob?.cancel()
+        naturalJob = nil
+        naturalReady.removeAll()
         streamRetryScheduled = false
         activeUtterances.removeAll()
     }
@@ -1403,13 +1571,16 @@ final class SpeechManager: NSObject, ObservableObject {
     private let streamRetryDelay: UInt64 = 150_000_000
 
     /// Nothing queued and nothing playing right now
-    var isStreamQuiet: Bool { streamQueue.isEmpty && !streamBusy && activeUtterances.isEmpty }
+    var isStreamQuiet: Bool {
+        streamQueue.isEmpty && !streamBusy && activeUtterances.isEmpty && naturalJob == nil && naturalReady.isEmpty
+    }
 
     /// Start a spoken answer whose sentences arrive one after the other
     func beginStream() {
         stopSpeaking()
         isSpeaking = true
         streamOpen = true
+        if speaksNaturally { naturalVoice.prepare() }
         startBargeListening()
     }
 
@@ -1418,8 +1589,9 @@ final class SpeechManager: NSObject, ObservableObject {
         let text = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         noteSpoken(text)
-        unspoken.append(text)
-        streamQueue.append(text)
+        let pieces = speaksNaturally ? KoreanReading.pieces(text) : []
+        unspoken += pieces.isEmpty ? [text] : pieces
+        streamQueue += pieces.isEmpty ? [text] : pieces
         pumpStream()
     }
 
@@ -1433,7 +1605,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private func pumpStream() {
         guard isSpeaking else { return }
         // "Working on it." (other synthesizer) is still being said → wait instead of talking over it
-        if briefSynthesizer.isSpeaking {
+        if isBriefAudible {
             guard !streamRetryScheduled else { return }
             streamRetryScheduled = true
             let token = speakToken
@@ -1471,10 +1643,79 @@ final class SpeechManager: NSObject, ObservableObject {
                     self.pumpStream()
                 }
             }
+        } else if speaksNaturally, !streamAppleOnly {
+            pumpNaturalVoice()
         } else {
+            // The app's own voice gave up in the middle: what it has made comes first
+            guard !streamBusy, naturalJob == nil else { return }
+            guard naturalReady.isEmpty else { playNaturalVoice(); return }
             while !streamQueue.isEmpty { speakWithApple(streamQueue.removeFirst()) }
             finishStreamIfDone()
         }
+    }
+
+    // MARK: Answers with the app's own voice
+
+    /// The sentence that is being made
+    private var naturalJob: NaturalVoice.Job?
+    /// Made and not played yet
+    private var naturalReady: [Data] = []
+    private static let naturalAhead = 2
+    private static let naturalStep: TimeInterval = 0.25
+
+    /// One sentence plays while the next ones are being made
+    private func pumpNaturalVoice() {
+        if naturalJob == nil, naturalReady.count < Self.naturalAhead, !streamQueue.isEmpty {
+            let text = streamQueue.removeFirst()
+            let token = speakToken
+            let job = naturalVoice.make(text, speed: 1) { [weak self] wave in
+                MainActor.assumeIsolated {
+                    guard let self, self.speakToken == token, self.isSpeaking else { return }
+                    self.naturalJob = nil
+                    if let wave { self.naturalReady.append(wave) } else { self.leaveNaturalVoice(at: text) }
+                    self.pumpStream()
+                }
+            }
+            naturalJob = job
+            watchNaturalVoice(job, text: text, token: token)
+        }
+        playNaturalVoice()
+        finishStreamIfDone()
+    }
+
+    private func playNaturalVoice() {
+        guard !streamBusy, !naturalReady.isEmpty else { return }
+        streamBusy = true
+        let token = speakToken
+        AudioDataPlayer.shared.play(data: naturalReady.removeFirst()) { [weak self] in
+            guard let self, self.speakToken == token else { return }
+            self.streamBusy = false
+            self.sentenceSpoken()
+            self.pumpStream()
+        }
+    }
+
+    /// Silence is worse than another voice: nothing to hear for some seconds → the iPhone's voice says the rest
+    private func watchNaturalVoice(_ job: NaturalVoice.Job, text: String, token: Int) {
+        Task { [weak self] in
+            var silent: TimeInterval = 0
+            while silent < Self.naturalVoicePatience {
+                try? await Task.sleep(nanoseconds: UInt64(Self.naturalStep * 1_000_000_000))
+                guard let self, self.speakToken == token, self.naturalJob === job else { return }
+                silent = self.streamBusy || !self.naturalReady.isEmpty ? 0 : silent + Self.naturalStep
+            }
+            guard let self else { return }
+            job.cancel()
+            self.naturalJob = nil
+            self.leaveNaturalVoice(at: text)
+            self.pumpStream()
+        }
+    }
+
+    private func leaveNaturalVoice(at text: String) {
+        streamQueue.insert(text, at: 0)
+        streamAppleOnly = true
+        noteNaturalVoiceFailed()
     }
 
     private func finishStreamIfDone() {
@@ -1538,7 +1779,9 @@ final class SpeechManager: NSObject, ObservableObject {
 extension SpeechManager: AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         let id = ObjectIdentifier(utterance)
-        Task { @MainActor in self.utteranceFinished(id) }
+        Task { @MainActor in
+            if self.briefUtteranceId == id { self.briefEnded(self.briefToken) } else { self.utteranceFinished(id) }
+        }
     }
 }
 

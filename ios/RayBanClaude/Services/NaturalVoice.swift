@@ -1,0 +1,278 @@
+import Foundation
+#if os(iOS)
+import os
+#endif
+
+/// A sentence as sound, one channel, -1…1
+struct SpokenSound {
+    var samples: [Float]
+    var rate: Int
+}
+
+/// The app's own voice: Supertonic 3 (voice 1, chosen by the user from ten samples on 2026-12-25), run by the same
+/// sherpa-onnx that writes the meetings down. Nothing leaves the iPhone. One sentence at a time, from one thread at a time.
+final class NaturalVoiceEngine {
+    /// Names in the app; `Engine/build.sh` gives the files these names
+    static let files = ["supertonic-duration.onnx", "supertonic-text.onnx", "supertonic-estimator.onnx", "supertonic-vocoder.onnx",
+                        "supertonic-tts.json", "supertonic-indexer.bin", "supertonic-voices.bin"]
+    private static let voice: Int32 = 0
+    /// As in the samples the user listened to
+    private static let steps: Int32 = 8
+    /// The same sentence sounds the same every time
+    private static let korean = #"{"lang":"ko","seed":7}"#
+    private static let english = #"{"lang":"en","seed":7}"#
+
+    private let engine: OpaquePointer
+
+    init?(folder: String, threads: Int32) {
+        let paths = Self.files.map { folder + "/" + $0 }
+        // The engine ends the whole app when a file is missing: look first
+        guard Self.isComplete(folder) else { return nil }
+        // The C strings must live until the voice is made
+        let strings: [UnsafeMutablePointer<CChar>?] = (paths + ["cpu"]).map { strdup($0) }
+        defer { strings.forEach { free($0) } }
+        var config = SherpaOnnxOfflineTtsConfig()
+        config.model.supertonic.duration_predictor = UnsafePointer(strings[0])
+        config.model.supertonic.text_encoder = UnsafePointer(strings[1])
+        config.model.supertonic.vector_estimator = UnsafePointer(strings[2])
+        config.model.supertonic.vocoder = UnsafePointer(strings[3])
+        config.model.supertonic.tts_json = UnsafePointer(strings[4])
+        config.model.supertonic.unicode_indexer = UnsafePointer(strings[5])
+        config.model.supertonic.voice_style = UnsafePointer(strings[6])
+        config.model.provider = UnsafePointer(strings[7])
+        config.model.num_threads = threads
+        config.max_num_sentences = 1
+        guard let made = SherpaOnnxCreateOfflineTts(&config) else { return nil }
+        engine = made
+    }
+
+    deinit { SherpaOnnxDestroyOfflineTts(engine) }
+
+    static func isComplete(_ folder: String) -> Bool {
+        files.allSatisfy { name in
+            let size = (try? FileManager.default.attributesOfItem(atPath: folder + "/" + name)[.size] as? NSNumber)?.intValue ?? 0
+            return size > 1_000
+        }
+    }
+
+    /// nil: there is nothing to say in it, or the voice gave no sound
+    func speak(_ text: String, speed: Float) -> SpokenSound? {
+        let reading = KoreanReading.spoken(text)
+        // An English sentence in between is said in English by the same voice; other languages are not
+        let isKorean = KoreanReading.isKorean(reading)
+        guard isKorean || KoreanReading.isEnglish(text) else { return nil }
+        let spoken = isKorean ? reading : text
+        var config = SherpaOnnxGenerationConfig()
+        config.sid = Self.voice
+        config.num_steps = Self.steps
+        config.speed = speed
+        let made = (isKorean ? Self.korean : Self.english).withCString { options -> UnsafePointer<SherpaOnnxGeneratedAudio>? in
+            config.extra = options
+            return SherpaOnnxOfflineTtsGenerateWithConfig(engine, spoken, &config, nil, nil)
+        }
+        guard let audio = made else { return nil }
+        defer { SherpaOnnxDestroyOfflineTtsGeneratedAudio(audio) }
+        guard let samples = audio.pointee.samples, audio.pointee.n > 0, audio.pointee.sample_rate > 0 else { return nil }
+        let sound = SpokenSound(samples: Array(UnsafeBufferPointer(start: samples, count: Int(audio.pointee.n))), rate: Int(audio.pointee.sample_rate))
+        return Self.trimmed(sound).map(Self.levelled)
+    }
+
+    // MARK: Sound
+
+    private static let quiet: Float = 0.01
+    private static let leadIn = 0.03
+    /// The pause after a sentence
+    private static let tail = 0.22
+
+    /// The model puts more than half a second of silence before and after every sentence: the wait would be longer for nothing
+    static func trimmed(_ sound: SpokenSound) -> SpokenSound? {
+        guard let first = sound.samples.firstIndex(where: { abs($0) > quiet }),
+              let last = sound.samples.lastIndex(where: { abs($0) > quiet }) else { return nil }
+        let start = max(0, first - Int(leadIn * Double(sound.rate)))
+        let pause = Int(tail * Double(sound.rate))
+        var samples = Array(sound.samples[start..<min(sound.samples.count, last + pause)])
+        // No click where the cut is
+        let fade = min(samples.count, sound.rate / 200)
+        (0..<fade).forEach { step in
+            let share = Float(step) / Float(fade)
+            samples[step] *= share
+            samples[samples.count - 1 - step] *= share
+        }
+        return SpokenSound(samples: samples, rate: sound.rate)
+    }
+
+    static func loudness(_ samples: [Float]) -> Float {
+        samples.isEmpty ? 0 : (samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)).squareRoot()
+    }
+
+    private static let wantedLoudness: Float = 0.12
+    private static let ceiling: Float = 0.95
+
+    /// The voice is quiet by itself. Louder for the street, but never over the edge
+    static func levelled(_ sound: SpokenSound) -> SpokenSound {
+        let peak = sound.samples.map(abs).max() ?? 0
+        let level = loudness(sound.samples)
+        guard peak > 0, level > 0 else { return sound }
+        let gain = min(wantedLoudness / level, ceiling / peak)
+        return SpokenSound(samples: sound.samples.map { $0 * gain }, rate: sound.rate)
+    }
+
+    /// 16 bit WAV
+    static func wave(_ sound: SpokenSound) -> Data {
+        var data = Data(capacity: 44 + sound.samples.count * 2)
+        func add<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        let size = UInt32(sound.samples.count * 2)
+        data.append(contentsOf: Array("RIFF".utf8)); add(36 + size)
+        data.append(contentsOf: Array("WAVEfmt ".utf8)); add(UInt32(16)); add(UInt16(1)); add(UInt16(1))
+        add(UInt32(sound.rate)); add(UInt32(sound.rate * 2)); add(UInt16(2)); add(UInt16(16))
+        data.append(contentsOf: Array("data".utf8)); add(size)
+        let whole = sound.samples.map { Int16(max(-1, min(1, $0)) * 32_767).littleEndian }
+        whole.withUnsafeBytes { data.append(contentsOf: $0) }
+        return data
+    }
+
+    /// For the checks: at the recognition's rate, each new sample the mean of the old ones it covers
+    static func resampled(_ sound: SpokenSound, to rate: Int) -> [Float] {
+        let step = Double(sound.rate) / Double(rate)
+        return (0..<Int(Double(sound.samples.count) / step)).map { index in
+            let from = Int(Double(index) * step)
+            let to = min(sound.samples.count, max(from + 1, Int(Double(index + 1) * step)))
+            return sound.samples[from..<to].reduce(0, +) / Float(to - from)
+        }
+    }
+}
+
+/// Makes sentences into sound in the background, one after the other. Without its files, without enough memory or
+/// after a failure it answers nil, and the iPhone's own voice speaks instead.
+final class NaturalVoice: @unchecked Sendable {
+    final class Job: @unchecked Sendable {
+        private let lock = NSLock()
+        private var over = false
+        func cancel() { lock.lock(); over = true; lock.unlock() }
+        var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return over }
+    }
+
+    private let folder: String
+    private let attemptsKey: String?
+    private let work = DispatchQueue(label: "natural-voice", qos: .userInitiated)
+    // Only touched on `work`
+    private var engine: NaturalVoiceEngine?
+    private var releaseToken = 0
+    /// It has spoken since the app was started
+    private var proven = false
+    // Behind the lock
+    private let lock = NSLock()
+    private var broken = false
+    private var report: (sound: TimeInterval, work: TimeInterval)?
+
+    /// About 330 MB are needed; less than this free and the iPhone could end the app
+    private static let memoryNeeded = 600_000_000
+    /// The memory is given back when nothing was said for this long
+    private static let idleSeconds: TimeInterval = 90
+    /// The voice uses the two fast cores of the iPhone SE
+    private static let threads: Int32 = 2
+
+    /// - Parameter attemptsKey: where it is remembered that the app ended while the voice was loading or making its first sentence.
+    ///   Twice in a row is no accident (memory): then the iPhone's voice speaks until the user switches it on again
+    init(folder: String, attemptsKey: String? = nil) {
+        self.folder = folder
+        self.attemptsKey = attemptsKey
+        broken = !NaturalVoiceEngine.isComplete(folder) || attempts >= Self.maxAttempts
+    }
+
+    private static let maxAttempts = 2
+    private var attempts: Int {
+        get { attemptsKey.map { UserDefaults.standard.integer(forKey: $0) } ?? 0 }
+        set { if let attemptsKey { UserDefaults.standard.set(newValue, forKey: attemptsKey) } }
+    }
+
+    /// If the app does not survive this, the attempt stays on record
+    private func risky<T>(_ step: () -> T) -> T {
+        let before = attempts
+        attempts = before + 1
+        defer { attempts = before }
+        return step()
+    }
+
+    /// The user switched the voice on (again)
+    func retry() {
+        attempts = 0
+        lock.lock()
+        broken = !NaturalVoiceEngine.isComplete(folder)
+        lock.unlock()
+    }
+
+    /// The files are there and nothing has gone wrong since the app was started
+    var isUsable: Bool { lock.lock(); defer { lock.unlock() }; return !broken }
+
+    /// How long the last sentence was and how long it took to make – shown in Settings
+    var lastReport: (sound: TimeInterval, work: TimeInterval)? { lock.lock(); defer { lock.unlock() }; return report }
+
+    /// Load ahead, while the user is still speaking or Claude is still thinking
+    func prepare() {
+        guard isUsable else { return }
+        work.async { [self] in
+            _ = loaded()
+            releaseLater()
+        }
+    }
+
+    /// `done` runs on the main thread, with a WAV or nil; for a cancelled job it never runs
+    @discardableResult
+    func make(_ text: String, speed: Float, done: @escaping (Data?) -> Void) -> Job {
+        let job = Job()
+        work.async { [self] in
+            guard !job.isCancelled else { return }
+            let start = Date()
+            let sound = loaded().flatMap { engine in proven ? engine.speak(text, speed: speed) : risky { engine.speak(text, speed: speed) } }
+            if sound != nil, !proven {
+                proven = true
+                attempts = 0
+            }
+            let taken = Date().timeIntervalSince(start)
+            if let sound { note(sound: Double(sound.samples.count) / Double(sound.rate), work: taken) }
+            let wave = sound.map(NaturalVoiceEngine.wave)
+            releaseLater()
+            DispatchQueue.main.async { if !job.isCancelled { done(wave) } }
+        }
+        return job
+    }
+
+    /// Give the memory back (the iPhone is short of it)
+    func release() { work.async { [self] in engine = nil } }
+
+    private func note(sound: TimeInterval, work: TimeInterval) {
+        lock.lock()
+        report = (sound, work)
+        lock.unlock()
+    }
+
+    private func loaded() -> NaturalVoiceEngine? {
+        if let engine { return engine }
+        guard isUsable, Self.hasMemory else { return nil }
+        engine = risky { NaturalVoiceEngine(folder: folder, threads: Self.threads) }
+        if engine == nil {
+            lock.lock()
+            broken = true
+            lock.unlock()
+        }
+        return engine
+    }
+
+    private func releaseLater() {
+        releaseToken += 1
+        let token = releaseToken
+        work.asyncAfter(deadline: .now() + Self.idleSeconds) { [weak self] in
+            guard let self, self.releaseToken == token else { return }
+            self.engine = nil
+        }
+    }
+
+    private static var hasMemory: Bool {
+        #if os(iOS)
+        return os_proc_available_memory() > memoryNeeded
+        #else
+        return true
+        #endif
+    }
+}

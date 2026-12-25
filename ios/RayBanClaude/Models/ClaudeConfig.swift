@@ -59,6 +59,10 @@ struct ClaudeConfig: Codable, Equatable {
     var speechLanguage: String = ClaudeConfig.defaultLanguage
     /// Chosen iPhone system voice identifier (empty = best installed voice for the language)
     var systemVoiceId: String = ""
+    /// The app's own voice (Supertonic, on the iPhone) instead of the iPhone's, for Korean
+    var naturalVoice: Bool = true
+    /// Also for the interpretation in a meeting: more natural, but each sentence begins later
+    var naturalVoiceInterprets: Bool = false
     /// Automatically listen again after Claude's reply (hands-free with the glasses)
     var autoListen: Bool = true
     /// Wake word "Hey Claude" / "Claudi" – the app waits hands-free for you
@@ -137,6 +141,7 @@ struct ClaudeConfig: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, systemVoiceId, autoListen, wakeWordEnabled
+        case naturalVoice, naturalVoiceInterprets
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
@@ -292,6 +297,8 @@ extension ClaudeConfig {
         elevenLabsVoiceId = try c.decodeIfPresent(String.self, forKey: .elevenLabsVoiceId) ?? defaults.elevenLabsVoiceId
         speechLanguage = try c.decodeIfPresent(String.self, forKey: .speechLanguage) ?? defaults.speechLanguage
         systemVoiceId = try c.decodeIfPresent(String.self, forKey: .systemVoiceId) ?? defaults.systemVoiceId
+        naturalVoice = try c.decodeIfPresent(Bool.self, forKey: .naturalVoice) ?? defaults.naturalVoice
+        naturalVoiceInterprets = try c.decodeIfPresent(Bool.self, forKey: .naturalVoiceInterprets) ?? defaults.naturalVoiceInterprets
         autoListen = try c.decodeIfPresent(Bool.self, forKey: .autoListen) ?? defaults.autoListen
         wakeWordEnabled = try c.decodeIfPresent(Bool.self, forKey: .wakeWordEnabled) ?? defaults.wakeWordEnabled
         directModel = try c.decodeIfPresent(String.self, forKey: .directModel) ?? defaults.directModel

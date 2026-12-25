@@ -1,0 +1,191 @@
+import Foundation
+
+// Checks for the app's own voice, run by the build before the app is compiled:
+//   swiftc -import-objc-header Engine/Bridging-Header.h -I <engine>/include -L <engine>/lib -lsherpa-onnx-c-api \
+//          RayBanClaude/Services/KoreanReading.swift RayBanClaude/Services/NaturalVoice.swift \
+//          RayBanClaude/Services/MeetingTranscriber.swift RayBanClaude/Services/MeetingChunker.swift Checks/Voice/main.swift
+//   voice-checks [<folder with the voice> <sensevoice.onnx> <tokens.txt>]
+// Without arguments only the wording is checked. With them the real voice speaks and the meeting's recognition listens to it.
+
+var failures = 0
+
+func check(_ ok: Bool, _ what: String) {
+    print(ok ? "  ok    \(what)" : "  FAIL  \(what)")
+    if !ok { failures += 1 }
+}
+
+print("1. Figures, units and abbreviations as they are said")
+let readings: [(String, String)] = [
+    ("회사까지 자동차로 24분, 12.5km입니다.", "회사까지 자동차로 이십사분, 십이 점 오 킬로미터입니다."),
+    ("10ppm은 0.001%와 같습니다.", "십 피피엠은 영 점 영영일 퍼센트와 같습니다."),
+    ("ppm은 농도 단위예요.", "피피엠은 농도 단위예요."),
+    ("ISO 14001 심사는 1월 15일 오후 2시 30분이에요.", "아이에스오 만 사천일 심사는 일월 십오일 오후 두 시 삼십분이에요."),
+    ("ISO 45001:2018", "아이에스오 사만 오천일, 이천십팔"),
+    ("산업안전보건법 제38조제1항제2호", "산업안전보건법 제삼십팔조제일항제이호"),
+    ("제23조의2를 보세요.", "제이십삼조의이를 보세요."),
+    ("2026-12-25 14:30", "이천이십육년 십이월 이십오일 십사 시 삼십 분"),
+    ("9:00에 만나요", "아홉 시에 만나요"),
+    ("6월과 10월, 3개월", "유월과 시월, 삼 개월"),
+    ("직원 3명과 사과 20개", "직원 세 명과 사과 스무 개"),
+    ("21명, 120명", "스물한 명, 백이십 명"),
+    ("2시간 뒤, 24시간 안에", "두 시간 뒤, 이십사 시간 안에"),
+    ("1번째와 3번째", "첫 번째와 세 번째"),
+    ("3~5개", "세 개에서 다섯 개"),
+    ("10~20ppm", "십 피피엠에서 이십 피피엠"),
+    ("9~18시에 열어요", "아홉 시에서 십팔 시에 열어요"),
+    ("소음은 85dB(A) 이하", "소음은 팔십오 데시벨 이하"),
+    ("농도는 5mg/L, 속도는 60km/h", "농도는 리터당 오 밀리그램, 속도는 시속 육십 킬로미터"),
+    ("미세먼지 35㎍/㎥", "미세먼지 세제곱미터당 삼십오 마이크로그램"),
+    ("기온은 -5℃예요", "기온은 영하 오 도예요"),
+    ("매출은 1,234만 원", "매출은 천이백삼십사만 원"),
+    ("12만5000원", "십이만오천원"),
+    ("3억 2천만 원", "삼억 이천만 원"),
+    ("$50를 넘었어요", "오십 달러를 넘었어요"),
+    ("010-1234-5678", "공일공, 일이삼사, 오육칠팔"),
+    ("119에 신고하세요", "일일구에 신고하세요"),
+    ("12/25에 봐요. 1/2만 남았어요.", "십이월 이십오일에 봐요. 이분의 일만 남았어요."),
+    ("MSDS와 ESG, KOSHA 가이드", "엠에스디에스와 이에스지, 코샤 가이드"),
+    ("H2SO4와 CO2", "에이치 이에스오사와 씨오투"),
+    ("PM2.5 농도", "피엠 이 점 오 농도"),
+    ("면적은 25m²", "면적은 이십오 제곱미터"),
+    ("버전 2.1.0", "버전 이 점 일 점 영"),
+    ("차 3대가 있고 8대 위험요인이 있어요", "차 세 대가 있고 팔대 위험요인이 있어요"),
+    ("봉은사로 524로 안내해요", "봉은사로 오백이십사로 안내해요"),
+    ("3.2% 늘었고 1.5배예요", "삼 점 이 퍼센트 늘었고 일 점 오 배예요"),
+    ("“네”라고 하세요 🙂", "네 라고 하세요"),
+    ("Kakao 지도(회사)", "카카오 지도, 회사"),
+    ("3:2로 이겼어요", "삼 대 이로 이겼어요"),
+    ("https://a.kr/b?c=1 참고", "링크 참고"),
+    ("틀립니다. 기준은 500럭스예요.", "틀립니다. 기준은 오백럭스예요."),
+    ("문제 3개, 5달러, 제3장", "문제 세 개, 오 달러, 제삼 장"),
+    ("1대1로 만나요", "일대일로 만나요"),
+    ("네.", "네."),
+    ("", ""),
+]
+for (text, wanted) in readings {
+    let got = KoreanReading.spoken(text)
+    check(got == wanted, "\(text) → \(got)" + (got == wanted ? "" : "   (wanted: \(wanted))"))
+}
+
+print("2. Whatever comes in: nothing unsayable goes out, and nothing crashes")
+do {
+    let odd = ["12.", ".5", "1,2,3", "1,23", "99999999999999999999", "0", "00", "007", "-", "~", "3~", "~5개", "5대", "0시", "25:99", "100/0", "A", "a1b2c3",
+               "🙂🙂", "\u{0}", "제", "제3", "3제", "%", "1%%", "１２３", "½", "1e5", "((()))", String(repeating: "1", count: 300), String(repeating: "가나다 ", count: 400)]
+    check(odd.allSatisfy { text in !KoreanReading.spoken(text).contains { $0.isASCII && $0.isNumber } || text == "a1b2c3" || text == "1e5" }, "no figure is left over in odd input")
+    odd.forEach { _ = KoreanReading.pieces($0) }
+    check(KoreanReading.isKorean("카카오맵을 열었어요") && !KoreanReading.isKorean("Opening the map") && !KoreanReading.isKorean("123"), "another language is left to the iPhone's voice")
+}
+
+print("3. Pieces: the first one is short, nothing is lost")
+do {
+    let two = KoreanReading.pieces("거리는 12.5km예요. 지금 출발하면 9시에 도착해요! 갈까요?")
+    check(two == ["거리는 12.5km예요.", "지금 출발하면 9시에 도착해요!", "갈까요?"], "sentence by sentence (\(two))")
+    let long = "사업주는 근로자가 추락하거나 넘어질 위험이 있는 장소에서 작업을 할 때에는, 작업발판을 설치해야 하고, 그것이 어려우면 추락방호망을 설치하거나, 근로자에게 안전대를 착용하도록 해야 합니다."
+    let parts = KoreanReading.pieces(long)
+    check(parts.count >= 2 && parts.allSatisfy { $0.count <= KoreanReading.longPiece }, "a long sentence at its commas (\(parts.map(\.count)))")
+    check(parts.joined(separator: " ") == long, "and all of it is there")
+    let endless = String(repeating: "가나다라 ", count: 60)
+    check(KoreanReading.pieces(endless).joined(separator: " ") == endless.trimmingCharacters(in: .whitespaces), "without any mark: at spaces, nothing lost")
+    let memo = "준비물:\n- 안전모 3개\n- MSDS 사본\n\n1) 09:30 집합\n2) 현장 점검"
+    check(KoreanReading.pieces(memo).map(KoreanReading.spoken) == ["준비물", "안전모 세 개", "엠에스디에스 사본", "일, 아홉 시 삼십 분 집합", "이, 현장 점검"],
+          "a calendar note line by line (\(KoreanReading.pieces(memo).map(KoreanReading.spoken)))")
+    check(KoreanReading.pieces(" \n. ").isEmpty, "nothing to say is no piece")
+}
+
+func letters(_ text: String) -> String { String(text.filter { $0.isLetter || $0.isNumber }) }
+
+/// Steps from one text to the other, as a share of the first
+func difference(_ from: String, _ to: String) -> Double {
+    let a = Array(from), b = Array(to)
+    guard !a.isEmpty else { return b.isEmpty ? 0 : 1 }
+    var row = Array(0...b.count)
+    for i in 1...a.count {
+        var previous = row[0]
+        row[0] = i
+        for j in stride(from: 1, through: b.count, by: 1) {
+            let above = row[j]
+            row[j] = min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] == b[j - 1] ? 0 : 1))
+            previous = above
+        }
+    }
+    return Double(row[b.count]) / Double(a.count)
+}
+
+let arguments = CommandLine.arguments
+if arguments.count >= 4 {
+    print("4. The real voice, heard by the meeting's recognition")
+    check(NaturalVoiceEngine(folder: arguments[1] + "/missing", threads: 2) == nil, "without its files there is no voice (and no crash)")
+    guard let engine = NaturalVoiceEngine(folder: arguments[1], threads: 2),
+          let ear = MeetingTranscriber(model: arguments[2], tokens: arguments[3], language: "ko", threads: 2) else {
+        check(false, "voice and recognition load")
+        exit(1)
+    }
+    // Sentences without figures: the recognition writes figures its own way
+    let sentences = ["카카오내비로 안내를 시작할게요.", "이번 분기 매출은 지난해보다 늘었고, 다음 주 화요일까지 보고서를 보내 달라고 합니다.",
+                     "네, 듣고 있어요.", "회의듣기를 종료하고 요약을 저장했어요."]
+    for sentence in sentences {
+        let start = Date()
+        guard let sound = engine.speak(sentence, speed: 1) else { check(false, "it speaks: \(sentence)"); continue }
+        let work = Date().timeIntervalSince(start)
+        let seconds = Double(sound.samples.count) / Double(sound.rate)
+        let heard = ear.transcribe(NaturalVoiceEngine.resampled(sound, to: 16_000))
+        let off = difference(letters(sentence), letters(heard))
+        print(String(format: "        %.1f s of sound in %.1f s – ", seconds, work) + heard)
+        check(off <= 0.2, "understood: \(sentence) (\(Int(off * 100)) % off)")
+        check(seconds > 0.5 && seconds < Double(sentence.count) * 0.4, "at a normal pace")
+        check(abs(sound.samples.map(abs).max() ?? 0) <= 1 && NaturalVoiceEngine.loudness(sound.samples) > 0.05, "loud enough, not clipped")
+        let wave = NaturalVoiceEngine.wave(sound)
+        check(wave.count == 44 + sound.samples.count * 2 && wave.prefix(4) == Data("RIFF".utf8), "a sound file the iPhone can play")
+    }
+    for (text, part) in [("거리는 12.5km예요.", "킬로미터"), ("오후 2시 30분에 시작해요.", "분에 시작")] {
+        let heard = engine.speak(text, speed: 1).map { ear.transcribe(NaturalVoiceEngine.resampled($0, to: 16_000)) } ?? ""
+        check(letters(heard).contains(letters(part)), "\(text) → \(heard)")
+    }
+    let english = engine.speak("Thank you very much for your help today.", speed: 1).map { ear.transcribe(NaturalVoiceEngine.resampled($0, to: 16_000)) } ?? ""
+    check(english.lowercased().contains("thank you"), "an English sentence in between: \(english)")
+    check(engine.speak("会議を始めます", speed: 1) == nil, "another language is left to the iPhone's voice")
+    check(engine.speak("🙂", speed: 1) == nil, "nothing sayable gives no sound")
+
+    print("5. The voice as the app uses it: made in the background, the iPhone's voice steps in")
+    let voice = NaturalVoice(folder: arguments[1])
+    var got: [String] = []
+    func wait(_ seconds: TimeInterval, until done: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    }
+    voice.make("첫 번째 문장이에요.", speed: 1) { got.append($0 == nil ? "-" : "1") }
+    let dropped = voice.make("이 문장은 취소돼요.", speed: 1) { _ in got.append("dropped") }
+    dropped.cancel()
+    voice.make("두 번째 문장이에요.", speed: 1) { got.append($0 == nil ? "-" : "2") }
+    wait(60) { got.count >= 2 }
+    check(got == ["1", "2"], "in order, and a cancelled one never arrives (\(got))")
+    voice.release()
+    got = []
+    voice.make("다시 불러와요.", speed: 1) { got.append($0 == nil ? "-" : "3") }
+    wait(60) { !got.isEmpty }
+    check(got == ["3"], "after its memory was given back it loads again")
+    let key = "voice-checks-attempts"
+    UserDefaults.standard.set(1, forKey: key)
+    let second = NaturalVoice(folder: arguments[1], attemptsKey: key)
+    second.prepare()
+    got = []
+    second.make("시험이에요.", speed: 1) { got.append($0 == nil ? "-" : "4") }
+    wait(60) { !got.isEmpty }
+    check(got == ["4"] && UserDefaults.standard.integer(forKey: key) == 0, "one ended start is forgiven, and forgotten once it has spoken")
+    UserDefaults.standard.set(2, forKey: key)
+    let third = NaturalVoice(folder: arguments[1], attemptsKey: key)
+    check(!third.isUsable, "after two it stays quiet")
+    third.retry()
+    check(third.isUsable, "until the user switches it on again")
+    UserDefaults.standard.removeObject(forKey: key)
+    let none = NaturalVoice(folder: arguments[1] + "/missing")
+    got = []
+    none.make("없어요.", speed: 1) { got.append($0 == nil ? "-" : "?") }
+    wait(5) { !got.isEmpty }
+    check(got == ["-"] && !none.isUsable, "without its files it says so at once")
+} else {
+    print("4. (no voice given – the wording alone was checked)")
+}
+
+print(failures == 0 ? "All checks passed" : "\(failures) checks failed")
+exit(failures == 0 ? 0 : 1)

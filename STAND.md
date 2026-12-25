@@ -88,6 +88,14 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - While another app is in front iOS lets this app open nothing: a second route or video waits until the user comes back to this app.
 - Music or the Claude app was interrupted: the same time, then it gets the sound back. Not tested on real hardware yet.
 
+## The app's own voice (branch `claude/natural-voice`, 2026-12-25)
+- The user chose voice 1 (female) out of ten samples of Supertonic 3 and wants it instead of the iPhone's voice. It runs on the iPhone in the same sherpa-onnx as the meeting's recognition (`NaturalVoice.swift`), 145 MB more in the app, about 330 MB of memory while in use, given back after 90 s without a word or on a memory warning.
+- The model mumbles figures, units and abbreviations: `KoreanReading.swift` writes them as they are said before it gets them, and cuts long sentences at commas so that an answer begins soon. New unit or name read wrongly: add it there and to `ios/Checks/Voice/main.swift`.
+- Answers, notices and meeting tips use it. The interpretation in a meeting stays with the iPhone's voice (delay first; switch in Settings), the countdown before a photo always does.
+- The iPhone's voice steps in by itself: other languages, too little memory, no sound within 5 s, or two starts in a row in which the app ended. Settings → Language & Voice has the switch back, a sample and how long the last sentence took to make.
+- `ios/Engine/voice.sh` fetches the model (pinned by checksum). The project behind it was archived by Supertone in 2026-07. Model license OpenRAIL-M: its text is in the app (Settings → About) and has to stay with it.
+- Measured in the cloud only (2 threads, 8 steps): 1-3 s sentences in 0.7-1.1 s, 6 s in 1.6-1.9 s. Not tested on the iPhone yet: speed, memory beside the meeting's recognition, sound with a locked iPhone.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request – no continuous filming; a photo only when the question needs one.

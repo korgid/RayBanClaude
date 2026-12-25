@@ -187,6 +187,8 @@ final class AudioSessionManager {
     private static let glassesHintKey = "RayBanClaudeGlassesNameHint"
     private static let settleDelay: TimeInterval = 0.6
     private var sessionActive = false
+    /// The app has the sound right now: not given back, not taken by a call
+    var holdsSound: Bool { sessionActive && !interrupted }
     /// A call or another app has the audio – until it is given back, the app chooses no devices
     private var interrupted = false
 

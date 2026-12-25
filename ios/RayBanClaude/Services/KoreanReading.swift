@@ -1,0 +1,367 @@
+import Foundation
+
+/// Writes figures, units and foreign abbreviations the way they are said in Korean, for the app's own voice
+/// (`NaturalVoice`): given "12.5km" or "ISO 14001" as they stand it mumbles, given "십이 점 오 킬로미터" it reads them
+/// clearly (tried with the real model, 2026-12-25). The iPhone's own voice needs none of this.
+/// Every pattern has an example; try them at regex101.com (flavour: PCRE).
+enum KoreanReading {
+    static func spoken(_ text: String) -> String {
+        var out = text
+        for (from, to) in signs { out = out.replacingOccurrences(of: from, with: to) }
+        // "https://…", "a@b.kr"
+        out = replace(#"https?://\S+|www\.\S+"#, in: out) { _ in "링크" }
+        out = replace(#"[\w.+-]+@[\w-]+\.[\w.-]*\w"#, in: out) { _ in "메일 주소" }
+        out = lexicon(out)
+        out = codes(out)
+        out = phones(out)
+        out = datesAndTimes(out)
+        out = ranges(out)
+        out = numbers(out)
+        out = abbreviations(out)
+        return clean(out)
+    }
+
+    // MARK: Words
+
+    /// One character that stands for several
+    private static let signs: [(String, String)] = [
+        ("㎡", "m²"), ("㎥", "m³"), ("㎎", "mg"), ("㎍", "μg"), ("µ", "μ"), ("㎏", "kg"), ("㎞", "km"), ("㎝", "cm"), ("㎜", "mm"),
+        ("ℓ", "L"), ("㏈", "dB"), ("㎾", "kW"), ("㎐", "Hz"), ("㏊", "ha"), ("℃", "°C"), ("％", "%"), ("∼", "~"), ("〜", "~"), ("～", "~"),
+        ("−", "-"), ("–", "-"), ("—", ", "), ("㈜", "주식회사 "), ("(주)", "주식회사 "), ("㏙", "ppm"),
+    ]
+
+    /// Abbreviations and names that are not spelled letter by letter
+    private static let words: [(String, String)] = [
+        ("KOSHA", "코샤"), ("OSHA", "오샤"), ("NIOSH", "나이오시"), ("OHSAS", "오사스"), ("REACH", "리치"), ("RoHS", "로하스"),
+        ("CO2", "씨오투"), ("H2O", "에이치투오"), ("H2S", "에이치투에스"), ("SO2", "에스오투"), ("NO2", "엔오투"), ("O2", "오투"),
+        ("NOx", "녹스"), ("SOx", "속스"), ("A4", "에이포"), ("5G", "파이브지"), ("4K", "포케이"), ("LTE", "엘티이"),
+        ("KakaoNavi", "카카오내비"), ("KakaoMap", "카카오맵"), ("KakaoTalk", "카카오톡"), ("Kakao", "카카오"), ("YouTube", "유튜브"),
+        ("Claude", "클로드"), ("Meta", "메타"), ("Google", "구글"), ("Apple", "애플"), ("iPhone", "아이폰"), ("Siri", "시리"),
+        ("Datwyler", "댓와일러"), ("Bluetooth", "블루투스"), ("Wi-Fi", "와이파이"), ("WiFi", "와이파이"), ("Excel", "엑셀"),
+        ("PowerPoint", "파워포인트"), ("OK", "오케이"), ("vs", "대"), ("Dr.", "닥터 "), ("No.", "넘버 "),
+        ("ppm", "피피엠"), ("ppb", "피피비"), ("pH", "피에이치"),
+    ]
+
+    private static func lexicon(_ text: String) -> String {
+        guard hasLatin(text) else { return text }
+        return words.reduce(text) { out, word in
+            // Not inside a longer word: "Metal" is not "Meta". Units after a figure are left to `numbers`
+            let unit = word.0.hasPrefix("pp")
+            let before = unit ? #"(?<![A-Za-z0-9]|\d )"# : "(?<![A-Za-z0-9])"
+            let flags = word.0.count > 3 ? "(?i)" : ""
+            return replace(flags + before + NSRegularExpression.escapedPattern(for: word.0) + "(?![A-Za-z0-9])", in: out) { _ in word.1 }
+        }
+    }
+
+    private static let letterNames: [Character: String] = [
+        "A": "에이", "B": "비", "C": "씨", "D": "디", "E": "이", "F": "에프", "G": "지", "H": "에이치", "I": "아이", "J": "제이",
+        "K": "케이", "L": "엘", "M": "엠", "N": "엔", "O": "오", "P": "피", "Q": "큐", "R": "알", "S": "에스", "T": "티",
+        "U": "유", "V": "브이", "W": "더블유", "X": "엑스", "Y": "와이", "Z": "제트",
+    ]
+
+    private static func spell(_ letters: String) -> String {
+        letters.map { letterNames[Character($0.uppercased())] ?? String($0) }.joined()
+    }
+
+    /// Formulas and part numbers with figures among the letters: "H2SO4", "CH4", "KS-A12"
+    private static func codes(_ text: String) -> String {
+        guard hasLatin(text) else { return text }
+        // "H2SO4", "PM10", "PM2.5"
+        return replace(#"(?<![A-Za-z0-9])([A-Z][A-Za-z]{0,3})-?(\d+(?:\.\d+)?)([A-Za-z][A-Za-z0-9]*)?(?![A-Za-z0-9])"#, in: text) { part in
+            let tail = part[3].map { $0.isNumber ? digits(String($0), zero: "영") : spell(String($0)) }.joined()
+            return spell(part[1]) + " " + sino(part[2]) + tail
+        }
+    }
+
+    /// Capitals are spelled ("ESG", "MSDS"), other foreign words stay as they are
+    private static func abbreviations(_ text: String) -> String {
+        guard hasLatin(text) else { return text }
+        // "ESG", "B동", but not "Hello"
+        return replace(#"(?<![A-Za-z])[A-Z]{1,6}(?![A-Za-z])"#, in: text) { spell($0[0]) }
+    }
+
+    // MARK: Phone numbers, dates, times
+
+    private static func phones(_ text: String) -> String {
+        // "010-1234-5678", "02-123-4567", "1588-1234"
+        replace(#"(?<![\d-])(?:0\d{1,2}-\d{3,4}-\d{4}|1[5-9]\d{2}-\d{4})(?![\d-])"#, in: text) { part in
+            part[0].split(separator: "-").map { digits(String($0), zero: "공") }.joined(separator: ", ")
+        }
+    }
+
+    private static func datesAndTimes(_ text: String) -> String {
+        // "2026-12-25", "2026.12.25.", "2026/12/25"
+        var out = replace(#"(?<!\d)((?:19|20)\d{2})([-./])\s?(1[0-2]|0?[1-9])\2\s?(3[01]|[12]\d|0?[1-9])(?!\d)"#, in: text) { part in
+            sino(part[1]) + "년 " + month(Int(part[3]) ?? 1) + "월 " + sino(plain(part[4])) + "일"
+        }
+        // "14:30", "9:05"
+        out = replace(#"(?<![\d:])(2[0-4]|1\d|0?\d):([0-5]\d)(?::[0-5]\d)?(?![\d:])"#, in: out) { part in
+            let minutes = Int(part[2]) ?? 0
+            return hour(Int(part[1]) ?? 0) + " 시" + (minutes == 0 ? "" : " " + sino(String(minutes)) + " 분")
+        }
+        // "3:2"
+        out = replace(#"(?<![\d:])(\d{1,2}):(\d{1,2})(?![\d:])"#, in: out) { sino($0[1]) + " 대 " + sino($0[2]) }
+        // "12/25" is a day, "1/2" a half
+        out = replace(#"(?<![\d/.])(\d{1,2})/(\d{1,2})(?![\d/.])"#, in: out) { part in
+            guard let first = Int(part[1]), let second = Int(part[2]), first > 0, second > 0 else { return part[0] }
+            if first <= 12, (13...31).contains(second) { return month(first) + "월 " + sino(String(second)) + "일" }
+            return first < second ? sino(String(second)) + "분의 " + sino(String(first)) : sino(String(first)) + ", " + sino(String(second))
+        }
+        return out
+    }
+
+    /// 유월 and 시월 are the two months that are not said like their figure
+    private static func month(_ number: Int) -> String {
+        number == 6 ? "유" : number == 10 ? "시" : sino(String(number))
+    }
+
+    private static func hour(_ number: Int) -> String {
+        (1...12).contains(number) ? native(number) : sino(String(number))
+    }
+
+    // MARK: Figures
+
+    private static let figure = #"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"#
+
+    /// What is said before and after the figure: "60km/h" is "시속 육십 킬로미터", "5mg/L" is "리터당 오 밀리그램"
+    private static let units: [(String, before: String, after: String)] = [
+        ("km/h", "시속 ", "킬로미터"), ("m/s", "초속 ", "미터"),
+        ("mg/m³", "세제곱미터당 ", "밀리그램"), ("mg/m3", "세제곱미터당 ", "밀리그램"),
+        ("μg/m³", "세제곱미터당 ", "마이크로그램"), ("μg/m3", "세제곱미터당 ", "마이크로그램"), ("ug/m3", "세제곱미터당 ", "마이크로그램"),
+        ("mg/L", "리터당 ", "밀리그램"), ("mg/kg", "킬로그램당 ", "밀리그램"), ("g/L", "리터당 ", "그램"), ("μg/L", "리터당 ", "마이크로그램"),
+        ("kg/h", "시간당 ", "킬로그램"), ("m³/h", "시간당 ", "세제곱미터"), ("kWh", "", "킬로와트시"), ("MWh", "", "메가와트시"),
+        ("kcal", "", "킬로칼로리"), ("dB(A)", "", "데시벨"), ("dB", "", "데시벨"), ("ppm", "", "피피엠"), ("ppb", "", "피피비"),
+        ("%p", "", "퍼센트포인트"), ("%", "", "퍼센트"), ("°C", "", "도"), ("°F", "화씨 ", "도"), ("°", "", "도"),
+        ("km²", "", "제곱킬로미터"), ("m²", "", "제곱미터"), ("m2", "", "제곱미터"), ("m³", "", "세제곱미터"), ("m3", "", "세제곱미터"),
+        ("cm²", "", "제곱센티미터"), ("ha", "", "헥타르"),
+        ("km", "", "킬로미터"), ("cm", "", "센티미터"), ("mm", "", "밀리미터"), ("μm", "", "마이크로미터"), ("nm", "", "나노미터"), ("m", "", "미터"),
+        ("kg", "", "킬로그램"), ("mg", "", "밀리그램"), ("μg", "", "마이크로그램"), ("ng", "", "나노그램"), ("g", "", "그램"), ("t", "", "톤"),
+        ("mL", "", "밀리리터"), ("ml", "", "밀리리터"), ("L", "", "리터"), ("l", "", "리터"),
+        ("MPa", "", "메가파스칼"), ("kPa", "", "킬로파스칼"), ("Pa", "", "파스칼"), ("bar", "", "바"), ("psi", "", "피에스아이"),
+        ("kW", "", "킬로와트"), ("MW", "", "메가와트"), ("W", "", "와트"), ("kV", "", "킬로볼트"), ("mA", "", "밀리암페어"),
+        ("GHz", "", "기가헤르츠"), ("MHz", "", "메가헤르츠"), ("kHz", "", "킬로헤르츠"), ("Hz", "", "헤르츠"), ("lux", "", "럭스"),
+        ("GB", "", "기가바이트"), ("MB", "", "메가바이트"), ("KB", "", "킬로바이트"), ("TB", "", "테라바이트"),
+    ]
+
+    /// Counted with 하나, 둘, 셋: "3명" is "세 명". Longer ones first, "3개월" is no "3개"
+    private static let nativeCounters = ["시간", "번째", "사람", "가지", "군데", "켤레", "송이", "조각", "문장", "글자", "마리", "그릇", "방울",
+                                         "명", "개", "곳", "잔", "병", "장", "권", "살", "배", "건", "줄", "쌍", "벌", "통", "달", "채", "척", "끼", "시", "대"]
+    /// Begin like a counter but are counted with 일, 이, 삼
+    private static let sinoCounters = ["개월", "개년", "시그마", "시설", "배럴", "장애", "대비", "달러", "권역", "건물", "병동", "통신"]
+
+    private static let unitPattern = units.map(\.0).sorted { $0.count > $1.count }.map { unit in
+        NSRegularExpression.escapedPattern(for: unit) + (unit.last?.isLetter == true ? "(?![A-Za-z²³/])" : "")
+    }.joined(separator: "|")
+    private static let counterPattern = (sinoCounters + nativeCounters).joined(separator: "|")
+
+    /// "3~5개" → "세 개에서 다섯 개", "30-40%" stays a pair as well
+    private static func ranges(_ text: String) -> String {
+        // "10~20ppm", "3개~5개", "1.5 ~ 2배", "9~18시"
+        let pattern = "(?<![\\d.,])(\(figure))\\s?(\(unitPattern)|[가-힣]{1,2})?\\s?~\\s?(\(figure))(\\s?(?:\(unitPattern))|[가-힣]{1,2})?"
+        return replace(pattern, in: text) { part in
+            let last = part[4].trimmingCharacters(in: .whitespaces)
+            // Only what counts something belongs to both figures: "3~5는" has none
+            let shared = units.contains { $0.0 == last } ? last
+                : (nativeCounters + sinoCounters + ["월", "일", "년", "분", "초", "층", "회", "차", "원", "도", "주"]).first { last.hasPrefix($0) } ?? ""
+            let unit = part[2].isEmpty ? shared : part[2]
+            return part[1] + unit + "에서 " + part[3] + part[4]
+        }
+    }
+
+    private static func numbers(_ text: String) -> String {
+        // "2.1.0", "4.1.2": every part on its own
+        var out = replace(#"(?<![\d.])\d+(?:\.\d+){2,}(?![\d])"#, in: text) { part in
+            part[0].split(separator: ".").map { sino(String($0)) }.joined(separator: " 점 ")
+        }
+        // "$5", "₩1,000"
+        for (sign, name) in [("\\$", "달러"), ("₩", "원"), ("€", "유로"), ("¥", "엔")] {
+            out = replace("\(sign)\\s?(\(figure))((?:\\s?[천만억조])*)", in: out) { sino($0[1]) + $0[2] + " " + name }
+        }
+        // "119에 신고"
+        out = replace(#"(?<![\d.,])(112|119|114)(?=[에로을를]|$)"#, in: out) { digits($0[1], zero: "공") }
+        let pattern = "((?<![가-힣])제\\s?)?((?<![\\w가-힣)])[-+±])?(\(figure))(?:\\s?(\(unitPattern))|\\s?(\(counterPattern)))?"
+        return replace(pattern, in: out) { part in
+            let ordinal = part[1], sign = part[2], number = part[3], unit = part[4], counter = part[5]
+            var before = ordinal
+            if sign == "-" { before += unit == "°C" ? "영하 " : "마이너스 " }
+            if sign == "+" { before += "플러스 " }
+            if sign == "±" { before += "플러스마이너스 " }
+            if let known = units.first(where: { $0.0 == unit }) {
+                return known.before + before + sino(number) + " " + known.after
+            }
+            if !counter.isEmpty {
+                return before + (ordinal.isEmpty ? counted(number, by: counter) : sino(number)) + " " + counter
+            }
+            return before + sino(number)
+        } following: { rest, part in
+            // "3대를" are three machines, "8대 위험요인" the eight big ones
+            guard part[5] == "대" else { return nil }
+            let machines = rest.first.map { "가를는은도와로.,!?".contains($0) } ?? true
+            return machines ? nil : part[1] + sino(part[3]) + "대"
+        } special: { rest, part in
+            // "6월", "10월"
+            guard part[4].isEmpty, part[5].isEmpty, rest.first == "월", let number = Int(part[3]), number == 6 || number == 10 else { return nil }
+            return month(number)
+        }
+    }
+
+    private static func counted(_ number: String, by counter: String) -> String {
+        guard nativeCounters.contains(counter), let value = Int(number.replacingOccurrences(of: ",", with: "")), value > 0 else { return sino(number) }
+        switch counter {
+        case "시": return hour(value)
+        case "시간": return value < 20 ? native(value) : sino(number)
+        case "번째": return value == 1 ? "첫" : value < 100 ? native(value) : sino(number)
+        default: return value < 100 ? native(value) : sino(number)
+        }
+    }
+
+    private static let digitNames = ["영", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"]
+
+    private static func digits(_ text: String, zero: String) -> String {
+        text.compactMap(\.wholeNumberValue).map { $0 == 0 ? zero : digitNames[$0] }.joined()
+    }
+
+    /// "05" → "5"
+    private static func plain(_ text: String) -> String { String(Int(text) ?? 0) }
+
+    /// 일, 이, 삼: "12.05" → "십이 점 영오"
+    static func sino(_ text: String) -> String {
+        let parts = text.replacingOccurrences(of: ",", with: "").split(separator: ".", maxSplits: 1).map(String.init)
+        guard let whole = parts.first else { return text }
+        let spoken: String
+        if let value = Int(whole), whole.count <= 16, whole == "0" || !whole.hasPrefix("0") || whole.count == 2 {
+            spoken = sino(value)
+        } else {
+            spoken = digits(whole, zero: "공")
+        }
+        return parts.count == 2 ? spoken + " 점 " + digits(parts[1], zero: "영") : spoken
+    }
+
+    private static func sino(_ value: Int) -> String {
+        guard value > 0 else { return "영" }
+        var rest = value
+        var groups: [String] = []
+        for name in ["", "만", "억", "조"] where rest > 0 {
+            let group = rest % 10_000
+            rest /= 10_000
+            guard group > 0 else { continue }
+            // 14001 is "만 사천일", not "일만 사천일"
+            groups.insert((group == 1 && name == "만" ? "" : thousands(group)) + name, at: 0)
+        }
+        return groups.joined(separator: " ")
+    }
+
+    private static func thousands(_ value: Int) -> String {
+        [(1_000, "천"), (100, "백"), (10, "십"), (1, "")].map { size, name in
+            let digit = value / size % 10
+            if digit == 0 { return "" }
+            return (digit == 1 && size > 1 ? "" : digitNames[digit]) + name
+        }.joined()
+    }
+
+    /// 한, 두, 세 … 아흔아홉, as said before what is counted
+    private static func native(_ value: Int) -> String {
+        guard (1..<100).contains(value) else { return sino(value) }
+        if value == 20 { return "스무" }
+        let tens = ["", "열", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔"][value / 10]
+        return tens + ["", "한", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉"][value % 10]
+    }
+
+    // MARK: The rest
+
+    /// Only what the voice can say stays: letters, figures and the marks that make pauses
+    private static func clean(_ text: String) -> String {
+        var out = text
+        for (from, to) in [("&", " 앤드 "), ("+", " 더하기 "), ("=", "는 "), ("×", " 곱하기 "), ("→", ", "), ("·", ", "), (";", ", "), ("…", ". "),
+                           ("(", ", "), (")", ", "), ("[", ", "), ("]", ", "), (":", ", "), ("\n", ". "), ("/", " "), ("|", ", ")] {
+            out = out.replacingOccurrences(of: from, with: to)
+        }
+        out = String(String.UnicodeScalarView(out.unicodeScalars.map { scalar in
+            (0xAC00...0xD7A3).contains(scalar.value) || (scalar.isASCII && CharacterSet.alphanumerics.contains(scalar)) || " .,!?'".unicodeScalars.contains(scalar) ? scalar : " "
+        }))
+        out = replace(#"\s+"#, in: out) { _ in " " }
+        out = replace(#"\s+([.,!?])"#, in: out) { $0[1] }
+        // ",." and ",,": one mark is enough, the stronger one
+        out = replace(#"[.,!?](?:\s?[.,!?])+"#, in: out) { part in part[0].first { "!?".contains($0) }.map(String.init) ?? (part[0].contains(".") ? "." : ",") }
+        return replace(#"^[\s.,]+|[\s,]+$"#, in: out) { _ in "" }
+    }
+
+    /// Something that can be said: at least one Korean syllable (another language stays with the iPhone's voice)
+    static func isKorean(_ text: String) -> Bool {
+        let letters = text.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+        let hangul = letters.filter { (0xAC00...0xD7A3).contains($0.value) }.count
+        return hangul > 0 && hangul * 2 >= letters.count
+    }
+
+    /// Nothing but the plain alphabet, and letters in it
+    static func isEnglish(_ text: String) -> Bool {
+        let letters = text.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+        return !letters.isEmpty && letters.allSatisfy(\.isASCII)
+    }
+
+    /// Whole sentences, long ones at a comma: a piece has to be finished before it can be heard, so a short first
+    /// piece is what makes an answer begin soon
+    static func pieces(_ text: String) -> [String] {
+        // The end of a sentence is followed by a space: "12.5" and "제1항.제2호" are none
+        let marked = replace(#"([.!?。…]["'”’)]?)\s+|\n+"#, in: text) { $0[1] + "\u{1}" }
+        return marked.split(separator: "\u{1}").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { piece in piece.contains { $0.isLetter || $0.isNumber } }
+            .flatMap(shorter)
+    }
+
+    static let longPiece = 60
+    private static let shortestPiece = 12
+
+    private static func shorter(_ sentence: String) -> [String] {
+        var rest = Substring(sentence)
+        var out: [String] = []
+        while rest.count > longPiece {
+            let window = rest.prefix(longPiece)
+            let commas = window.indices.filter { index in
+                window[index] == "," && window.distance(from: window.startIndex, to: index) >= shortestPiece
+                    && rest.index(after: index) < rest.endIndex && rest[rest.index(after: index)] == " "
+            }
+            // No comma: whole up to twice the length, then at a space
+            guard let cut = commas.last ?? (rest.count > 2 * longPiece ? window.lastIndex(of: " ") : nil) else { break }
+            out.append(String(rest[...cut]).trimmingCharacters(in: .whitespaces))
+            rest = rest[rest.index(after: cut)...]
+        }
+        let last = rest.trimmingCharacters(in: .whitespaces)
+        return last.isEmpty ? out : out + [last]
+    }
+
+    private static func hasLatin(_ text: String) -> Bool { text.unicodeScalars.contains { $0.isASCII && CharacterSet.letters.contains($0) } }
+
+    // MARK: Patterns
+
+    private static var compiled: [String: NSRegularExpression] = [:]
+    private static let lock = NSLock()
+
+    private static func expression(_ pattern: String) -> NSRegularExpression? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let known = compiled[pattern] { return known }
+        let made = try? NSRegularExpression(pattern: pattern)
+        compiled[pattern] = made
+        return made
+    }
+
+    /// Every hit is replaced by what `with` makes of its parts (0 = all of it; a part that is missing is empty).
+    /// `following` and `special` may decide otherwise, knowing what comes after the hit
+    private static func replace(_ pattern: String, in text: String, with: ([String]) -> String,
+                                following: ((Substring, [String]) -> String?)? = nil,
+                                special: ((Substring, [String]) -> String?)? = nil) -> String {
+        guard let expression = expression(pattern) else { return text }
+        var out = ""
+        var position = text.startIndex
+        for hit in expression.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let range = Range(hit.range, in: text), range.lowerBound >= position else { continue }
+            let parts = (0..<hit.numberOfRanges).map { index in Range(hit.range(at: index), in: text).map { String(text[$0]) } ?? "" }
+            let rest = text[range.upperBound...]
+            out += text[position..<range.lowerBound]
+            out += following?(rest, parts) ?? special?(rest, parts) ?? with(parts)
+            position = range.upperBound
+        }
+        return out + text[position...]
+    }
+}

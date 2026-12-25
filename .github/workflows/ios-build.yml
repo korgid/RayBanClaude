@@ -75,6 +75,27 @@ jobs:
             RayBanClaude/Resources/MeetingModel/sensevoice.int8.onnx RayBanClaude/Resources/MeetingModel/sensevoice-tokens.txt \
             Engine/out/samples/ko.wav
 
+      - name: The app's own voice (from the cache when it is there)
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ios/RayBanClaude/Resources/VoiceModel
+          key: voice-model-${{ hashFiles('ios/Engine/voice.sh') }}
+
+      - name: Fetch the voice
+        working-directory: ios
+        run: bash Engine/voice.sh
+
+      - name: Checks for the app's own voice (it speaks, the meeting's recognition listens)
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 -O -import-objc-header Engine/Bridging-Header.h -I Engine/out/include \
+            -L Engine/out/mac -lsherpa-onnx-c-api -Xlinker -rpath -Xlinker "$PWD/Engine/out/mac" \
+            RayBanClaude/Services/KoreanReading.swift RayBanClaude/Services/NaturalVoice.swift \
+            RayBanClaude/Services/MeetingChunker.swift RayBanClaude/Services/MeetingTranscriber.swift \
+            Checks/Voice/main.swift -o "$RUNNER_TEMP/voice-checks"
+          DYLD_LIBRARY_PATH="$PWD/Engine/out/mac" "$RUNNER_TEMP/voice-checks" RayBanClaude/Resources/VoiceModel \
+            RayBanClaude/Resources/MeetingModel/sensevoice.int8.onnx RayBanClaude/Resources/MeetingModel/sensevoice-tokens.txt
+
       - name: Checks for the calendar (days, new entries, Google calendar, addresses)
         working-directory: ios
         run: |
@@ -168,9 +189,13 @@ jobs:
             build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
 
-      - name: The model for the meeting listening is in the app
+      - name: The models for the meeting listening and the voice are in the app
         working-directory: ios
         run: |
+          app=build/Build/Products/Release-iphoneos/RayBanClaude.app
+          for file in duration.onnx text.onnx estimator.onnx vocoder.onnx tts.json indexer.bin voices.bin LICENSE.txt; do
+            ls -l "$app/supertonic-$file"
+          done
           ls -l build/Build/Products/Release-iphoneos/RayBanClaude.app/sensevoice.int8.onnx \
                 build/Build/Products/Release-iphoneos/RayBanClaude.app/sensevoice-tokens.txt
 

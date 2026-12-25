@@ -9,3 +9,8 @@ void SherpaOnnxAcceptWaveformOffline(const void *stream, int32_t rate, const flo
 void SherpaOnnxDecodeOfflineStream(const void *recognizer, const void *stream) {}
 const void *SherpaOnnxGetOfflineStreamResult(const void *stream) { return 0; }
 void SherpaOnnxDestroyOfflineRecognizerResult(const void *result) {}
+// The app's own voice: not there either, the simulator speaks with the iPhone's
+const void *SherpaOnnxCreateOfflineTts(const void *config) { return 0; }
+void SherpaOnnxDestroyOfflineTts(const void *tts) {}
+const void *SherpaOnnxOfflineTtsGenerateWithConfig(const void *tts, const char *text, const void *config, void *callback, void *arg) { return 0; }
+void SherpaOnnxDestroyOfflineTtsGeneratedAudio(const void *audio) {}

@@ -120,16 +120,16 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - "이번 달 요금 얼마야" is answered without the API.
 - At most 2 web searches per answer, and the instruction asks for one only when the answer depends on something that changes. Estimated cost: a question 0.5-2.5 cents, with one search about 4-6.
 - Questions about law or translation do not switch the camera on unless something in view is meant (`VisionIntent.asksForKnowledge`).
-- Not compiled on a Mac yet and no real answer of the weather service seen yet: the user asked not to build an installation file for now.
+- Compiled on a Mac (run 51851025633). Not tested on the iPhone yet.
 
 ## One tone: every sentence ends in ~요 (branch `claude/own-app-first`, 2026-12-26)
 - The user's wish: everything the app says ends in "~요", never in "~니다" - answers, notices, meeting tips, interpretation, summaries, Siri.
 - Fixed sentences are written that way; the instructions to the model ask for it; `PoliteStyle.swift` turns formal endings of a generated text round just before it is spoken or shown. Text in quotation marks stays as it is, and so does what the app reads out itself (entries, notes, reminders) and the text of a KakaoTalk message. A word whose stem is not certain stays formal.
-- Checks: `ios/Checks/Polite/main.swift`; it also looks through all Swift files for a formal sentence, so a new one fails the build. Not compiled on a Mac and not heard on the iPhone yet.
+- Checks: `ios/Checks/Polite/main.swift`; it also looks through all Swift files for a formal sentence, so a new one fails the build. Compiled on a Mac (run 51851025633, build 202612260705); not heard on the iPhone yet.
 
 ## Names: 민자 and 동구 (branch `claude/own-app-first`, 2026-12-26)
 - The user's names: "시리야, 민자" = this app (before "기능듣기"), "시리야, 동구" = the voice conversation of the Claude app (the user's own shortcut, before "듣기시작"). They replace the names in the sections above.
-- The user makes a shortcut "민자"; so this app registers no phrase of the name alone (two of the same name), only "민자야", "민자 듣기", "민자 질문" and so on. "민자" is one of three `INAlternativeAppNames` (three is Apple's limit); "기능듣기" still works through the entry "기능". None of it tried on the iPhone.
+- The user makes a shortcut "민자"; so this app registers no phrase of the name alone (two of the same name), only "민자야", "민자 듣기", "민자 질문" and so on. "민자" is one of three `INAlternativeAppNames` (three is Apple's limit); "기능듣기" still works through the entry "기능". The user confirmed on 2026-12-26 that "시리야, 민자" and "시리야, 동구" work with the own shortcuts; the rest is not tried on the iPhone.
 - Both names can be changed in Settings → Names (`NamesSection.swift`, `CallNames.swift`): commands, wake word in a meeting, texts, the instruction to the model and the shortcut that is run all follow. What Siri listens for cannot be set by an app: phrases are fixed when the app is built, and the older "Add to Siri" way is reported broken since iOS 18. A button opens the shortcut (`shortcuts://open-shortcut?name=`) with the new name copied.
 - A stored "듣기시작" becomes "동구" once. When the shortcut does not exist under its new name, the former one is run at once and from then on first (`TalkHandoff.shortcut`), until it is renamed.
 - "민자야, …" in front of a command is cut off (not "민자 고속도로"), "민자" alone is answered. "동구", "동구 불러 줘" and "동구랑 대화할래" open the Claude app; 동구 is also a district, so "동구 날씨", "동구로 가자" and "동구" as the answer to a question stay places.

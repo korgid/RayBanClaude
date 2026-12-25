@@ -13,6 +13,7 @@ typealias Device = ListeningPlanner.Device
 let glasses = Device(id: "g", kind: .glasses)
 let car = Device(id: "c", kind: .car)
 let carPlay = Device(id: "cp", kind: .car)
+let speaker = Device(id: "s", kind: .speaker)
 let buds = Device(id: "b", kind: .headset)
 let phone = Device(id: "p", kind: .phone)
 
@@ -23,16 +24,37 @@ do {
     }
     for current in [nil, phone, car, glasses] {
         let now = current?.id ?? "nothing"
-        check(target([phone, glasses, car], current, .car) == car, "car and glasses, now \(now): the car first")
+        check(target([phone, glasses, car], current, .automatic) == car, "car and glasses, now \(now): the car first")
         check(target([phone, car, glasses], current, .glasses) == glasses, "car and glasses, now \(now), glasses wanted")
-        check(target([phone, glasses], current == car ? nil : current, .car) == glasses, "glasses without a car, now \(now)")
+        check(target([phone, glasses], current == car ? nil : current, .automatic) == glasses, "glasses without a car, now \(now)")
+        check(target([phone, glasses, car], current, .other) == car, "car and glasses, now \(now), other device wanted")
     }
-    check(target([phone, glasses, car, carPlay], carPlay, .car) == carPlay, "CarPlay and car Bluetooth: no jumping between the two")
-    check(target([phone, glasses, buds], buds, .car) == glasses, "glasses before earphones, as before")
+    for current in [nil, phone, speaker, glasses] {
+        let now = current?.id ?? "nothing"
+        check(target([phone, glasses, speaker], current, .automatic) == glasses, "speaker and glasses, now \(now): the glasses first")
+        check(target([phone, glasses, speaker], current, .other) == speaker, "speaker and glasses, now \(now), speaker wanted")
+        check(target([phone, glasses, speaker], current, .glasses) == glasses, "speaker and glasses, now \(now), glasses wanted")
+    }
+    check(target([phone, glasses, buds], buds, .other) == buds, "earphones wanted")
+    check(target([phone, glasses, speaker, car], speaker, .other) == speaker, "two other devices: no jumping between them")
+    check(target([phone, glasses, speaker, car], glasses, .other) == car, "two other devices: the car before the speaker")
+    check(target([phone, glasses], glasses, .other) == glasses, "other device wanted but gone: glasses")
+    check(target([phone, glasses, car, carPlay], carPlay, .automatic) == carPlay, "CarPlay and car Bluetooth: no jumping between the two")
+    check(target([phone, glasses, buds], buds, .automatic) == glasses, "glasses before earphones, as before")
     check(target([phone, car], car, .glasses) == car, "glasses wanted but not there: stay on the car")
     check(target([phone, car], phone, .glasses) == car, "glasses wanted but not there: car instead of the iPhone")
-    check(target([phone, buds], phone, .car) == buds && target([phone, buds, car], buds, .car) == buds, "earphones without glasses, as before")
-    check(target([phone], phone, .glasses) == nil && target([], nil, .car) == nil, "nothing connected: leave it to iOS")
+    check(target([phone, speaker], phone, .automatic) == speaker, "only a speaker: speaker")
+    check(target([phone, buds], phone, .automatic) == buds && target([phone, buds, car], buds, .automatic) == buds, "earphones without glasses, as before")
+    check(target([phone], phone, .glasses) == nil && target([phone], phone, .other) == nil && target([], nil, .automatic) == nil, "nothing connected: leave it to iOS")
+}
+
+do {
+    print("What the button shows")
+    func shown(_ place: ListeningPlace, _ all: [Device]) -> ListeningPlace { ListeningPlanner.shown(place: place, available: all) }
+    check(shown(.automatic, [phone, glasses]) == .glasses && shown(.automatic, []) == .glasses, "nothing chosen, no car: glasses")
+    check(shown(.automatic, [phone, glasses, speaker]) == .glasses, "nothing chosen, speaker connected: glasses")
+    check(shown(.automatic, [phone, glasses, car]) == .other, "nothing chosen, in the car: other device")
+    check(shown(.glasses, [phone, glasses, car]) == .glasses && shown(.other, [phone, glasses, speaker]) == .other, "chosen: the choice")
 }
 
 do {
@@ -40,24 +62,30 @@ do {
     for name in ["KIA MOTORS", "My Car", "K5", "HYUNDAI", "Genesis", "BMW 12345", "MB Bluetooth", "CAR MULTIMEDIA", "내 차", ""] {
         check(ListeningPlanner.kindOfVoiceDevice(name: name) == .car, "car: “\(name)”")
     }
-    for name in ["AirPods Pro", "레오냐의 AirPods", "Galaxy Buds2 Pro", "WH-1000XM5", "Jabra Elite", "Shokz OpenRun"] {
+    for name in ["JBL Flip 6", "Marshall Emberton II", "Bose SoundLink Mini", "Bluetooth Speaker", "거실 스피커", "SRS-XB13", "브리츠 BZ"] {
+        check(ListeningPlanner.kindOfVoiceDevice(name: name) == .speaker, "speaker: “\(name)”")
+    }
+    for name in ["Bose QC45", "AirPods Pro", "레오냐의 AirPods", "Galaxy Buds2 Pro", "WH-1000XM5", "Jabra Elite", "Shokz OpenRun"] {
         check(ListeningPlanner.kindOfVoiceDevice(name: name) == .headset, "headset: “\(name)”")
     }
 }
 
 do {
-    print("Every ride starts with the car")
+    print("How long a choice counts")
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     func place(_ stored: ListeningPlace?, _ ago: TimeInterval?) -> ListeningPlace {
         ListeningPlanner.place(stored: stored, lastUsed: ago.map { now.addingTimeInterval(-$0) }, now: now)
     }
-    check(place(nil, nil) == .car && place(.glasses, nil) == .car, "nothing chosen yet")
-    check(place(.glasses, 0) == .glasses && place(.glasses, 59 * 60) == .glasses, "chosen on this ride")
-    check(place(.glasses, 60 * 60) == .car && place(.glasses, 86_400) == .car, "chosen on an earlier ride")
-    check(place(.glasses, -600) == .car, "clock was set back")
-    check(place(.car, 0) == .car, "car chosen")
-    check(ListeningPlanner.rideIsOver(available: [phone, glasses]), "glasses there, car gone")
-    check(!ListeningPlanner.rideIsOver(available: [phone]) && !ListeningPlanner.rideIsOver(available: [phone, glasses, car]), "list not complete yet, or still in the car")
+    check(place(nil, nil) == .automatic && place(.glasses, nil) == .automatic, "nothing chosen yet")
+    for choice in [ListeningPlace.glasses, .other] {
+        check(place(choice, 0) == choice && place(choice, 59 * 60) == choice, "just used: \(choice)")
+        check(place(choice, 60 * 60) == .automatic && place(choice, 86_400) == .automatic, "an hour or a day unused: \(choice) is over")
+        check(place(choice, -600) == .automatic, "clock was set back: \(choice) is over")
+    }
+    check(ListeningPlace(rawValue: "car") == nil, "a choice stored by an older version counts as none")
+    check(ListeningPlanner.choiceIsOver(available: [phone, glasses]), "glasses there, the other device gone")
+    check(!ListeningPlanner.choiceIsOver(available: [phone]) && !ListeningPlanner.choiceIsOver(available: [phone, glasses, car])
+          && !ListeningPlanner.choiceIsOver(available: [phone, glasses, speaker]), "list not complete yet, or the other device still there")
 }
 
 do {
@@ -68,12 +96,15 @@ do {
         check(ListeningPlanner.command(in: text) == .glasses, "glasses: \(text)")
     }
     for text in ["차로 듣기", "차로 들을게", "차량으로 듣기", "자동차로 들려줘", "다시 차로 들려 줘", "차 스피커로 들려줘", "소리를 차로 바꿔 줘", "차에서 듣기",
-                 "listen on the car", "switch to the car"] {
-        check(ListeningPlanner.command(in: text) == .car, "car: \(text)")
+                 "listen on the car", "switch to the car",
+                 "블루투스로 듣기", "블루투스로 바꿔 줘", "다른 블루투스로 전환해 줘", "블루투스 스피커로 듣기", "스피커로 바꿔 줘", "스피커로 들려줘", "다른 기기로 들을게",
+                 "이어폰으로 듣기", "소리를 스피커로 돌려줘", "listen on the speaker", "switch to bluetooth"] {
+        check(ListeningPlanner.command(in: text) == .other, "other device: \(text)")
     }
     for text in ["", "안경", "안경으로 사진 찍어 줘", "안경이 안 들려", "안경 소리가 왜 안 나와", "차로 가는 길 들려 줘", "차로 바꿔 줘", "차로 얼마나 걸려",
                  "차에서 듣기 좋은 노래 틀어 줘", "안경으로 듣기 좋은 음악 추천해 줘", "안경으로 듣기 말고 차로 듣기", "회의 듣기 시작", "안경으로 듣지 마",
-                 "차량 점검 기록 들려줘", "기차로 바꿔 줘", "안경 배터리 알려 줘"] {
+                 "차량 점검 기록 들려줘", "기차로 바꿔 줘", "안경 배터리 알려 줘", "블루투스", "블루투스 꺼 줘", "스피커 추천해 줘",
+                 "블루투스 스피커 어떤 게 좋아", "이어폰으로 듣기 좋은 노래"] {
         check(ListeningPlanner.command(in: text) == nil, "for Claude: \(text)")
     }
 }

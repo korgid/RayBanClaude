@@ -44,13 +44,13 @@ final class AudioSessionManager {
         try session.setActive(true)
         sessionActive = true
         interrupted = false
-        if place == .glasses { UserDefaults.standard.set(Date(), forKey: Self.placeUsedKey) }
+        if place != .automatic { UserDefaults.standard.set(Date(), forKey: Self.placeUsedKey) }
         routeToBluetoothMicIfAvailable()
         recheckRouteSoon()
     }
 
-    /// Order for microphone and speaker: Ray-Ban Meta → other Bluetooth headset → iPhone.
-    /// With a car connected the car comes first, until the user asks for the glasses (`choose`).
+    /// Order for microphone and speaker: Ray-Ban Meta → other Bluetooth device → iPhone.
+    /// With a car connected the car comes first. The user can choose the glasses or the other device (`choose`).
     /// With Bluetooth voice connections (HFP), the speaker automatically follows the microphone.
     func routeToBluetoothMicIfAvailable() {
         let session = AVAudioSession.sharedInstance()
@@ -74,18 +74,23 @@ final class AudioSessionManager {
         setPreferred(port, in: session)
     }
 
-    // MARK: - Car or glasses
+    // MARK: - Glasses or another Bluetooth device
 
     private static let placeKey = "RayBanClaudeListeningPlace"
     private static let placeUsedKey = "RayBanClaudeListeningPlaceUsed"
     /// The choice changed or has run out (called on the main thread)
     var onPlaceChanged: (() -> Void)?
 
-    /// Where the user wants to hear the app in the car – every ride starts with the car
+    /// Where the user wants to hear the app; without a choice a car comes first, otherwise the glasses
     var place: ListeningPlace {
         let defaults = UserDefaults.standard
         return ListeningPlanner.place(stored: defaults.string(forKey: Self.placeKey).flatMap(ListeningPlace.init(rawValue:)),
                                       lastUsed: defaults.object(forKey: Self.placeUsedKey) as? Date, now: Date())
+    }
+
+    /// For the button: always one of the two
+    var shownPlace: ListeningPlace {
+        ListeningPlanner.shown(place: place, available: (AVAudioSession.sharedInstance().availableInputs ?? []).map(device))
     }
 
     enum SwitchResult {
@@ -94,7 +99,7 @@ final class AudioSessionManager {
         /// Nothing is open right now: it counts from the next conversation on
         case stored
         case glassesMissing
-        case carMissing
+        case otherMissing
         /// A meeting is heard through the iPhone microphone; the choice counts afterwards
         case afterMeeting
     }
@@ -108,7 +113,7 @@ final class AudioSessionManager {
         let kinds = (AVAudioSession.sharedInstance().availableInputs ?? []).map { device($0).kind }
         // What is not there cannot be chosen – the old choice stays
         if wanted == .glasses, !kinds.contains(.glasses) { return .glassesMissing }
-        if wanted == .car, !kinds.contains(.car) { return .carMissing }
+        if wanted == .other, !kinds.contains(where: \.isOther) { return .otherMissing }
         store(wanted)
         routeToBluetoothMicIfAvailable()
         return .selected
@@ -195,7 +200,7 @@ final class AudioSessionManager {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay) { [weak self] in
             guard let self, self.sessionActive, !self.interrupted else { return }
             let around = (AVAudioSession.sharedInstance().availableInputs ?? []).map(self.device)
-            if self.place == .glasses, ListeningPlanner.rideIsOver(available: around) { self.store(.car) }
+            if self.place != .automatic, ListeningPlanner.choiceIsOver(available: around) { self.store(.automatic) }
             self.routeToBluetoothMicIfAvailable()
         }
     }
@@ -206,9 +211,9 @@ final class AudioSessionManager {
         let route = session.currentRoute
         if meetingMic { return nil } // the iPhone microphone is wanted there
         if route.inputs.contains(where: isGlasses) { return nil }
-        if let car = route.inputs.first(where: { device($0).kind == .car }), (session.availableInputs ?? []).contains(where: isGlasses) {
-            return tr("Sound is on the car (\(car.portName)). Say “listen on the glasses” to switch.",
-                      "차(\(car.portName))로 들려 드려요. “안경으로 듣기”라고 하면 안경으로 바뀌어요.")
+        if let other = route.inputs.first(where: { device($0).kind.isOther }), (session.availableInputs ?? []).contains(where: isGlasses) {
+            return tr("Sound is on \(other.portName). Say “listen on the glasses” to switch.",
+                      "다른 블루투스 기기(\(other.portName))로 들려 드려요. “안경으로 듣기”라고 하면 안경으로 바뀌어요.")
         }
         let outputs = route.outputs.map(\.portName).joined(separator: ", ")
         let around = (session.availableInputs ?? []).filter { $0.portType != .builtInMic }.map(\.portName)
@@ -254,8 +259,8 @@ final class AudioSessionManager {
         let route = AVAudioSession.sharedInstance().currentRoute
         guard let input = route.inputs.first else { return "–" }
         if isGlasses(input) { return tr("Glasses (\(input.portName))", "안경 (\(input.portName))") }
-        if device(input).kind == .car { return tr("Car (\(input.portName))", "차 (\(input.portName))") }
-        return Self.isBluetooth(input) ? input.portName : "iPhone"
+        if device(input).kind.isOther { return tr("Bluetooth (\(input.portName))", "블루투스 (\(input.portName))") }
+        return "iPhone"
     }
 
     func deactivate() {
@@ -279,9 +284,10 @@ final class AudioSessionManager {
               let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
         // Between conversations the app holds nothing – then routes are none of its business
         guard sessionActive, !interrupted else { return }
-        // Glasses or car (back), one of them gone, or route changed externally → back to the wanted device
+        // Glasses or another device (back), one of them gone, or route changed externally → back to the wanted device
         if [.newDeviceAvailable, .oldDeviceUnavailable, .override, .routeConfigurationChange].contains(reason) {
             routeToBluetoothMicIfAvailable()
+            DispatchQueue.main.async { [weak self] in self?.onPlaceChanged?() }
         }
     }
 

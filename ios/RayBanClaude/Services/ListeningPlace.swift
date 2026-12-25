@@ -1,19 +1,25 @@
 import Foundation
 
-/// Where the user wants to hear the app while a car is connected
+/// Where the user wants to hear the app: the Meta glasses, or any other Bluetooth device (car, speaker, earphones)
 enum ListeningPlace: String {
-    case car
+    /// Nothing chosen: a car comes first, otherwise the glasses
+    case automatic
     case glasses
+    case other
 }
 
-/// Decisions about car and glasses, kept apart from the iPhone's audio system so that the build can check them
-/// (ios/Checks/Listening).
+/// Decisions about the glasses and other Bluetooth devices, kept apart from the iPhone's audio system so that the build
+/// can check them (ios/Checks/Listening).
 enum ListeningPlanner {
     enum Kind: Equatable {
         case glasses
         case car
+        case speaker
         case headset
         case phone
+
+        /// A Bluetooth device that is not the glasses
+        var isOther: Bool { self == .car || self == .speaker || self == .headset }
     }
 
     struct Device: Equatable {
@@ -21,16 +27,19 @@ enum ListeningPlanner {
         let kind: Kind
     }
 
-    /// iOS does not tell an app whether a Bluetooth voice device is a car. Everything that is neither the glasses nor
-    /// named like something worn on the head counts as one: cars carry any name ("KIA MOTORS", "My Car", "K5").
+    /// iOS does not tell an app what a Bluetooth voice device is. Everything that is not named like something worn on
+    /// the head or like a speaker counts as a car: cars carry any name ("KIA MOTORS", "My Car", "K5").
     static func kindOfVoiceDevice(name: String) -> Kind {
         let lowered = name.lowercased()
-        return headsetWords.contains { lowered.contains($0) } ? .headset : .car
+        if headsetWords.contains(where: { lowered.contains($0) }) { return .headset }
+        return speakerWords.contains { lowered.contains($0) } ? .speaker : .car
     }
 
     private static let headsetWords = ["airpods", "에어팟", "buds", "버즈", "beats", "headphone", "헤드폰", "earphone", "이어폰", "earbud",
-                                       "headset", "헤드셋", "wh-", "wf-", "bose", "jabra", "qcy", "soundcore", "shokz", "openrun",
+                                       "headset", "헤드셋", "wh-", "wf-", "bose qc", "quietcomfort", "jabra", "qcy", "soundcore", "shokz", "openrun",
                                        "aftershokz", "plantronics", "sennheiser", "tws", "hearing", "보청기"]
+    private static let speakerWords = ["speaker", "스피커", "jbl", "marshall", "soundlink", "bose", "boombox", "ue boom", "megaboom", "wonderboom",
+                                       "srs-", "homepod", "soundbar", "사운드바", "harman", "britz", "브리츠", "bang", "beosound", "sonos", "echo", "stanmore", "emberton"]
 
     /// The device that has to be selected; nil = leave it to iOS.
     /// - Parameter available: everything that can be chosen now, `current`: what iOS uses right now
@@ -38,47 +47,64 @@ enum ListeningPlanner {
         let glasses = available.first { $0.kind == .glasses }
         let car = available.first { $0.kind == .car }
         if let glasses {
-            // In the car the car comes first, until the user asks for the glasses
-            if let car, place == .car { return current?.kind == .car ? current : car }
-            return glasses
+            switch place {
+            case .glasses: return glasses
+            // In the car the car comes first; a speaker or earphones only when the user asks for them
+            case .automatic: return car == nil ? glasses : current?.kind == .car ? current : car
+            case .other: return other(available: available, current: current) ?? glasses
+            }
         }
         if let current, current.kind != .phone { return current }
-        return car ?? available.first { $0.kind == .headset }
+        return other(available: available, current: nil)
     }
 
-    /// Every ride starts with the car: a choice for the glasses ends when it has not been used for this long
-    /// (the app sleeps between two conversations and does not see the car leave)
+    /// The other device in use, otherwise car before speaker before earphones
+    private static func other(available: [Device], current: Device?) -> Device? {
+        if let current, current.kind.isOther { return current }
+        return [Kind.car, .speaker, .headset].lazy.compactMap { kind in available.first { $0.kind == kind } }.first
+    }
+
+    /// A choice ends when it has not been used for this long (the app sleeps between two conversations and does not see
+    /// the car leave)
     static let choiceLifetime: TimeInterval = 60 * 60
 
     static func place(stored: ListeningPlace?, lastUsed: Date?, now: Date) -> ListeningPlace {
-        guard stored == .glasses, let lastUsed else { return .car }
+        guard let stored, let lastUsed else { return .automatic }
         let age = now.timeIntervalSince(lastUsed)
-        return age >= 0 && age < choiceLifetime ? .glasses : .car
+        return age >= 0 && age < choiceLifetime ? stored : .automatic
     }
 
-    /// The glasses are connected and no car is: the ride is over
-    static func rideIsOver(available: [Device]) -> Bool {
-        available.contains { $0.kind == .glasses } && !available.contains { $0.kind == .car }
+    /// The glasses are connected and nothing else is: there is nothing left to choose between
+    static func choiceIsOver(available: [Device]) -> Bool {
+        available.contains { $0.kind == .glasses } && !available.contains { $0.kind.isOther }
+    }
+
+    /// What the button shows, and what one tap turns around: glasses or other device
+    static func shown(place: ListeningPlace, available: [Device]) -> ListeningPlace {
+        guard place == .automatic else { return place }
+        return available.contains { $0.kind == .car } ? .other : .glasses
     }
 
     // MARK: - Voice command
 
-    /// "안경으로 듣기", "소리 안경으로 바꿔 줘", "차로 들을게", "listen on the glasses" – the whole sentence has to be the command;
+    /// "안경으로 듣기", "블루투스로 바꿔 줘", "스피커로 듣기", "차로 들을게", "listen on the glasses" – the whole sentence has to be the command;
     /// "차로 가는 길 들려 줘" or "안경으로 사진 찍어 줘" are questions for Claude.
     static func command(in text: String) -> ListeningPlace? {
         let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
         if matches(compact, "^\(lead)안경(스피커)?(으로|로|에서|쪽으로)?\(filler)(\(listen)|\(change))$") { return .glasses }
-        if matches(compact, "^\(lead)\(car)(스피커)?(으로|로|에서|쪽으로)?\(filler)\(listen)$") { return .car }
+        if matches(compact, "^\(lead)\(car)(스피커)?(으로|로|에서|쪽으로)?\(filler)\(listen)$") { return .other }
+        if matches(compact, "^\(lead)\(device)(으로|로|에서|쪽으로)?\(filler)(\(listen)|\(change))$") { return .other }
         // "차로 바꿔 줘" alone may mean a route by car – with "소리" it is about the sound
-        if compact.contains("소리"), matches(compact, "^\(lead)\(car)(스피커)?(으로|로|쪽으로)?\(filler)\(change)$") { return .car }
+        if compact.contains("소리"), matches(compact, "^\(lead)\(car)(스피커)?(으로|로|쪽으로)?\(filler)\(change)$") { return .other }
         if matches(compact, "^(listen|switch|sound|play)(back)?(to|on|through|over)?(the|my)?glasses$") { return .glasses }
-        if matches(compact, "^(listen|switch|sound|play)(back)?(to|on|through|over)?(the|my)?car(speakers?)?$") { return .car }
+        if matches(compact, "^(listen|switch|sound|play)(back)?(to|on|through|over)?(the|my|other)*(car|bluetooth|speaker|device|headphones|earphones)(speakers?|device)?$") { return .other }
         return nil
     }
 
     private static let lead = "(이제|그럼|그냥|다시|지금부터|앞으로|나는|나|소리를|소리는|소리|음성을|음성은|음성)*"
     private static let filler = "(다시|계속|이제|그냥|좀|소리를|소리가|소리|음성을|음성)*"
     private static let car = "(자동차|차량|차안|차)"
+    private static let device = "(다른|딴)?(블루투스|스피커|기기|장치|이어폰|헤드폰|헤드셋|에어팟|버즈)(스피커|기기|장치|이어폰|헤드폰|헤드셋)?"
     private static let listen = "(듣기(로)?(시작)?(해줘요?|해주세요|바꿔줘요?|바꿔주세요|전환|전환해줘요?|할게요?|모드)?|듣자|듣고싶어요?|듣게해줘요?|들을게요?|들을래요?|들을거야|들려줘요?|들려주세요|들어줘요?)"
     private static let change = "(바꿔|바꿔줘요?|바꿔주세요|바꿀게요?|전환|전환해줘요?|전환해주세요|돌려줘요?|돌려주세요|연결해줘요?|연결해주세요|나오게해줘요?|나오게해주세요|보내줘요?|보내주세요)"
 

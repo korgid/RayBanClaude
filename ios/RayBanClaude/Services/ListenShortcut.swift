@@ -75,10 +75,10 @@ struct AskIntent: AppIntent {
     }
 }
 
-/// "안경으로 듣기": in the car, move the app from the car to the glasses and listen at once.
+/// "안경으로 듣기": move the app from the car or another Bluetooth device to the glasses and listen at once.
 struct ListenOnGlassesIntent: AppIntent {
     static let title: LocalizedStringResource = "안경으로 듣기"
-    static let description = IntentDescription("차에 연결돼 있어도 안경으로 듣고 말해요. 바로 듣기 시작해요.")
+    static let description = IntentDescription("차나 다른 블루투스 기기에 연결돼 있어도 안경으로 듣고 말해요. 바로 듣기 시작해요.")
     static let openAppWhenRun = true
 
     @MainActor
@@ -89,15 +89,15 @@ struct ListenOnGlassesIntent: AppIntent {
     }
 }
 
-/// "차로 듣기": back to the car.
+/// "블루투스로 듣기": to the car, speaker or earphones. The type keeps its name, so shortcuts made with it go on working.
 struct ListenOnCarIntent: AppIntent {
-    static let title: LocalizedStringResource = "차로 듣기"
-    static let description = IntentDescription("다시 차의 스피커와 마이크로 듣고 말해요. 바로 듣기 시작해요.")
+    static let title: LocalizedStringResource = "블루투스로 듣기"
+    static let description = IntentDescription("차, 스피커 같은 다른 블루투스 기기로 듣고 말해요. 바로 듣기 시작해요.")
     static let openAppWhenRun = true
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        AudioSessionManager.shared.choose(.car)
+        AudioSessionManager.shared.choose(.other)
         ShortcutBridge.shared.requestListening()
         return .result()
     }
@@ -169,11 +169,12 @@ struct ClaudeShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: ListenOnCarIntent(),
             phrases: [
+                "\(.applicationName) 블루투스로 듣기",
                 "\(.applicationName) 차로 듣기",
                 "\(.applicationName) 차로 들을게",
             ],
-            shortTitle: "차로 듣기",
-            systemImageName: "car.fill"
+            shortTitle: "블루투스로 듣기",
+            systemImageName: "hifispeaker"
         )
         AppShortcut(
             intent: PrepareIntent(),

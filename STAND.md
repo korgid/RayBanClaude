@@ -23,6 +23,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 
 ## Only four functions (branch `claude/functions-only`, 2026-12-25)
 - The user's choice after trying both: the Claude app holds conversations and reads the Google calendar; this app keeps routes (with home/work), meeting listening, photos, and the change between car and glasses. YouTube stays until the user has decided (`AppFeatures.youTube`).
+- The change is between the glasses and any other Bluetooth device, not only a car (user, 2026-12-25): "안경으로 듣기" / "블루투스로 듣기" / "스피커로 듣기" / "차로 듣기". Without a choice a car comes first, otherwise the glasses; a choice for either side ends after an hour without use or when the other device is gone. A speaker without a microphone (no hands-free profile) cannot be chosen: iOS does not offer it to an app. The section "Car, glasses and phone calls" describes the older version.
 - `AppFeatures.essentialsOnly` (in `MeetingCommands.swift`) filters tools and actions, `DirectClaudeClient.essentials` is the shorter instruction. Everything else is still in the code; `false` brings it back. Data already on the iPhone (notes, memory) is not deleted and stays visible in Settings.
 
 ## Functions only, conversations in the Claude app (branch `claude/functions-only`, 2026-12-24)

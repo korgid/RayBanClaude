@@ -13,6 +13,8 @@ enum FunctionTap {
     case routeElsewhere
     case routeToEvent
     case meeting
+    /// Live translation: speech in another language into Korean, nothing else
+    case interpret
     case photoWithGlasses
     case photoFromLibrary
     case listeningPlace
@@ -33,7 +35,7 @@ struct SideMenu: View {
     @State private var openGroups: Set<FunctionGroup> = DemoMode.showOtherGroups ? [.meeting, .photo, .youTube] : [.route]
     @State private var functionsShown = true
 
-    private enum FunctionGroup { case route, meeting, photo, youTube }
+    private enum FunctionGroup { case route, meeting, interpret, photo, youTube }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -84,9 +86,14 @@ struct SideMenu: View {
         }
         if AppFeatures.meetingListening {
             group(.meeting, icon: "waveform.badge.mic", color: .hudGold, title: tr("Meeting listening", "회의듣기")) {
-                child(viewModel.meetingActive ? "stop.circle" : "play.circle",
-                      viewModel.meetingActive ? tr("End", "끝내기") : tr("Start", "시작")) { onTap(.meeting) }
+                child(viewModel.meetingActive && !viewModel.interpretingOnly ? "stop.circle" : "play.circle",
+                      viewModel.meetingActive && !viewModel.interpretingOnly ? tr("End", "끝내기") : tr("Start", "시작")) { onTap(.meeting) }
                 child("doc.text", tr("Records", "회의 기록")) { onTap(.open(.meetings)) }
+            }
+            group(.interpret, icon: "globe", color: .hudGold, title: tr("Live translation", "실시간 번역")) {
+                child(viewModel.interpretingOnly ? "stop.circle" : "play.circle",
+                      viewModel.interpretingOnly ? tr("End", "끝내기") : tr("Start", "시작")) { onTap(.interpret) }
+                child("doc.text", tr("Records", "번역 기록")) { onTap(.open(.meetings)) }
             }
         }
         group(.photo, icon: "camera", color: .hudViolet, title: tr("Photos", "사진 분석")) {

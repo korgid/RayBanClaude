@@ -43,11 +43,30 @@ enum MeetingCommands {
 
     /// "회의듣기 종료", "회의 끝내 줘", "브리핑 그만", "stop the meeting" – a meeting word and a stop word, in a short command.
     /// A long sentence that happens to contain both is talk, not a command.
-    static func asksToStop(_ text: String) -> Bool {
+    /// - Parameter interpreting: live translation runs - then "실시간 번역 종료" / "통역 끝" end it as well. In a
+    ///   meeting these words stay talk ("번역 끝났어요" is something people say about a document).
+    static func asksToStop(_ text: String) -> Bool { asksToStop(text, interpreting: false) }
+
+    static func asksToStop(_ text: String, interpreting: Bool) -> Bool {
         let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
         guard !compact.isEmpty, compact.count <= maxCommandLetters else { return false }
-        return meetingWords.contains { compact.contains($0) } && stopWords.contains { compact.contains($0) }
+        let named = meetingWords.contains { compact.contains($0) } || (interpreting && interpretWords.contains { compact.contains($0) })
+        return named && stopWords.contains { compact.contains($0) }
     }
+
+    private static let interpretWords = ["통역", "번역", "interpret", "translat"]
+
+    /// "실시간 번역 시작", "통역 시작", "실시간 통역": only interpretation, without explanations and checks.
+    /// "이거 번역해 줘" is a question for Claude, not this command - it needs a start word or the bare name.
+    static func asksToInterpret(_ text: String) -> Bool {
+        let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+        guard !compact.isEmpty, compact.count <= maxCommandLetters, !stopWords.contains(where: { compact.contains($0) }) else { return false }
+        guard interpretWords.contains(where: { compact.contains($0) }) else { return false }
+        return interpretStartWords.contains { compact.contains($0) } || interpretAlone.contains(compact)
+    }
+
+    private static let interpretStartWords = ["시작", "켜", "start", "begin"]
+    private static let interpretAlone = ["실시간번역", "실시간통역", "통역모드", "번역모드", "동시통역"]
 
     private static let maxCommandLetters = 20
 

@@ -254,6 +254,7 @@ struct ContentView: View {
             example("calendar", tr("Calendar", "구글 일정"), tr("“Take me to my next appointment”", "“다음 일정 장소로 안내해 줘”"))
             if AppFeatures.meetingListening {
                 example("waveform.badge.mic", tr("Meeting listening", "회의듣기"), tr("“Start listening to the meeting”", "“회의듣기 시작”"))
+                example("globe", tr("Live translation", "실시간 번역"), tr("“Start live translation”", "“실시간 번역 시작”"))
             }
             example("camera", tr("Photos", "사진 분석"), tr("“What is this?”", "“이게 뭐야?”"))
             if AppFeatures.youTube {
@@ -336,7 +337,10 @@ struct ContentView: View {
                 fieldFocused = true
             }
         case .meeting:
-            if viewModel.meetingActive { viewModel.stopMeeting() } else { viewModel.notice = viewModel.startMeeting() }
+            // The other one is running: it is not ended by the wrong button, the notice says what runs
+            if viewModel.meetingActive, !viewModel.interpretingOnly { viewModel.stopMeeting() } else { viewModel.notice = viewModel.startMeeting() }
+        case .interpret:
+            if viewModel.interpretingOnly { viewModel.stopMeeting() } else { viewModel.notice = viewModel.startMeeting(interpretOnly: true) }
         case .photoWithGlasses:
             send(tr("Take a photo and explain what this is.", "사진 찍어서 이게 뭔지 설명해 줘."))
         case .photoFromLibrary:
@@ -370,8 +374,10 @@ struct ContentView: View {
             } label: { roundIcon("location") }
                 .accessibilityLabel(tr("Directions", "길 안내"))
             if AppFeatures.meetingListening {
-                Button { run(.meeting) } label: { roundIcon("waveform.badge.mic", on: viewModel.meetingActive) }
-                    .accessibilityLabel(viewModel.meetingActive ? tr("End meeting listening", "회의듣기 끝내기") : tr("Start meeting listening", "회의듣기 시작"))
+                Button { run(.meeting) } label: { roundIcon("waveform.badge.mic", on: viewModel.meetingActive && !viewModel.interpretingOnly) }
+                    .accessibilityLabel(viewModel.meetingActive && !viewModel.interpretingOnly ? tr("End meeting listening", "회의듣기 끝내기") : tr("Start meeting listening", "회의듣기 시작"))
+                Button { run(.interpret) } label: { roundIcon("globe", on: viewModel.interpretingOnly) }
+                    .accessibilityLabel(viewModel.interpretingOnly ? tr("End live translation", "실시간 번역 끝내기") : tr("Start live translation", "실시간 번역 시작"))
             }
             Menu {
                 Button { run(.photoWithGlasses) } label: { Label(tr("Take one and explain it", "찍어서 설명 듣기"), systemImage: "eyeglasses") }
@@ -552,10 +558,10 @@ struct ContentView: View {
     private var meetingBanner: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Image(systemName: "waveform.badge.mic").foregroundStyle(Color.hudGold)
-                Text(viewModel.usesKorean
-                     ? "회의듣기 중 · 받아쓴 말 \(viewModel.meetingHeardCount)개"
-                     : "Meeting briefing · \(viewModel.meetingHeardCount) pieces heard")
+                Image(systemName: viewModel.interpretingOnly ? "globe" : "waveform.badge.mic").foregroundStyle(Color.hudGold)
+                Text(viewModel.interpretingOnly
+                     ? tr("Live translation · \(viewModel.meetingHeardCount) pieces heard", "실시간 번역 중 · 받아쓴 말 \(viewModel.meetingHeardCount)개")
+                     : tr("Meeting listening · \(viewModel.meetingHeardCount) pieces heard", "회의듣기 중 · 받아쓴 말 \(viewModel.meetingHeardCount)개"))
                     .font(.hudMono(11, weight: .medium))
                     .foregroundStyle(Color.hudInk)
                 Spacer()

@@ -100,6 +100,8 @@ final class SessionViewModel: ObservableObject {
     /// Diary, interests, study, words and inspection notes
     let notebook = NotebookStore(persistent: !DemoMode.isActive)
     @Published private(set) var meetingActive = false
+    /// The running listening is the live translation (interpretation only), not a meeting
+    @Published private(set) var interpretingOnly = false
     /// Shown in the meeting banner, so it is visible that the app really hears the meeting
     @Published private(set) var meetingHeardCount = 0
     @Published private(set) var meetingLastHeard = ""
@@ -655,14 +657,17 @@ final class SessionViewModel: ObservableObject {
 
     /// Starts listening to the meeting. Returns a sentence about what happened.
     @discardableResult
-    func startMeeting() -> String {
+    /// - Parameter interpretOnly: live translation - speech in another language is put into Korean and nothing else
+    func startMeeting(interpretOnly: Bool = false) -> String {
         guard AppFeatures.meetingListening else { return tr("Meeting listening is switched off in this version.", "이 버전에서는 회의듣기를 꺼 두었어요.") }
         let korean = usesKorean
         guard config.hasDirectKey else {
-            return korean ? "회의듣기에는 Anthropic API 키가 필요해요." : "The meeting briefing needs an Anthropic API key."
+            return korean ? "회의듣기와 실시간 번역에는 Anthropic API 키가 필요해요." : "Meeting listening and live translation need an Anthropic API key."
         }
         guard !meeting.isActive else {
-            return korean ? "회의듣기가 이미 진행 중이에요." : "The meeting briefing is already running."
+            return interpretingOnly
+                ? tr("Live translation is running. End it first.", "실시간 번역 중이에요. 먼저 끝내 주세요.")
+                : tr("Meeting listening is running. End it first.", "회의듣기 중이에요. 먼저 끝내 주세요.")
         }
         // The user's decision: meeting speech never goes to Apple's servers. Without on-device transcription
         // there is no meeting listening
@@ -674,6 +679,8 @@ final class SessionViewModel: ObservableObject {
         wakeFromPowerSave() // otherwise the next change of a setting would switch the microphone off again
         soundHold.givenBack()
         meeting.korean = korean
+        meeting.interpretOnly = interpretOnly
+        interpretingOnly = interpretOnly
         meeting.start()
         meetingActive = true
         meetingHeardCount = 0
@@ -689,8 +696,10 @@ final class SessionViewModel: ObservableObject {
         AudioSessionManager.shared.beside = false
         AudioSessionManager.shared.meetingMic = true
         speechManager.meetingMode = true
+        // Live translation: short pieces from the first word on, so that the Korean follows the speaker closely
+        if interpretOnly { speechManager.setMeetingQuick(true) }
         // No explanation at the start (user, 2026-12-25): one short sound as soon as the microphone really delivers
-        let text = korean ? "회의듣기를 시작했어요." : "Meeting listening started."
+        let text = interpretOnly ? tr("Live translation started.", "실시간 번역을 시작했어요.") : tr("Meeting listening started.", "회의듣기를 시작했어요.")
         meetingChimed = false
         Task { [weak self] in
             for _ in 0..<Self.startChimeChecks {
@@ -730,15 +739,19 @@ final class SessionViewModel: ObservableObject {
         meetingActive = false
         let record = meeting.stop()
         if !isProcessing, !speechManager.isSpeaking, !speechManager.isTakingCommand { goIdle() }
+        let interpreted = interpretingOnly
+        interpretingOnly = false
         guard var record else {
             return korean ? "진행 중인 회의듣기가 없어요." : "No meeting briefing is running."
         }
         record.diagnostics = meetingLog
+        record.interpretOnly = interpreted ? true : nil
+        let name = interpreted ? tr("Live translation", "실시간 번역") : tr("Meeting listening", "회의듣기")
         meetingStore.save(record)
         guard record.heardSomething else {
             let text = korean
-                ? "회의듣기를 끝냈어요. 받아쓴 말이 없었어요. 이유는 설정의 회의 기록에 진단으로 남겼어요."
-                : "Meeting briefing ended. Nothing was written down; the record under Settings says why."
+                ? "\(name)을 끝냈어요. 받아쓴 말이 없었어요. 이유는 설정의 회의 기록에 진단으로 남겼어요."
+                : "\(name) ended. Nothing was written down; the record under Settings says why."
             transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
             return text
         }
@@ -758,8 +771,8 @@ final class SessionViewModel: ObservableObject {
             self.meetingStore.save(await self.meeting.respaced(complete))
         }
         let text = korean
-            ? "회의듣기를 끝냈어요. \(minutes)분 분량의 기록을 저장했고, 요약은 곧 추가돼요. 설정의 회의 기록에서 볼 수 있어요."
-            : "Meeting briefing ended. The \(minutes)-minute record is saved; the summary follows shortly (Settings → Meeting records)."
+            ? "\(name)을 끝냈어요. \(minutes)분 분량의 기록을 저장했고, 요약은 곧 추가돼요. 설정의 회의 기록에서 볼 수 있어요."
+            : "\(name) ended. The \(minutes)-minute record is saved; the summary follows shortly (Settings → Meeting records)."
         transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
         return text
     }
@@ -780,7 +793,7 @@ final class SessionViewModel: ObservableObject {
         recentWhispers.removeAll { Date().timeIntervalSince($0.time) > Self.whisperEchoWindow }
         guard !MeetingCommands.isEcho(text, of: recentWhispers.flatMap { [$0.text, KoreanReading.spoken($0.text)] }) else { return }
         // A piece that is nothing but "회의듣기 종료": the meeting ends, wake word or not (a long sentence never counts)
-        if MeetingCommands.asksToStop(text) {
+        if MeetingCommands.asksToStop(text, interpreting: interpretingOnly) {
             speak(stopMeeting(because: tr("voice command “\(text)”", "음성 명령 “\(text)”")), audioPath: nil)
             return
         }
@@ -791,7 +804,7 @@ final class SessionViewModel: ObservableObject {
         // Only the sentence after the wake word is the command; what follows in the same piece is the meeting again
         let (command, rest) = MeetingCommands.firstSentence(spoken)
         if !rest.isEmpty { noteMeetingTalk(rest) }
-        if MeetingCommands.asksToStop(command) {
+        if MeetingCommands.asksToStop(command, interpreting: interpretingOnly) {
             // Clear words: end it at once, without a detour through Claude
             speak(stopMeeting(because: tr("voice command “\(command)”", "음성 명령 “\(command)”")), audioPath: nil)
         } else if command.isEmpty {
@@ -2202,9 +2215,10 @@ final class SessionViewModel: ObservableObject {
         }
         // "회의듣기 시작": at once and without words - only the sound that says the microphone is open.
         // Words come only when it could not start
-        if AppFeatures.meetingListening, !meeting.isActive, MeetingCommands.asksToStart(spoken) {
+        let interpret = MeetingCommands.asksToInterpret(spoken)
+        if AppFeatures.meetingListening, !meeting.isActive, interpret || MeetingCommands.asksToStart(spoken) {
             transcript.append(TranscriptMessage(role: .user, text: spoken))
-            let result = startMeeting()
+            let result = startMeeting(interpretOnly: interpret)
             if meeting.isActive { goIdle() } else { answerHere(result) }
             return
         }
@@ -2864,7 +2878,7 @@ final class SessionViewModel: ObservableObject {
                     : result, isError: !meeting.isActive)
             case "stop":
                 // The room is full of other voices: something that only sounded like a command must not end the meeting
-                guard !meeting.isActive || MeetingCommands.asksToStop(lastCommandText) else {
+                guard !meeting.isActive || MeetingCommands.asksToStop(lastCommandText, interpreting: interpretingOnly) else {
                     transcript.append(TranscriptMessage(role: .system, text: tr(
                         "🎧 Kept listening: “\(lastCommandText)” was not a clear request to end the meeting.",
                         "🎧 계속 들어요: “\(lastCommandText)”는 회의듣기를 끝내라는 분명한 말이 아니었어요.")))

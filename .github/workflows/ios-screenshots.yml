@@ -142,7 +142,6 @@ jobs:
           NAME=10-power-save shoot -demoEmpty -demoPowerSave "${KO[@]}"
           NAME=12-playlists shoot -demoPlaylists "${KO[@]}"
           NAME=13-settings shoot -demoSettings "${KO[@]}"
-          NAME=15-no-claude-icon shoot -demoEmpty -demoNoClaudeIcon "${KO[@]}"
           xcrun simctl ui "$UDID" appearance dark
           NAME=14-conversation-dark shoot "${KO[@]}"
           NAME=16-first-screen-dark shoot -demoEmpty "${KO[@]}"

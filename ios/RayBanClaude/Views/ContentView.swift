@@ -45,13 +45,11 @@ struct ContentView: View {
                 if DemoMode.showPlaylists { page = .playlists }
                 if DemoMode.showMenu || DemoMode.showOtherGroups { menuOpen = true }
             }
-            .task { await ClaudeAppIcon.shared.refresh() }
             .onChange(of: viewModel.config.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
             .onChange(of: scenePhase) { _, phase in
                 viewModel.scenePhaseChanged(phase)
                 if phase == .active {
                     AppearanceController.apply(viewModel.config)
-                    Task { await ClaudeAppIcon.shared.refresh() }
                 }
             }
             // Light or dark: at once when the setting changes, and every half minute for "by time of day"
@@ -651,7 +649,7 @@ struct ContentView: View {
                 }
             if textInput.isEmpty, viewModel.attachedPhotos.isEmpty {
                 if !isBusy {
-                    Button(action: micTapped) { AppIconView(app: .own, size: Self.inputButton, sign: "mic.fill") }
+                    Button(action: micTapped) { waveButton(.own) }
                         .accessibilityLabel(viewModel.state == .disconnected ? tr("Connect", "연결") : tr("Speak a command", "말로 시키기"))
                 }
                 blackButton
@@ -671,6 +669,7 @@ struct ContentView: View {
     }
 
     private static let inputButton: CGFloat = 38
+    private static let waveSize: CGFloat = 23
 
     private var fieldPrompt: String {
         if askingDestination { return tr("Where to?", "어디로 안내할까요?") }
@@ -689,8 +688,8 @@ struct ContentView: View {
         }
     }
 
-    /// The Claude app's icon opens the spoken conversation there (the microphone beside it carries this app's icon, so the
-    /// two are not mixed up); while this app is listening, thinking or speaking a black button stops that
+    /// C opens the spoken conversation in the Claude app (M beside it is this app, so the two are not mixed up); while this
+    /// app is listening, thinking or speaking a black button stops that
     @ViewBuilder
     private var blackButton: some View {
         if isBusy {
@@ -702,7 +701,7 @@ struct ContentView: View {
             }
             .accessibilityLabel(busyLabel)
         } else if viewModel.config.talkInClaude {
-            Button { run(.talk) } label: { AppIconView(app: .claude, size: Self.inputButton, sign: "waveform") }
+            Button { run(.talk) } label: { waveButton(.claude) }
                 .accessibilityLabel(tr("Talk with Claude", "클로드와 대화"))
                 .accessibilityHint(tr("Opens the Claude app", "누르면 클로드 앱이 열려요"))
         }
@@ -714,6 +713,15 @@ struct ContentView: View {
         case .speaking: return tr("Interrupt speech", "말하기 중단")
         default: return tr("Speak", "말하기")
         }
+    }
+
+    /// Both the same way, not filled: the user wants C as quiet as M, in light and dark
+    private func waveButton(_ letter: WaveLetter) -> some View {
+        letter.fill(Color.hudInk)
+            .frame(width: Self.waveSize, height: Self.waveSize)
+            .frame(width: Self.inputButton, height: Self.inputButton)
+            .overlay(Circle().strokeBorder(Color.hudLineStrong, lineWidth: HUDMetrics.hairline))
+            .contentShape(Circle())
     }
 
     private func circleIcon(_ name: String, filled: Bool = false) -> some View {

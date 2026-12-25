@@ -26,6 +26,7 @@ struct SettingsView: View {
                     appearanceSection
                     if AppFeatures.offers(tool: "remember") || !viewModel.memory.items.isEmpty { memorySection }
                     placesSection
+                    InboxSection(inbox: viewModel.phoneActions.inbox)
                     meetingSection
                     if AppFeatures.youTube { youTubeSection }
                     routeSection

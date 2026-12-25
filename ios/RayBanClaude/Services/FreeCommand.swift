@@ -12,6 +12,8 @@ enum FreeCommand: Equatable {
         case named(String)
         /// The place of the next calendar entry
         case nextEntry
+        /// A place the user saved through the Claude app (`InboxPlanner.Place.id`)
+        case saved(String)
     }
 
     enum Days: Equatable {
@@ -29,11 +31,16 @@ enum FreeCommand: Equatable {
     case askPlaylist
     case calendar(Days)
     case sendMeetingSummary(today: Bool)
+    case tasks
+    case savedPlaces
+    /// Only says the address
+    case savedAddress(String)
 
-    static func of(_ spoken: String, playlists: [String], now: Date, calendar: Calendar) -> FreeCommand? {
+    static func of(_ spoken: String, playlists: [String], saved: [InboxPlanner.Place] = [], now: Date, calendar: Calendar) -> FreeCommand? {
         let text = clean(spoken)
         guard !text.isEmpty, text.count <= maxLetters else { return nil }
-        return summary(text) ?? days(text, now: now, calendar: calendar).map { .calendar($0) } ?? playlist(text, names: playlists) ?? route(text)
+        return summary(text) ?? days(text, now: now, calendar: calendar).map { .calendar($0) } ?? inbox(text, saved: saved, now: now)
+            ?? playlist(text, names: playlists) ?? route(text, saved: saved, now: now)
     }
 
     private static let maxLetters = 60
@@ -138,6 +145,17 @@ enum FreeCommand: Equatable {
         return .day(distance)
     }
 
+    // MARK: "할 일 알려 줘", "한빛상사 주소 알려 줘"
+
+    private static func inbox(_ text: String, saved: [InboxPlanner.Place], now: Date) -> FreeCommand? {
+        let ask = "(이|가|은|는|을|를)? ?((좀|다|전부|모두) ?)*\(tell)"
+        if matches(text, "((내|나의|남은|미리 ?알림에? ?(있는|남은)?|클로드(에서|에|가)? ?(저장한|적어 ?둔|말한)?) ?)*(할 ?일|미리 ?알림)( ?목록)?\(ask)") { return .tasks }
+        if matches(text, "((클로드(에서|에|가)?|안경 ?앱(에|에서)?|내가) ?)*(저장한|저장된|저장해 ?둔) ?(주소|장소|곳)(들)?( ?목록)?\(ask)") { return .savedPlaces }
+        var rest = text
+        guard take(" ?주소(가|는|를|은)? ?(좀 ?)?(\(tell)|어디야)$", from: &rest) != nil, let place = InboxPlanner.find(rest, in: saved, now: now) else { return nil }
+        return .savedAddress(place.id)
+    }
+
     // MARK: "유튜브 좋아하는 연주곡 틀어 줘"
 
     private static let play = "(틀어 ?줘|틀어|틀자|재생해 ?줘|재생해|재생|재생 ?시작|켜 ?줘|켜|열어 ?줘|들려 ?줘|시작해 ?줘|듣자|부탁해)$"
@@ -219,7 +237,7 @@ enum FreeCommand: Equatable {
 
     private enum Strength { case route, guide, go }
 
-    private static func route(_ text: String) -> FreeCommand? {
+    private static func route(_ text: String, saved: [InboxPlanner.Place], now: Date) -> FreeCommand? {
         var rest = text
         let map = take("(^|\\s)카카오맵(으로|에서)?(?=\\s|$)", from: &rest) != nil
         let navi = take("(^|\\s)(카카오내비(로|에서)?|내비로)(?=\\s|$)", from: &rest) != nil
@@ -236,8 +254,14 @@ enum FreeCommand: Equatable {
             return nil
         }
         let ways = [("walk", onFoot), ("transit", byTransit), ("car", byCar)].filter { take($0.1, from: &rest) != nil }.map(\.0)
-        guard ways.count <= 1, let goal = goal(rest, strength) else { return nil }
+        guard ways.count <= 1, let goal = savedGoal(rest, saved, now) ?? goal(rest, strength) else { return nil }
         return .route(goal, travel: ways.first, navigator: map ? "kakaomap" : (navi ? "kakaonavi" : nil))
+    }
+
+    /// Before anything else is guessed: a place the user saved. Home and work stay what they are.
+    private static func savedGoal(_ words: String, _ saved: [InboxPlanner.Place], _ now: Date) -> Goal? {
+        if let (name, _) = withoutParticle(words), PlacePlanner.kind(named: name) != nil { return nil }
+        return InboxPlanner.find(words, in: saved, now: now).map { .saved($0.id) }
     }
 
     private static func goal(_ words: String, _ strength: Strength) -> Goal? {

@@ -141,8 +141,14 @@ jobs:
       - name: Checks for the commands that cost nothing (understood without the API)
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/FreeCommands/main.swift -o "$RUNNER_TEMP/free-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/FreeCommands/main.swift -o "$RUNNER_TEMP/free-checks"
           "$RUNNER_TEMP/free-checks"
+
+      - name: Checks for what the Claude app saved (places and tasks from Reminders)
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/Inbox/main.swift -o "$RUNNER_TEMP/inbox-checks"
+          "$RUNNER_TEMP/inbox-checks"
 
       - name: Checks for the YouTube playlists (which videos belong to a playlist)
         working-directory: ios

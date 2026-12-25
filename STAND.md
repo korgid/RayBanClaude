@@ -104,6 +104,12 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - `perform` in `SessionViewModel.swift` carries it out with the same code as Claude's tools. When the app cannot do it alone (no home address saved, several addresses in an entry, no summary yet), Claude takes over. What the app did is told to Claude once with the next question.
 - Not used during a meeting, with pictures attached, or in the English interface. Not tested on the iPhone yet.
 
+## What the Claude app saved (branch `claude/claude-inbox`, 2026-12-26)
+- The user's principle: the Claude app comes first, and what is said there has to be usable here. Its chats cannot be read by another app, so the iPhone's Reminders carry it: the Claude app writes a reminder, this app reads it (`InboxStore.swift`, decisions in `InboxPlanner.swift`, checks in `ios/Checks/Inbox`).
+- This app creates the list "안경 앱" once, because the Claude app cannot create lists. Places are reminders with one address; in other lists they count, too, but only with a town in the address. Nothing is copied: deleted in Reminders = forgotten, ticked off = still known, saved again under the same name = the newest address.
+- Without the API: "한빛상사로 안내해 줘", "아까 그 거래처로 안내해 줘", "한빛상사 주소 알려 줘", "저장한 주소 알려 줘", "할 일 알려 줘" (open reminders of all lists). A name that only sounds alike, or several that fit: Claude asks, with the tool `claude_inbox` and `saved_ref`.
+- Not tested on the iPhone yet: whether the Claude app's Korean voice conversation saves into this list, and reading Reminders with a locked iPhone.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request – no continuous filming; a photo only when the question needs one.

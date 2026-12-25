@@ -500,8 +500,14 @@ final class DirectClaudeClient {
     the notes. "다음 일정" = the first entry that is not over and has a place or address; read from today with end_date 7 days \
     later, and skip whole-day entries without a place. Ask only when several entries fit equally well. Name the entry and the \
     place in the confirmation.
+    - A place the user told the Claude app ("아까 그 거래처로 안내해 줘", "저장한 주소로 가자", the name of a client or a person): \
+    claude_inbox first, then phone_action navigate with saved_ref. Ask only when several fit. Not in there: a clear name goes \
+    out as destination, for a mere reference ask for the name or address.
     - Home and work address ("우리 집 주소는 ...", "회사 주소 바꿔 줘", "여기를 회사로 저장해 줘"): home_work, only when the user asks for it. \
     The newest "[Places ...]" block says what is registered.
+
+    SAVED THROUGH THE CLAUDE APP ("저장한 주소", "안경 앱 목록에 뭐 있어?", "아까 클로드에 적어 둔 거 읽어 줘", "한빛상사 주소 카톡으로 \
+    보내 줘"): claude_inbox reads it. This app does not add, change or tick off anything there: call open_claude for that.
 
     CALENDAR ("오늘 일정 알려 줘", "내일 몇 시에 뭐 있어?", "다음 치과 언제야?"): calendar read - the user's Google calendar on this \
     iPhone, the same one the Claude app sees. Work out the day from the local time in the message. The length limit does not \
@@ -787,11 +793,17 @@ final class DirectClaudeClient {
             tools.append(["type": "web_search_20260209", "name": "web_search", "max_uses": 3])
         }
         guard AppFeatures.essentialsOnly else { return tools }
-        return [essentialPhoneAction, essentialCalendar] + tools.filter { tool in
+        return [essentialPhoneAction, essentialCalendar, inboxTool] + tools.filter { tool in
             guard let name = tool["name"] as? String, name != "phone_action", name != "calendar" else { return false }
             return AppFeatures.offers(tool: name)
         }
     }
+
+    private static let inboxTool: [String: Any] = [
+        "name": "claude_inbox",
+        "description": "Places, notes and open tasks the user told the official Claude app to save for this app (read from the iPhone's Reminders). Places come with a ref for phone_action navigate (saved_ref).",
+        "input_schema": ["type": "object", "properties": [String: Any]()] as [String: Any],
+    ]
 
     /// `calendar` without adding: that belongs to the Claude app
     private static let essentialCalendar: [String: Any] = [
@@ -819,6 +831,7 @@ final class DirectClaudeClient {
             "destination": ["type": "string", "description": "navigate: address, place name or kind of place, as complete as the user gave it (e.g. \"대구역\", \"성서산업단지 ○○공장\")"],
             "place": ["type": "string", "enum": ["home", "work"], "description": "navigate: to the user's registered home or work address; omit destination"],
             "event_ref": ["type": "string", "description": "navigate: ref of a calendar entry from the calendar tool (e.g. \"e3\") - goes to its address; omit destination"],
+            "saved_ref": ["type": "string", "description": "navigate: ref of a place from claude_inbox (e.g. \"s1\"); omit destination"],
             "navigator": ["type": "string", "enum": ["kakaonavi", "kakaomap"], "description": "navigate: only when the user names the app"],
             "travel_mode": ["type": "string", "enum": ["car", "walk", "transit"], "description": "navigate: car = car navigation (default), walk = on foot (\"걸어서\", \"도보\"), transit = public transport (\"대중교통\", \"버스\", \"지하철\")"],
         ]

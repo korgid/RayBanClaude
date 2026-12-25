@@ -18,7 +18,7 @@ enum AppFeatures {
 
     private static let essentialTools: Set<String> = [
         "phone_action", "home_work", "take_photo", "audio_output", "meeting", "open_claude", "web_search", "calendar",
-        "kakao_talk",
+        "kakao_talk", "claude_inbox",
     ]
 
     static func offers(tool: String) -> Bool {

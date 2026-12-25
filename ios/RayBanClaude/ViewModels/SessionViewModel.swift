@@ -1453,6 +1453,7 @@ final class SessionViewModel: ObservableObject {
             Task { await phoneActions.refreshTimers() }
             refreshListeningPlace()
             places.refresh() // which area counts is known when the question comes
+            phoneActions.inbox.refresh()
             if AppFeatures.offers(tool: "calendar") { phoneActions.calendar.refresh() } // new Google entries are there when the question comes
             refreshReinstallReminder()
             // If the glasses were released before suspending, the gestures come back now
@@ -2169,6 +2170,7 @@ final class SessionViewModel: ObservableObject {
 
     private func handleUserSpeech(_ spoken: String) async {
         lastCommandText = spoken
+        let inboxReady = Task { await phoneActions.inbox.settle() } // what was just told the Claude app counts, too
         // "안경으로 듣기" / "블루투스로 듣기": done here at once, without asking Claude
         if let place = ListeningPlanner.command(in: spoken) {
             await switchListening(to: place, spoken: spoken)
@@ -2205,6 +2207,7 @@ final class SessionViewModel: ObservableObject {
             if meeting.isActive { goIdle() } else { answerHere(result) }
             return
         }
+        await inboxReady.value
         var text = spoken
         // Answer to "API 요금이 한도를 초과할 수 있습니다. 사용할까요?"
         if let held = heldQuestion, freeCommand(in: spoken) == nil {
@@ -2375,7 +2378,7 @@ final class SessionViewModel: ObservableObject {
     private func freeCommand(in text: String) -> FreeCommand? {
         guard usesKorean, !meeting.isActive, attachedPhotos.isEmpty, pendingPermission == nil, !phoneActions.calendar.hasPendingEntry else { return nil }
         let names = YouTubePlaylists.shared.names
-        if let command = FreeCommand.of(text, playlists: names, now: Date(), calendar: .current) { return command }
+        if let command = FreeCommand.of(text, playlists: names, saved: phoneActions.inbox.places, now: Date(), calendar: .current) { return command }
         guard let asked = playlistAskedAt, Date().timeIntervalSince(asked) < Self.playlistAnswerTime else { return nil }
         return FreeCommand.playlistAnswer(text, names: names)
     }
@@ -2431,8 +2434,18 @@ final class SessionViewModel: ObservableObject {
             return await tellCalendar(days)
         case .sendMeetingSummary(let today):
             return await sendMeetingSummary(onlyToday: today)
+        case .tasks:
+            guard phoneActions.inbox.isAllowed else { return Self.inboxDenied }
+            return InboxPlanner.tellTasks(phoneActions.inbox.items, now: Date(), calendar: .current)
+        case .savedPlaces:
+            guard phoneActions.inbox.isAllowed else { return Self.inboxDenied }
+            return InboxPlanner.tellPlaces(phoneActions.inbox.places)
+        case .savedAddress(let id):
+            return phoneActions.inbox.place(ref: id).map(InboxPlanner.tellAddress)
         }
     }
+
+    private static let inboxDenied = "미리 알림을 읽을 수 없어요. 아이폰 설정의 개인정보 보호 및 보안, 미리 알림에서 이 앱을 허용해 주세요."
 
     private func spokenLine(_ result: ActionResult) -> String? { result.shown.map { $0 + "." } }
 
@@ -2441,6 +2454,7 @@ final class SessionViewModel: ObservableObject {
         switch goal {
         case .registered(let kind): action.place = kind.rawValue
         case .named(let name): action.destination = name
+        case .saved(let id): action.savedRef = id
         case .nextEntry:
             guard let entries = await phoneActions.calendar.spokenEntries(from: 0, to: Self.nextEntryDays),
                   let entry = CalendarSpeech.destination(entries, now: Date()), !turnDropped else { return nil }
@@ -2763,6 +2777,7 @@ final class SessionViewModel: ObservableObject {
                 destination: input["destination"] as? String,
                 travelMode: input["travel_mode"] as? String,
                 eventRef: input["event_ref"] as? String,
+                savedRef: input["saved_ref"] as? String,
                 navigator: input["navigator"] as? String,
                 place: input["place"] as? String,
                 placeRef: input["place_ref"] as? String,
@@ -2775,6 +2790,9 @@ final class SessionViewModel: ObservableObject {
             return notebookTool(input)
         case "calendar":
             return await calendarTool(input)
+        case "claude_inbox":
+            await phoneActions.inbox.settle()
+            return DirectClaudeClient.ToolOutput(text: phoneActions.inbox.listing())
         case "nearby":
             return placeOutput(await places.nearby(input["query"] as? String ?? "", around: input["around"] as? String, area: input["area"] as? String))
         case "home_work":

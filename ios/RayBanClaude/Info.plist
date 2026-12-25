@@ -46,9 +46,9 @@
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>“오늘 일정 알려 줘”라고 하면 일정을 읽고, “내일 3시 회의 넣어 줘”라고 하면 확인을 받은 뒤 일정을 추가해요. 답에 필요한 일정 내용은 Claude로 전송돼요.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>“내일 9시에 ○○ 알려 줘”처럼 말하면 미리 알림 앱에 항목을 만들어요.</string>
+	<string>클로드 앱이 미리 알림에 저장한 주소와 할 일을 읽어 길 안내에 써요. “안경 앱” 목록을 하나 만들어요. 질문에 필요한 내용은 Claude로 전송될 수 있어요.</string>
 	<key>NSRemindersUsageDescription</key>
-	<string>“내일 9시에 ○○ 알려 줘”처럼 말하면 미리 알림 앱에 항목을 만들어요.</string>
+	<string>클로드 앱이 미리 알림에 저장한 주소와 할 일을 읽어 길 안내에 써요. “안경 앱” 목록을 하나 만들어요. 질문에 필요한 내용은 Claude로 전송될 수 있어요.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>“사진첩 최근 사진 봐 줘”라고 하면 가장 최근 사진을 읽어 Claude에게 보여 줘요. 앱이 사진을 따로 보관하지 않아요.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

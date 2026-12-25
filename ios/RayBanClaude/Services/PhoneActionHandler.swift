@@ -34,6 +34,8 @@ struct PhoneAction: Identifiable {
     var travelMode: String?
     /// navigate: ref of a calendar entry that was read before – the place comes from the entry
     var eventRef: String?
+    /// navigate: ref or id of a place saved through the Claude app (`InboxStore`)
+    var savedRef: String?
     /// navigate: "kakaonavi" or "kakaomap" when the user names the app
     var navigator: String?
     /// navigate: "home" or "work" – the registered address
@@ -180,6 +182,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     private let eventStore = EKEventStore()
     private let locator = LocationProvider()
     let calendar = CalendarStore()
+    /// Places and tasks the user told the Claude app
+    let inbox = InboxStore()
     /// Native app key of the user's own Kakao app – KakaoNavi only opens a route for a registered app (empty = KakaoMap)
     var kakaoKey = ""
     private var fallbackTasks: [String: Task<Void, Never>] = [:]
@@ -216,6 +220,9 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             let travel = TravelMode(rawValue: action.travelMode ?? "") ?? .car
             if let ref = action.eventRef, !ref.isEmpty {
                 return await navigateToEvent(ref: ref, travel: travel, navigator: action.navigator)
+            }
+            if let ref = action.savedRef, !ref.isEmpty {
+                return await navigateToSaved(ref: ref, travel: travel, navigator: action.navigator)
             }
             if let ref = action.placeRef, !ref.isEmpty {
                 return await navigateToHit(ref: ref, travel: travel, navigator: action.navigator)
@@ -742,6 +749,15 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         // Never to the middle of a district: without the exact position KakaoMap searches for the address
         let position = place.exact ? CLLocationCoordinate2D(latitude: place.point.latitude, longitude: place.point.longitude) : nil
         let target = RouteTarget(name: kind.title, search: place.address, address: place.address, coordinate: position)
+        return await navigate(to: target, travel: travel, navi: wantsNavi(navigator, travel))
+    }
+
+    /// A place the user told the Claude app
+    private func navigateToSaved(ref: String, travel: TravelMode, navigator: String?) async -> ActionResult {
+        guard let place = inbox.place(ref: ref) else {
+            return ActionResult(ok: false, message: "That saved place is not known any more. Call claude_inbox again and use the new ref.")
+        }
+        let target = RouteTarget(name: place.name, search: place.address, address: place.address, coordinate: nil)
         return await navigate(to: target, travel: travel, navi: wantsNavi(navigator, travel))
     }
 

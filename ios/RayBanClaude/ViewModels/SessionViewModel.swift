@@ -1304,7 +1304,7 @@ final class SessionViewModel: ObservableObject {
             : tr("Ending the conversation as you asked.", "요청하신 대로 대화를 마칠게요.")
         let what = tr("Microphone and voice are switched off.", "마이크와 음성도 끌게요.")
         let how = tr("To start again, tap the back of the iPhone or ask Siri for the glasses app.",
-                     "다시 시작하려면 휴대폰 뒷면을 두드리거나, 시리에게 동구라고 말하세요.")
+                     "다시 시작하려면 휴대폰 뒷면을 두드리거나, 시리에게 민자라고 말하세요.")
         return explain ? "\(why) \(what) \(how)" : "\(why) \(what)"
     }
 
@@ -2190,9 +2190,8 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func handleUserSpeech(_ heard: String) async {
-        var spoken = TalkHandoff.withoutOwnName(heard)
-        // "동구" as the answer to "어느 구예요?" is the district
-        if spoken.isEmpty, TalkHandoff.keepsListening(after: lastAnswer, waiting: false, photo: false), !heard.contains("야") { spoken = heard }
+        let spoken = TalkHandoff.withoutOwnName(heard)
+        let answering = TalkHandoff.keepsListening(after: lastAnswer, waiting: false, photo: false)
         lastCommandText = spoken
         if spoken.isEmpty, !heard.isEmpty {
             // Only called by its name
@@ -2217,7 +2216,7 @@ final class SessionViewModel: ObservableObject {
         openedElsewhere = false
         answeringLocked = false
         // "클로드랑 대화할래": straight to the Claude app, without asking the API
-        if config.talkInClaude, !meeting.isActive, TalkHandoff.asksToTalk(spoken) {
+        if config.talkInClaude, !meeting.isActive, TalkHandoff.asksToTalk(spoken, answering: answering) {
             transcript.append(TranscriptMessage(role: .user, text: spoken))
             dropTurn()
             await handOverToClaude()

@@ -62,10 +62,10 @@ final class ShortcutBridge {
     }
 }
 
-/// "동구 듣기" ("동구" is the user's name for this app since 2026-12-26, before "기능듣기"; the Claude app is "민희"): listen at once without the wake word. Appears in the Shortcuts app by itself, so it can be
+/// "민자 듣기" ("민자" is the user's name for this app since 2026-12-26, before "기능듣기"; the Claude app is "동구"): listen at once without the wake word. Appears in the Shortcuts app by itself, so it can be
 /// put on the Action button or Back Tap, or started with Siri.
 struct StartListeningIntent: AppIntent {
-    static let title: LocalizedStringResource = "동구 듣기"
+    static let title: LocalizedStringResource = "민자 듣기"
     static let description = IntentDescription("호출어 없이 바로 듣기 시작해요.")
     static let openAppWhenRun = true
 
@@ -154,7 +154,7 @@ struct PrepareIntent: AppIntent {
 /// "절전(끄기)": microphone and camera off until the app is woken again.
 struct SleepIntent: AppIntent {
     static let title: LocalizedStringResource = "절전(끄기)"
-    static let description = IntentDescription("마이크와 카메라를 끄고 쉬어요. “동구”나 앱의 마이크 버튼으로 다시 깨워요.")
+    static let description = IntentDescription("마이크와 카메라를 끄고 쉬어요. “민자”나 앱의 마이크 버튼으로 다시 깨워요.")
     static let openAppWhenRun = false
 
     @MainActor
@@ -169,7 +169,7 @@ struct ClaudeShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: StartListeningIntent(),
             phrases: [
-                // Not the name alone: the user has a shortcut "동구", and Siri must not have to choose between two
+                // Not the name alone: the user has a shortcut "민자", and Siri must not have to choose between two
                 "\(.applicationName)야",
                 "\(.applicationName) 듣기 시작",
                 "\(.applicationName) 듣기",
@@ -178,7 +178,7 @@ struct ClaudeShortcuts: AppShortcutsProvider {
                 "\(.applicationName) 들어 줘",
                 "Start listening with \(.applicationName)",
             ],
-            shortTitle: "동구 듣기",
+            shortTitle: "민자 듣기",
             systemImageName: "mic.fill"
         )
         AppShortcut(

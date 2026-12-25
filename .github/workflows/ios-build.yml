@@ -147,6 +147,7 @@ jobs:
 
       - name: Build app (unsigned)
         working-directory: ios
+        timeout-minutes: 20 # 3 to 5 minutes as a rule; a compiler or Mac that hangs must not cost more
         run: |
           set -o pipefail
           xcodebuild \
@@ -176,7 +177,9 @@ jobs:
       - name: Error output
         if: failure()
         working-directory: ios
-        run: grep -E -B2 -A6 "error:" build.log | head -300 || tail -200 build.log
+        run: |
+          grep -E -B2 -A6 "error:" build.log | head -300 || true
+          tail -60 build.log | cut -c1-400 # what it was doing last, for a build that hung
 
       - name: Build timestamp (KST) for the file name
         id: stamp

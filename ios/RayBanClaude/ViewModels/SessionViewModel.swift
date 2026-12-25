@@ -1008,6 +1008,7 @@ final class SessionViewModel: ObservableObject {
                     self.releaseEverything()
                 } else {
                     self.soundHold.taken(at: Date(), byCall: self.callWatch.inProgress)
+                    self.dropTurn() // an answer on its way would otherwise talk into the call or the other app
                     AppNotices.meetingPaused()
                     self.logMeeting(tr("Interrupted by a call or another app's sound.", "전화나 다른 앱 소리 때문에 듣기가 끊겼어요."))
                     if self.isConnected { self.state = .idle }
@@ -2449,8 +2450,8 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func executeDirectTool(name: String, input: [String: Any]) async -> DirectClaudeClient.ToolOutput {
-        // What Claude said before the tool ("찍을게요") is spoken now, not after the tool
         guard !turnDropped else { return DirectClaudeClient.ToolOutput(text: "The user has stopped this request.", isError: true) }
+        // What Claude said before the tool ("찍을게요") is spoken now, not after the tool
         if streamSpeaking || !streamBuffer.isEmpty { flushAnswerBuffer() }
         // An older turn of the conversation may still know a function that is no longer offered
         guard AppFeatures.offers(tool: name), name != "phone_action" || AppFeatures.offers(action: input["action"] as? String ?? "") else {

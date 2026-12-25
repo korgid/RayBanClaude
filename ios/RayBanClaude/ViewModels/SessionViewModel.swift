@@ -441,11 +441,11 @@ final class SessionViewModel: ObservableObject {
         meeting.onWhisper = { [weak self] text in self?.whisper(text) }
         meeting.onTimeLimit = { [weak self] in
             guard let self else { return }
-            let text = self.stopMeeting(because: tr("the 50-minute limit", "50분 제한"))
+            let text = self.stopMeeting(because: tr("the 90-minute limit", "90분 제한"))
             self.notice = text
             // Never end without a word – but not out loud into a meeting room
             if AudioSessionManager.shared.outputIsPrivate {
-                self.speak(tr("The 50-minute limit is reached. ", "50분 제한에 닿았어요. ") + text, audioPath: nil)
+                self.speak(tr("The 90-minute limit is reached. ", "90분 제한에 닿았어요. ") + text, audioPath: nil)
             }
         }
         meeting.onTrouble = { [weak self] reason in

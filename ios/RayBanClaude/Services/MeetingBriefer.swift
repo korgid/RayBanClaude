@@ -41,15 +41,19 @@ final class MeetingBriefer: ObservableObject {
     }
 
     /// After this the briefing ends by itself (protects battery and budget)
-    static let maxDuration: TimeInterval = 50 * 60
+    static let maxDuration: TimeInterval = 90 * 60
     /// Terms must come within a breath: the fastest model explains them
     nonisolated static let termModel = "claude-haiku-5-5"
     /// Checking a claim needs the more careful model (also writes the summary)
     nonisolated static let checkModel = "claude-sonnet-5-5"
-    /// Analyze once at least this much new text has arrived …
+    /// A term is looked at once at least this much new text has arrived …
     private static let minNewChars = 6
-    /// … with this much earlier transcript as context
+    /// … a claim only with this much (about fifteen seconds of talk): every question to the careful model costs, and
+    /// at one question per piece an hour's meeting came to about 430 of them (2.3 dollars) instead of about 200
+    private static let minNewCharsForChecks = 80
+    /// With this much earlier transcript as context
     private static let contextChars = 1500
+    private static let contextCharsForChecks = 800
     private static let liveMaxTokens = 300
     private static let summaryMaxTokens = 1200
     /// The summary reads at most this much of the transcript (the end of a long meeting)
@@ -155,13 +159,14 @@ final class MeetingBriefer: ObservableObject {
         let waiting = pending[lane] ?? ""
         // (A term needs no finished sentence: it is explained the moment it is said)
         let (fresh, unfinished) = lane == .terms ? (waiting, "") : MeetingCommands.completeSentences(waiting)
-        guard isActive, !analyzing.contains(lane), fresh.count >= Self.minNewChars, let ask else { return }
+        let enough = lane == .terms ? Self.minNewChars : Self.minNewCharsForChecks
+        guard isActive, !analyzing.contains(lane), fresh.count >= enough, let ask else { return }
         analyzing.insert(lane)
         pending[lane] = unfinished
         let session = sessionId
         // Context = what was said before the new part
         let earlier = lines.filter { $0.kind == .heard }.map(\.text).joined(separator: " ")
-        let before = String(earlier.dropLast(min(fresh.count, earlier.count)).suffix(Self.contextChars))
+        let before = String(earlier.dropLast(min(fresh.count, earlier.count)).suffix(lane == .terms ? Self.contextChars : Self.contextCharsForChecks))
         let known = lane == .terms ? "Already explained terms: \(explainedTerms.isEmpty ? "-" : explainedTerms.joined(separator: ", "))\n\n" : ""
         let user = """
         \(known)Earlier in the meeting (context only):

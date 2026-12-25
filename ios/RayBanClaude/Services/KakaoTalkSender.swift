@@ -30,6 +30,8 @@ final class KakaoTalkSender: ObservableObject {
     }
 
     private static let messageScope = "talk_message"
+    /// Kakao wants at least one address in every message. A web address would need a registered domain; this one does not.
+    private static let link = Link(iosExecutionParams: ["from": "message"])
     private static let sendTimeout: UInt64 = 20
     /// The user types a password meanwhile
     private static let loginTimeout: UInt64 = 300
@@ -106,7 +108,7 @@ final class KakaoTalkSender: ObservableObject {
         for (index, piece) in pieces.enumerated() {
             do {
                 try await Self.wait(Self.sendTimeout) { done in
-                    TalkApi.shared.sendDefaultMemo(templatable: TextTemplate(text: piece, link: Link())) { error in done(error) }
+                    TalkApi.shared.sendDefaultMemo(templatable: TextTemplate(text: piece, link: Self.link)) { error in done(error) }
                 }
             } catch {
                 let problem = Self.explain(error)

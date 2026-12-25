@@ -465,7 +465,7 @@ do {
         check(!AppFeatures.offers(tool: tool), "gone: \(tool)")
     }
     check(AppFeatures.offers(action: "navigate"), "routes stay")
-    for action in ["timer", "alarm", "cancel_timer", "call", "message", "reminder", "save_photo", "location", ""] {
+    for action in ["timer", "alarm", "cancel_timer", "call", "message", "reminder", "save_photo", "location", "youtube", ""] {
         check(!AppFeatures.offers(action: action), "gone: phone_action \(action)")
     }
 }

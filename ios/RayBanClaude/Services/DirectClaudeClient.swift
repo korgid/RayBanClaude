@@ -470,7 +470,7 @@ final class DirectClaudeClient {
 
     private static func instructions(functionsOnly: Bool) -> String {
         if AppFeatures.essentialsOnly, functionsOnly {
-            return essentials + (AppFeatures.youTube ? essentialsYouTube : "") + (AppFeatures.meetingListening ? essentialsMeeting : meetingOff)
+            return essentials + (AppFeatures.youTube ? essentialsYouTube : essentialsNoMusic) + (AppFeatures.meetingListening ? essentialsMeeting : meetingOff)
         }
         return systemPrompt + (functionsOnly ? Self.functionsOnly : "") + (AppFeatures.meetingListening ? "" : meetingOff)
     }
@@ -531,6 +531,13 @@ final class DirectClaudeClient {
     "섞어서", "랜덤". Just "유튜브 틀어 줘" with no name: phone_action youtube with nothing else - the result lists the registered \
     playlists; ask "어떤 재생목록을 재생할까요?" naming them. If no playlist has that name and the words read like a song or an \
     artist, search with text instead. It opens the official YouTube app.
+    """
+
+    private static let essentialsNoMusic = """
+
+
+    YOUTUBE AND MUSIC: neither this app nor the Claude app plays them. Do not call open_claude for it; say in one short \
+    sentence that the YouTube or music app has to be opened directly, for example through Siri.
     """
 
     private static let essentialsMeeting = """

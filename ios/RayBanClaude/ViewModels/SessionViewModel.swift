@@ -1318,6 +1318,10 @@ final class SessionViewModel: ObservableObject {
             handoffCameBack(.error)
             return
         }
+        if PhotoHandoff.isReturn(url) {
+            photoCameBack(url)
+            return
+        }
         // PC pairing was removed from this build – pairing links are ignored
         if PairingRequest(url: url) != nil {
             notice = usesKorean ? "PC 연결은 이 앱에서 쓰지 않아요." : "PC pairing is not used in this app."
@@ -1752,12 +1756,82 @@ final class SessionViewModel: ObservableObject {
         return true
     }
 
+    // MARK: - The latest photo, explained by the Claude app
+
+    private var photoHandoff: PhotoHandoff?
+    private static let photoShortcutFailedKey = "RayBanClaudePhotoShortcutFailed"
+
+    /// Settings: forget that the shortcut did not work, and try it now
+    func tryPhotoShortcut() {
+        UserDefaults.standard.removeObject(forKey: Self.photoShortcutFailedKey)
+        Task { await sendText("최근 사진 분석해 줘") }
+    }
+
+    /// "최근 찍은 사진 분석해 줘" through the user's shortcut. False = this app looks at the photo itself: no shortcut, one
+    /// that reported an error before, a real question about the photo, a meeting, a call, or a locked iPhone.
+    private func sendLatestPhotoToClaude(_ text: String) async -> Bool {
+        let name = config.photoShortcut.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !photoShortcutDone, config.talkInClaude, PhotoHandoff.isPlainRequest(text), attachedPhotos.isEmpty, !meeting.isActive, !callWatch.inProgress,
+              UserDefaults.standard.string(forKey: Self.photoShortcutFailedKey) != name else { return false }
+        await waitUntilSettled()
+        let going = PhotoHandoff(question: text)
+        guard UIApplication.shared.applicationState == .active, let url = going.shortcutURL(name: name) else { return false }
+        speechManager.stopListening()
+        await sayAndWait(tr("Sending the photo to Claude.", "사진을 클로드로 보낼게요."))
+        // Called again in the meantime: the new command counts
+        guard !speechManager.isListening, !isProcessing, !meeting.isActive else { return true }
+        releaseEverything()
+        photoHandoff = going
+        guard await UIApplication.shared.open(url) else {
+            photoHandoff = nil
+            return false
+        }
+        transcript.append(TranscriptMessage(role: .system, text: tr("🖼 “\(text)”: latest photo handed to Claude (shortcut “\(name)”)", "🖼 “\(text)”: 최근 사진을 클로드로 보냈어요 (단축어 ‘\(name)’)")))
+        return true
+    }
+
+    /// The shortcut is done: read Claude's answer aloud, or look at the photo here if none came back
+    private func photoCameBack(_ url: URL) {
+        guard let going = photoHandoff, let outcome = going.outcome(of: url) else { return }
+        photoHandoff = nil
+        Task {
+            // Right after the return iOS still counts the app as inactive
+            var tries = 0
+            while UIApplication.shared.applicationState != .active, tries < Self.handoffActiveTries {
+                try? await Task.sleep(nanoseconds: Self.quietWaitStep)
+                tries += 1
+            }
+            guard !isProcessing, !speechManager.isListening, !meeting.isActive else { return }
+            switch outcome {
+            case .answer(let text):
+                transcript.append(TranscriptMessage(role: .assistant, text: text))
+                lastAnswer = text
+                photoInTurn = false
+                speak(text, audioPath: nil)
+                return
+            case .nothing:
+                transcript.append(TranscriptMessage(role: .system, text: tr("The shortcut gave no answer as text – I will look at the photo myself.", "단축어가 답을 글로 돌려주지 않아 제가 사진을 직접 볼게요.")))
+            case .error:
+                UserDefaults.standard.set(config.photoShortcut.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Self.photoShortcutFailedKey)
+                transcript.append(TranscriptMessage(role: .system, text: tr("⚠️ The shortcut “\(config.photoShortcut)” does not exist or reported an error. From now on I look at the photo myself (Settings → Conversation tries it again).",
+                                                                           "⚠️ 단축어 ‘\(config.photoShortcut)’이 없거나 오류가 났어요. 이제부터 제가 사진을 직접 볼게요 (설정 → 대화에서 다시 시험할 수 있어요).")))
+            }
+            photoShortcutDone = true
+            await handleUserSpeech(going.question)
+            photoShortcutDone = false
+        }
+    }
+
+    /// The shortcut has just been tried for this question – not a second time
+    private var photoShortcutDone = false
+
     // MARK: - Shortcut ("듣기 시작": Action button, Back Tap, Siri)
 
     /// Start listening right away, without the wake word – for noisy places where "AI 클로드" is not heard.
     func listenFromShortcut() {
         // The shortcut that should open Claude was made for this app: do not run in a circle
         if handoffCameBack(.listening) { return }
+        photoHandoff = nil // called again: nobody waits for the photo any more
         Task {
             // Right after launch the connection and audio are not ready yet
             var tries = 0
@@ -1934,6 +2008,7 @@ final class SessionViewModel: ObservableObject {
             goIdle()
             return
         }
+        if await sendLatestPhotoToClaude(text) { return }
         // This used to be "guard isConnected" – that completely blocked the no-PC (direct) route
         let currentRoute = route
         guard currentRoute != .none else {
@@ -1953,7 +2028,7 @@ final class SessionViewModel: ObservableObject {
         // Pictures picked on the screen, or the latest one from the photo library when asked for by voice
         let uploads = attachedPhotos
         attachedPhotos = []
-        let fromLibrary = uploads.isEmpty && PhotoLibrary.asksForLatest(text)
+        let fromLibrary = uploads.isEmpty && (PhotoLibrary.asksForLatest(text) || PhotoHandoff.asksForLatest(text))
         let libraryPhoto = fromLibrary ? await PhotoLibrary.latest(screenshotsOnly: PhotoLibrary.asksForScreenshot(text)) : nil
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
         let needsImage = uploads.isEmpty && !fromLibrary && VisionIntent.needsImage(text)

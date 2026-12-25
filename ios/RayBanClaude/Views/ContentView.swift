@@ -45,13 +45,11 @@ struct ContentView: View {
                 if DemoMode.showPlaylists { page = .playlists }
                 if DemoMode.showMenu || DemoMode.showOtherGroups { menuOpen = true }
             }
-            .task { await ClaudeAppIcon.shared.refresh() }
             .onChange(of: viewModel.config.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
             .onChange(of: scenePhase) { _, phase in
                 viewModel.scenePhaseChanged(phase)
                 if phase == .active {
                     AppearanceController.apply(viewModel.config)
-                    Task { await ClaudeAppIcon.shared.refresh() }
                 }
             }
             // Light or dark: at once when the setting changes, and every half minute for "by time of day"
@@ -671,7 +669,7 @@ struct ContentView: View {
     }
 
     private static let inputButton: CGFloat = 38
-    private static let waveSize: CGFloat = 20
+    private static let waveSize: CGFloat = 23
 
     private var fieldPrompt: String {
         if askingDestination { return tr("Where to?", "어디로 안내할까요?") }
@@ -703,7 +701,7 @@ struct ContentView: View {
             }
             .accessibilityLabel(busyLabel)
         } else if viewModel.config.talkInClaude {
-            Button { run(.talk) } label: { waveButton(.claude, filled: true) }
+            Button { run(.talk) } label: { waveButton(.claude) }
                 .accessibilityLabel(tr("Talk with Claude", "클로드와 대화"))
                 .accessibilityHint(tr("Opens the Claude app", "누르면 클로드 앱이 열려요"))
         }
@@ -717,11 +715,12 @@ struct ContentView: View {
         }
     }
 
-    private func waveButton(_ letter: WaveLetter, filled: Bool = false) -> some View {
-        letter.fill(filled ? Color.hudBackground : Color.hudInk)
+    /// Both the same way, not filled: the user wants C as quiet as M, in light and dark
+    private func waveButton(_ letter: WaveLetter) -> some View {
+        letter.fill(Color.hudInk)
             .frame(width: Self.waveSize, height: Self.waveSize)
             .frame(width: Self.inputButton, height: Self.inputButton)
-            .background(filled ? Color.hudCyan : Color.hudFill, in: Circle())
+            .overlay(Circle().strokeBorder(Color.hudLineStrong, lineWidth: HUDMetrics.hairline))
             .contentShape(Circle())
     }
 

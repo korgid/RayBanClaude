@@ -77,7 +77,7 @@ struct SettingsView: View {
                     dismiss()
                     viewModel.retryTalkShortcut()
                 } label: {
-                    Label { Text(tr("Open it now", "지금 열어 보기")) } icon: { AppIconView(app: .claude, size: 26) }
+                    Label { Text(tr("Open it now", "지금 열어 보기")) } icon: { WaveLetter.claude.fill(.tint).frame(width: 22, height: 22) }
                 }
             }
         } header: {

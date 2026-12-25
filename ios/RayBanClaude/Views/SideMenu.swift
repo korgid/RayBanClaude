@@ -115,7 +115,7 @@ struct SideMenu: View {
             }
         }
         row(title: tr("Talk with Claude", "클로드와 대화"), trailing: "arrow.up.forward", action: { onTap(.talk) }) {
-            AppIconView(app: .claude, size: 28)
+            WaveLetter.claude.fill(Color.hudInk).frame(width: 24, height: 24)
         }
             .accessibilityHint(tr("Opens the Claude app", "누르면 클로드 앱이 열려요"))
     }

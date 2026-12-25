@@ -172,6 +172,8 @@ final class SessionViewModel: ObservableObject {
     private var stallAsked = false
     /// What happened to the listening during the running meeting – saved with its record
     private var meetingLog: [String] = []
+    /// The month's API cost when the meeting began: the difference at its end is what the meeting cost
+    private var meetingCostAtStart = 0.0
     private var meetingSavedAt = Date.distantPast
     private var meetingWatch: Task<Void, Never>?
     private static let meetingSaveInterval: TimeInterval = 10
@@ -658,6 +660,7 @@ final class SessionViewModel: ObservableObject {
         meetingLastHeard = ""
         meetingSpeakerWarned = false
         meetingLog = []
+        meetingCostAtStart = costTracker.monthUSD
         logMeeting(tr("Meeting started (app build \(Self.buildNumber)).", "회의듣기 시작 (앱 빌드 \(Self.buildNumber))."), show: false)
         startMeetingWatch()
         // From the next listening on, the iPhone microphone hears the room and the glasses only speak.
@@ -712,10 +715,15 @@ final class SessionViewModel: ObservableObject {
             guard let self else { return }
             defer { self.summaryWork.end() }
             let summary = await self.meeting.summarize(record)
-            guard !summary.isEmpty else { return }
             var complete = record
-            complete.summary = summary
+            if !summary.isEmpty { complete.summary = summary }
+            let cost = String(format: "%.2f", max(self.costTracker.monthUSD - self.meetingCostAtStart, 0))
+            complete.diagnostics = (complete.diagnostics ?? []) + [tr("API cost of this meeting, summary included: about \(cost) dollars (by the app's price list).",
+                                                                      "이번 회의의 API 요금(요약 포함): 약 \(cost)달러 (앱의 요금표 기준).")]
             self.meetingStore.save(complete)
+            // Last, because iOS may stop a locked app before it is done: the words stay as they were heard,
+            // only the recognition's spaces in the middle of words are set right
+            self.meetingStore.save(await self.meeting.respaced(complete))
         }
         let text = korean
             ? "회의듣기를 끝냈어요. \(minutes)분 분량의 기록을 저장했고, 요약은 곧 추가돼요. 설정의 회의 기록에서 볼 수 있어요."

@@ -75,6 +75,30 @@ enum MeetingCommands {
 
     static let maxUnfinishedLetters = 120
 
+    /// An explanation or verdict that ends as a sentence ends. One that stops in the middle ("…종이 한 장을") was cut off.
+    static func isWholeSentence(_ text: String) -> Bool {
+        guard let last = text.trimmingCharacters(in: .whitespaces).last else { return false }
+        return sentenceEnds.contains(last) || closers.contains(last)
+    }
+
+    private static let closers: Set<Character> = [")", "\"", "”", "'", "’", "」", "』"]
+
+    /// The lines of the record with their spaces set right by the model - but only those that came back with every
+    /// letter unchanged. Anything else (a corrected word, a missing line, a line too many) keeps its original.
+    /// - Parameter answer: lines "<number>|<text>", numbered from 1 in the order of `originals`
+    static func respacedLines(answer: String, originals: [String]) -> [String] {
+        var result = originals
+        answer.split(separator: "\n").forEach { line in
+            let parts = line.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2, let number = Int(parts[0].trimmingCharacters(in: .whitespaces)),
+                  originals.indices.contains(number - 1) else { return }
+            let text = parts[1].split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+            guard !text.isEmpty, text.filter({ !$0.isWhitespace }) == originals[number - 1].filter({ !$0.isWhitespace }) else { return }
+            result[number - 1] = text
+        }
+        return result
+    }
+
     private static let sentenceEnds: Set<Character> = [".", "?", "!", "。", "？", "！"]
 
     /// The microphone on the table can hear the app's own whisper from the glasses. Such a piece is the app's

@@ -486,5 +486,20 @@ do {
     check(MeetingCommands.completeSentences("").ready.isEmpty && MeetingCommands.completeSentences("").unfinished.isEmpty, "nothing stays nothing")
 }
 
+print("17. Half an explanation is not read out, and only spaces change in the saved record")
+do {
+    check(!MeetingCommands.isWholeSentence("그림을 그린 천이나 종이 한 장을"), "an explanation cut in the middle is known")
+    check(MeetingCommands.isWholeSentence("가까운 친척끼리 하는 결혼이에요.") && MeetingCommands.isWholeSentence("맞습니다. 구호예요(라틴어)"), "a whole one passes")
+    check(!MeetingCommands.isWholeSentence("  "), "nothing is not a sentence")
+    let originals = ["모두 외삼촌 황제 에게 보내 는 성장 보고서 였 죠.", "첫 왕 비가 떠 나자 그 는 재혼 했 죠.", "동생 마르가리타 는 화 무가 됐 죠."]
+    let answer = "1|모두 외삼촌 황제에게 보내는 성장 보고서였죠.\n2|첫 왕비가 떠나자 그는 재혼했죠.\n3|동생 마르가리타는 왕비가 됐죠.\n4|없던 줄"
+    let fixed = MeetingCommands.respacedLines(answer: answer, originals: originals)
+    check(fixed[0] == "모두 외삼촌 황제에게 보내는 성장 보고서였죠." && fixed[1] == "첫 왕비가 떠나자 그는 재혼했죠.", "lines with only their spaces changed are taken")
+    check(fixed[2] == originals[2], "a line whose letters were changed (화무 → 왕비) keeps its original")
+    check(fixed.count == 3, "a line too many is ignored")
+    check(MeetingCommands.respacedLines(answer: "죄송하지만 할 수 없어요", originals: originals) == originals, "an answer in another form changes nothing")
+    check(MeetingCommands.respacedLines(answer: "2|첫 왕비가 떠나자 그는 재혼했죠.", originals: originals)[0] == originals[0], "a missing line keeps its original")
+}
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

@@ -74,6 +74,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears â€
 - Build: `ios/Engine/build.sh` builds the engine for the iPhone and for the build's Mac and fetches the model (pinned by checksum); cached in `ios-build.yml`. Checks: `ios/Checks/Engine/main.swift` runs the real model on real Korean speech on the Mac, also through the 48 kHz microphone path.
 - If the model cannot be opened, Apple's recognition takes over and the record says so.
 - First record from the iPhone (2026-12-25): every piece written down, 100 s of sound in 2.8 s. Since then: no "wrong" for a misheard word or half a sentence, school terms are explained too, a claim is checked only once about 80 letters are new (an hour costs about 1 dollar instead of 2.3), the meeting ends by itself after 90 minutes instead of 50.
+- Second record from the iPhone (glasses as output, 34 of 34 pieces, two terms explained). Since then: answers get room to finish (1000 tokens live, 4000 for the summary) and half an explanation is not read out (`MeetingCommands.isWholeSentence`); a check gives only the fact it rests on; the saved record gets its spacing set right by the fast model after the summary, line by line and only when every letter is unchanged (`respacedLines`); the record's title shows both times as 22:46; the record's diagnostics end with what the meeting cost. An hour is estimated at about 0.9 dollars (checks 0.7, terms 0.1, summary 0.05).
 - Not tested on the iPhone yet: a whole hour, and whether the wake word is spelled as expected.
 
 ## Goal

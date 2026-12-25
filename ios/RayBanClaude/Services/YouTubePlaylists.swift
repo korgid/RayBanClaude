@@ -18,7 +18,7 @@ final class YouTubePlaylists: ObservableObject {
     private static let storageKey = "RayBanClaudeYouTubePlaylists"
     static let maxItems = 30
     private static let maxNameLength = 40
-    private static let feedTimeout: TimeInterval = 6
+    private static let loadTimeout: TimeInterval = 6
     /// Playlist ids are letters, digits, "-" and "_" (e.g. PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf)
     private static let idCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
     private static let minIdLength = 10
@@ -66,20 +66,32 @@ final class YouTubePlaylists: ObservableObject {
         return valid ? candidate : nil
     }
 
-    /// The videos YouTube lists for a playlist in its public feed (first entries only; empty for a private playlist)
+    /// The videos of a playlist: from its page (about the first 100), or, if that says nothing, from the public feed
+    /// (15 at most). Empty for a private playlist.
     func videoIds(of item: Item) async -> [String] {
-        var feed = URLComponents(string: "https://www.youtube.com/feeds/videos.xml")
-        feed?.queryItems = [URLQueryItem(name: "playlist_id", value: item.listId)]
-        guard let url = feed?.url else { return [] }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = Self.feedTimeout
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let xml = String(data: data, encoding: .utf8) else { return [] }
+        async let page = Self.load(YouTubePage.url(listId: item.listId))
+        async let feed = Self.load(Self.feedURL(listId: item.listId))
+        let fromPage = YouTubePage.videoIds(in: await page ?? "", listId: item.listId)
+        guard fromPage.isEmpty else { return fromPage }
         // Each entry carries <yt:videoId>dQw4w9WgXcQ</yt:videoId>
-        return xml.components(separatedBy: "<yt:videoId>").dropFirst()
+        return (await feed ?? "").components(separatedBy: "<yt:videoId>").dropFirst()
             .compactMap { $0.components(separatedBy: "</yt:videoId>").first }
             .filter { !$0.isEmpty && $0.unicodeScalars.allSatisfy(Self.idCharacters.contains) }
+    }
+
+    private static func feedURL(listId: String) -> URL? {
+        var feed = URLComponents(string: "https://www.youtube.com/feeds/videos.xml")
+        feed?.queryItems = [URLQueryItem(name: "playlist_id", value: listId)]
+        return feed?.url
+    }
+
+    private static func load(_ url: URL?) async -> String? {
+        guard let url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = loadTimeout
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private static func key(_ text: String) -> String {

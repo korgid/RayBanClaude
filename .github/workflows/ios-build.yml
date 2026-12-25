@@ -99,6 +99,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/PlacePlanner.swift Checks/Places/main.swift -o "$RUNNER_TEMP/place-checks"
           "$RUNNER_TEMP/place-checks"
 
+      - name: Checks for the YouTube playlists (which videos belong to a playlist)
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/YouTubePage.swift Checks/YouTube/main.swift -o "$RUNNER_TEMP/youtube-checks"
+          "$RUNNER_TEMP/youtube-checks"
+
       - name: Install XcodeGen
         env:
           GH_TOKEN: ${{ github.token }}

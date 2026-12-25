@@ -310,7 +310,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     private func playPlaylist(named name: String?, shuffle: Bool) async -> ActionResult {
         let playlists = YouTubePlaylists.shared
         guard !playlists.items.isEmpty else {
-            return ActionResult(ok: false, message: "No YouTube playlist is registered yet. The user adds them once under 설정 → 유튜브 재생목록 (name + share link); after that they start by voice.")
+            return ActionResult(ok: false, message: "No YouTube playlist is registered yet. The user adds them once under 설정 → 유튜브 재생목록 (name + share link); after that they start by voice.",
+                                shown: tr("No YouTube playlist is registered yet", "등록된 재생목록이 아직 없어요. 설정의 유튜브 재생목록에 한 번 넣어 두면 말로 틀 수 있어요"))
         }
         let known = playlists.names.joined(separator: ", ")
         guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
@@ -323,7 +324,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             openWhenUnlocked(korean ? "유튜브 \(item.name) 재생" : "Play \(item.name)") { [weak self] in
                 _ = await self?.playPlaylist(named: item.name, shuffle: shuffle)
             }
-            return ActionResult(ok: true, message: Self.youTubeWaits)
+            return ActionResult(ok: true, message: Self.youTubeWaits,
+                                shown: tr("\(item.name) starts once this app is in front again", "아이폰을 열면 \(item.name) 재생목록을 바로 틀게요"))
         }
         let videos = await playlists.videoIds(of: item)
         let start = shuffle ? videos.randomElement() : videos.first
@@ -335,15 +337,17 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         let inApp = await open(url, .video, options: [.universalLinksOnly: true])
         if !inApp {
             guard await open(url, .video) else {
-                return ActionResult(ok: false, message: "YouTube could not be opened")
+                return ActionResult(ok: false, message: "YouTube could not be opened", shown: tr("YouTube could not be opened", "유튜브를 열지 못했어요"))
             }
         }
         let place = inApp ? "the YouTube app" : "Safari (the YouTube app is not installed)"
         guard start != nil else {
-            return ActionResult(ok: true, message: "The playlist “\(item.name)” is open in \(place), but it could not be started from here (the playlist is private or the network did not answer): one tap on the screen starts it. Setting the playlist to 일부 공개 in YouTube lets it start by voice.")
+            return ActionResult(ok: true, message: "The playlist “\(item.name)” is open in \(place), but it could not be started from here (the playlist is private or the network did not answer): one tap on the screen starts it. Setting the playlist to 일부 공개 in YouTube lets it start by voice.",
+                                shown: tr("Opened \(item.name), one tap starts it", "\(item.name) 재생목록을 열었는데 바로 재생되지는 않았어요. 재생목록을 일부 공개로 바꾸면 말만으로 틀 수 있어요"))
         }
         let how = shuffle ? "from a randomly chosen video (after it the playlist continues in its own order)" : "from its first video"
-        return ActionResult(ok: true, message: "The playlist “\(item.name)” is playing in \(place) \(how). The sound comes through the glasses; next/pause work on the glasses.", startedPlayback: true)
+        return ActionResult(ok: true, message: "The playlist “\(item.name)” is playing in \(place) \(how). The sound comes through the glasses; next/pause work on the glasses.", startedPlayback: true,
+                            shown: tr("Playing \(item.name)", "\(item.name) 재생목록을 \(shuffle ? "섞어서 " : "")틀게요"))
     }
 
     // MARK: Reminders (Reminders app)

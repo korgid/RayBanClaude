@@ -208,6 +208,21 @@ final class CalendarStore {
                        note: tr("Read \(rows.count) calendar entries", "일정 \(rows.count)건을 읽었어요"))
     }
 
+    /// For the app's own answer, without Claude. nil = the calendar may not be read, or there is none.
+    /// `from` and `to` count in days from today, both included.
+    func spokenEntries(from: Int, to: Int) async -> [CalendarSpeech.Entry]? {
+        guard await accessProblem() == nil else { return nil }
+        store.refreshSourcesIfNecessary()
+        let today = calendar.startOfDay(for: Date())
+        guard !store.calendars(for: .event).isEmpty, let start = calendar.date(byAdding: .day, value: from, to: today),
+              let end = calendar.date(byAdding: .day, value: to + 1, to: today) else { return nil }
+        return await Self.rows(in: store, from: start, to: end).prefix(Self.maxRefs).map { row in
+            let place: String?
+            if case .place(let found, _) = row.goal { place = found.name ?? found.address ?? row.location } else { place = nil }
+            return CalendarSpeech.Entry(ref: remember(row), title: row.title, start: row.start, end: row.end, allDay: row.allDay, place: place)
+        }
+    }
+
     private static let delayHint = "An entry added in the Claude app or in Google a moment ago can still be on its way to the iPhone. Opening the iPhone's own 캘린더 app for a moment usually fetches it."
 
     /// The entries of the period, only those that contain all the words

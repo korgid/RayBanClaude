@@ -89,6 +89,12 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - While another app is in front iOS lets this app open nothing: a second route or video waits until the user comes back to this app.
 - Music or the Claude app was interrupted: the same time, then it gets the sound back. Not tested on real hardware yet.
 
+## Commands without the API (branch `claude/free-commands`, 2026-12-25)
+- The user's wish: what can be free must be free (subscription Pro, no API credits). Understood and done by the app itself, without the Claude API: route to home, work, an address, a clearly named place or the next calendar entry; registered YouTube playlists; the calendar of a day, a week or the next entry; "회의 요약 카톡으로 보내 줘" (the latest saved summary). They also work over the monthly limit. Meeting start, sound change, power save and ending were free already.
+- `FreeCommand.swift` understands the whole sentence or gives nil, and nil means Claude as before: references ("거기", "두 번째"), kinds of places ("주유소"), two wishes, conditions, unknown playlists. A wrong destination is worse than two cents. Every command has examples and counterexamples in `ios/Checks/FreeCommands/main.swift`; add new wording there first.
+- `perform` in `SessionViewModel.swift` carries it out with the same code as Claude's tools. When the app cannot do it alone (no home address saved, several addresses in an entry, no summary yet), Claude takes over. What the app did is told to Claude once with the next question.
+- Not used during a meeting, with pictures attached, or in the English interface. Not tested on the iPhone yet.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request – no continuous filming; a photo only when the question needs one.

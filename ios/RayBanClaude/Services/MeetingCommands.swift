@@ -11,8 +11,8 @@ enum AppFeatures {
     /// This app keeps routes, meeting listening, looking at photos and the change between car and glasses.
     /// `false` brings back calendar, timers, reminders, calls, messages, notebooks, memory and places nearby.
     static let essentialsOnly = true
-    /// YouTube playlists by voice: taken out by the user on 2026-12-25; registered playlists stay stored
-    static let youTube = false
+    /// YouTube playlists by voice: the user took them out on 2026-12-25 and wanted them back the same day
+    static let youTube = true
 
     private static let essentialTools: Set<String> = [
         "phone_action", "home_work", "take_photo", "audio_output", "meeting", "open_claude", "web_search",

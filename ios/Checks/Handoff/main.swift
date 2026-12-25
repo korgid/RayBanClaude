@@ -10,10 +10,10 @@ func check(_ ok: Bool, _ what: String) {
 }
 
 print("What counts as \"talk to Claude\"")
-for yes in ["클로드랑 대화할래", "클로드와 대화", "클로드 앱 열어 줘", "클로드 불러 줘", "대화 시작", "대화하자.", "클로드한테 넘겨 줘", "클로드랑 얘기할래", "open Claude"] {
+for yes in ["클로드랑 대화할래", "클로드와 대화", "클로드 앱 열어 줘", "클로드 불러 줘", "클로드 연결해 줘", "클로드한테 넘겨 줘", "클로드랑 얘기할래", "open Claude"] {
     check(TalkHandoff.asksToTalk(yes), "yes: \(yes)")
 }
-for no in ["", "안경 클로드 불러 줘", "대화 종료", "클로드 대화 그만", "클로드가 뭐야", "회의듣기 시작", "집으로 가자", "유튜브 틀어 줘",
+for no in ["", "대화 시작", "대화하자.", "대화할래", "오늘 날씨 어때", "안경 클로드 불러 줘", "대화 종료", "클로드 대화 그만", "클로드가 뭐야", "회의듣기 시작", "집으로 가자", "유튜브 틀어 줘",
            "내일 3시 회의 넣어 줘", "클로드 대화 기록 보여 줘", "클로드랑 대화하지 마", "김 부장님과 대화한 내용 메모해 줘",
            "클로드 시스템 도입 회의를 다음 주에 열어야 한다고 메모해 줘", "대화", "클로드"] {
     check(!TalkHandoff.asksToTalk(no), "no: \(no)")
@@ -24,6 +24,10 @@ check(!TalkHandoff.asksToTalk("안경으로 듣기 시작"), "no: 안경으로 �
 check(TalkHandoff.currentName(stored: nil) == "듣기시작", "fresh install: the user's shortcut")
 check(TalkHandoff.currentName(stored: "클로드시작") == "듣기시작", "old default follows the new name")
 check(TalkHandoff.currentName(stored: "내 대화") == "내 대화", "a name of one's own stays")
+
+print("Claude may open its app only when the user named it")
+for yes in ["클로드 앱으로 물어볼래", "공식 클로드 켜 줘", "이건 클로드한테 물어볼게", "클로드랑 이어서 이야기하고 싶어"] { check(TalkHandoff.callsClaude(yes), "yes: \(yes)") }
+for no in ["", "오늘 뉴스 알려 줘", "산업안전보건법 제38조가 뭐야", "클로드야 이거 번역해 줘", "앱 하나 추천해 줘", "대화가 안 통해"] { check(!TalkHandoff.callsClaude(no), "no: \(no)") }
 
 print("Meeting listening asked for while it is off")
 for yes in ["회의듣기 시작", "회의 듣기", "회의듣기 켜 줘", "회의 들어 줘", "회의 브리핑 시작해"] { check(TalkHandoff.asksForMeeting(yes), "yes: \(yes)") }

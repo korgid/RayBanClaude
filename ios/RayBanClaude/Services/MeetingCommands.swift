@@ -7,18 +7,17 @@ enum AppFeatures {
     /// down a recording of that room made with the same iPhone.
     static let meetingListening = true
 
-    /// The user's choice of 2026-12-25: the Claude app is better at conversation and adds calendar entries.
-    /// This app keeps routes, meeting listening, looking at photos, the change between car and glasses, messages to the
-    /// user's own KakaoTalk chat, and it reads
-    /// the calendar, because the route to an entry needs its address.
-    /// `false` brings back adding calendar entries, timers, reminders, calls, messages, notebooks, memory and places nearby.
+    /// The user's choice of 2026-12-26: this app is the main one. It answers questions itself, and the Claude app is opened
+    /// only when the user calls it (the day before, every conversation belonged to the Claude app).
+    /// Left out: timers, alarms, reminders, calls and messages (Siri does them without a tap and without cost), notebooks,
+    /// memory and modes. `false` brings them back.
     static let essentialsOnly = true
     /// YouTube playlists by voice: the user took them out on 2026-12-25 and wanted them back the same day
     static let youTube = true
 
     private static let essentialTools: Set<String> = [
         "phone_action", "home_work", "take_photo", "audio_output", "meeting", "open_claude", "web_search", "calendar",
-        "kakao_talk", "claude_inbox",
+        "kakao_talk", "claude_inbox", "nearby", "weather",
     ]
 
     static func offers(tool: String) -> Bool {
@@ -26,8 +25,8 @@ enum AppFeatures {
         return !essentialsOnly || essentialTools.contains(tool)
     }
 
-    /// Actions of the tool `calendar`: new entries are the Claude app's part
-    static func offers(calendarAction action: String) -> Bool { !essentialsOnly || action == "read" }
+    /// Actions of the tool `calendar`: an entry is saved only after the user's yes
+    static func offers(calendarAction action: String) -> Bool { !essentialsOnly || ["read", "add", "save", "discard"].contains(action) }
 
     /// Actions of the tool `phone_action`
     static func offers(action: String) -> Bool {

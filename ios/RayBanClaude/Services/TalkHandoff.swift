@@ -1,6 +1,6 @@
 import Foundation
 
-/// Conversations belong to the official Claude app (its own voice), this app keeps the functions. Everything here is
+/// This app answers by itself; the official Claude app (its own voice) is opened when the user calls it. Everything here is
 /// judgement without iPhone or sound, so it is checked before every build (ios/Checks/Handoff).
 ///
 /// The way there is the user's own shortcut: Apple documents running a shortcut by link, and the Claude app offers its
@@ -21,7 +21,8 @@ struct TalkHandoff {
 
     private static let claudeWords = ["클로드", "claude"]
     private static let talkWords = ["대화", "얘기", "이야기", "열어", "불러", "연결", "바꿔", "넘겨", "넘어", "talk", "open", "switch"]
-    private static let bareCommands: Set<String> = ["듣기시작", "대화시작", "대화시작해", "대화시작해줘", "대화하자", "대화할래", "대화할게"]
+    /// The name of the user's shortcut. "대화하자" without a name is meant for this app.
+    private static let bareCommands: Set<String> = ["듣기시작"]
     /// This app itself, a question about something, or a file kept here
     private static let otherMeaning = ["안경", "종료", "끝", "그만", "요약", "기록", "뭐", "무엇", "어떻게", "왜", "?", "검색", "일정", "하지마", "말고"]
     private static let maxCommandLetters = 18
@@ -34,6 +35,14 @@ struct TalkHandoff {
         if bareCommands.contains(compact) { return true }
         guard !otherMeaning.contains(where: { compact.contains($0) }) else { return false }
         return claudeWords.contains { compact.contains($0) } && talkWords.contains { compact.contains($0) }
+    }
+
+    /// May the tool `open_claude` be followed? Only when the user's own words name the Claude app.
+    static func callsClaude(_ text: String) -> Bool {
+        let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+        guard let name = claudeWords.first(where: { compact.contains($0) }) else { return false }
+        let others = ["앱", "app", "한테", "에게", "공식", "켜"]
+        return (talkWords + others).contains { compact.replacingOccurrences(of: name, with: "").contains($0) }
     }
 
     private static let meetingRequests = ["회의듣기", "회의들어줘", "회의브리핑", "미팅브리핑", "meetingbriefing"]

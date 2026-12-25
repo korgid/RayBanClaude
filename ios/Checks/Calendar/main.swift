@@ -188,5 +188,12 @@ do {
     check(CalendarPlanner.opensNavi(named: "kakaonavi", key: ""), "KakaoNavi asked for without a key: the reason is told")
 }
 
+for text in ["안전보건표지 설치 기준 알려 줘", "산업안전보건법 표지 조항 보여 줘", "안녕하세요를 영어로 보여 줘", "오늘 뉴스 보여 줘"] {
+    check(!VisionIntent.needsImage(text), "knowledge, no camera: \(text)")
+}
+for text in ["이거 영어로 뭐야?", "이 표지 기준에 맞아?", "이 서류 법에 맞는지 봐 줘", "저 간판 읽어 줘", "이거 뭐야?"] {
+    check(VisionIntent.needsImage(text), "in view, a photo: \(text)")
+}
+
 print(failures == 0 ? "ALL CALENDAR CHECKS PASSED" : "\(failures) CALENDAR CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

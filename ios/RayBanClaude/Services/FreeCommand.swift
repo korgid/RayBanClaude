@@ -31,6 +31,9 @@ enum FreeCommand: Equatable {
     case askPlaylist
     case calendar(Days)
     case sendMeetingSummary(today: Bool)
+    case weather(WeatherQuestion)
+    /// "이번 달 요금 얼마야": what the API has cost so far
+    case costs
     case tasks
     case savedPlaces
     /// Only says the address
@@ -39,11 +42,14 @@ enum FreeCommand: Equatable {
     static func of(_ spoken: String, playlists: [String], saved: [InboxPlanner.Place] = [], now: Date, calendar: Calendar) -> FreeCommand? {
         let text = clean(spoken)
         guard !text.isEmpty, text.count <= maxLetters else { return nil }
+        if let question = WeatherQuestion.of(text, now: now, calendar: calendar) { return .weather(question) }
+        if matches(text, costQuestion) { return .costs }
         return summary(text) ?? days(text, now: now, calendar: calendar).map { .calendar($0) } ?? inbox(text, saved: saved, now: now)
             ?? playlist(text, names: playlists) ?? route(text, saved: saved, now: now)
     }
 
     private static let maxLetters = 60
+    private static let costQuestion = "((오늘|이번 ?달|지금까지) ?)?((api|에이피아이|클로드|앱) ?)?(요금|비용)(이|은|을|를)? ?(얼마 ?(야|썼어|나왔어|들었어|쓴 ?거야)|알려 ?줘|말해 ?줘)(요)?"
 
     // MARK: Spelling
 
@@ -78,7 +84,7 @@ enum FreeCommand: Equatable {
     private static func matches(_ text: String, _ pattern: String) -> Bool { text.range(of: "^(\(pattern))$", options: .regularExpression) != nil }
 
     /// Takes the pattern out of the text; nil when it is not in there
-    private static func take(_ pattern: String, from text: inout String) -> String? {
+    static func take(_ pattern: String, from text: inout String) -> String? {
         guard let range = text.range(of: pattern, options: .regularExpression) else { return nil }
         let found = String(text[range]).trimmingCharacters(in: .whitespaces)
         text.replaceSubrange(range, with: " ")
@@ -116,7 +122,7 @@ enum FreeCommand: Equatable {
         return offsets(of: day.replacingOccurrences(of: " ", with: ""), now: now, calendar: calendar)
     }
 
-    private static func offsets(of word: String, now: Date, calendar: Calendar) -> Days? {
+    static func offsets(of word: String, now: Date, calendar: Calendar) -> Days? {
         // Monday = 0: "이번 주" ends on Sunday
         let today = (calendar.component(.weekday, from: now) + 5) % week
         let named = weekdays.first { word.contains("\($0.key)요일") }?.value

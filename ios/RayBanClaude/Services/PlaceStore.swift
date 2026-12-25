@@ -347,6 +347,43 @@ final class PlaceStore: ObservableObject {
         return (.init(latitude: at.latitude, longitude: at.longitude), region.map { "\(name) (\($0))" } ?? name)
     }
 
+    // MARK: - Where the weather is asked for
+
+    enum Spot {
+        /// `name`: short enough to be said ("대구 달서구")
+        case found(point: PlacePlanner.Point, name: String)
+        /// No area named and none known: ask
+        case unknown
+        /// Named, but not on the map of Korea
+        case notFound
+    }
+
+    func spot(for area: WeatherQuestion.Area) async -> Spot {
+        func registered(_ kind: PlacePlanner.Kind) -> Spot {
+            places[kind].map { .found(point: $0.point, name: PlacePlanner.spoken(area: $0.area)) } ?? .unknown
+        }
+        switch area {
+        case .named(let name):
+            guard let found = await locate(area: name) else { return .notFound }
+            return .found(point: found.point, name: PlacePlanner.spoken(area: found.name))
+        case .registered(let kind):
+            return registered(kind)
+        case .here:
+            if !positionIsFresh, locator.isAllowed { await lookUpHere() }
+            guard let here, Date().timeIntervalSince(here.date) < Self.validFor else { return .unknown }
+            return .found(point: here.point, name: here.area.map(PlacePlanner.spoken) ?? tr("here", "지금 계신 곳"))
+        case .usual:
+            refresh()
+            await settle()
+            switch base {
+            case .near(let kind), .byTime(let kind): return registered(kind)
+            // On the way somewhere the weather there is meant; only the map search has to ask first
+            case .away, .hereOnly: return await spot(for: .here)
+            case .unknown: return .unknown
+            }
+        }
+    }
+
     // MARK: - File
 
     private func load() {

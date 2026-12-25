@@ -170,6 +170,12 @@ enum PlacePlanner {
 
     static let maxAddress = 120
 
+    /// "대구광역시 달서구 월성동" → "대구 달서구": short enough to be said
+    static func spoken(area: String) -> String {
+        let named = words(area).filter { (level(of: $0) ?? levels) <= 2 }.map { region(of: $0) ?? $0 }
+        return named.isEmpty ? area : named.joined(separator: " ")
+    }
+
     // MARK: Search hits around a place
 
     struct Hit: Equatable {

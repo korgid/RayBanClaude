@@ -147,13 +147,27 @@ jobs:
       - name: Checks for the commands that cost nothing (understood without the API)
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/FreeCommands/main.swift -o "$RUNNER_TEMP/free-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/WeatherPlanner.swift RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/FreeCommands/main.swift -o "$RUNNER_TEMP/free-checks"
           "$RUNNER_TEMP/free-checks"
+
+      - name: Checks for the weather (understood and told without the API)
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/WeatherPlanner.swift RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/Weather/main.swift -o "$RUNNER_TEMP/weather-checks"
+          "$RUNNER_TEMP/weather-checks"
+
+      - name: The weather service still answers in the form the app reads (a public place, central Seoul)
+        working-directory: ios
+        continue-on-error: true
+        run: |
+          curl -sf --max-time 20 "https://api.open-meteo.com/v1/forecast?latitude=37.55&longitude=127.00&timezone=Asia%2FSeoul&forecast_days=14&wind_speed_unit=ms&current=temperature_2m,apparent_temperature,weather_code&hourly=temperature_2m,precipitation_probability,precipitation,snowfall,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" -o "$RUNNER_TEMP/forecast.json"
+          curl -sf --max-time 20 "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=37.55&longitude=127.00&timezone=Asia%2FSeoul&forecast_days=4&hourly=pm10,pm2_5" -o "$RUNNER_TEMP/air.json"
+          "$RUNNER_TEMP/weather-checks" "$RUNNER_TEMP/forecast.json" "$RUNNER_TEMP/air.json"
 
       - name: Checks for what the Claude app saved (places and tasks from Reminders)
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/Inbox/main.swift -o "$RUNNER_TEMP/inbox-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/WeatherPlanner.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/Inbox/main.swift -o "$RUNNER_TEMP/inbox-checks"
           "$RUNNER_TEMP/inbox-checks"
 
       - name: Checks for the YouTube playlists (which videos belong to a playlist)

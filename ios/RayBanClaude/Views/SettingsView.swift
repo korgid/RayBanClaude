@@ -83,8 +83,8 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Conversation", "대화"))
         } footer: {
-            Text(tr("This app only carries out its functions (routes, meeting listening, glasses photos, glasses or other Bluetooth device) and opens the spoken conversation in the Claude app for everything else. To ask only once, call Claude directly: “Hey Siri” and the name of the shortcut. If the shortcut does not lead to Claude, the Claude app is opened with the question written into it. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “안경 클로드 질문”.",
-                    "이 앱은 기능(길 안내, 회의듣기, 안경 사진, 안경·블루투스 전환)만 하고, 그 밖의 질문은 클로드 앱의 음성 대화를 열어요. 한 번만 말하려면 “시리야”와 단축어 이름을 말해 클로드를 바로 부르세요. 단축어가 클로드로 이어지지 않으면 질문을 글로 적어 클로드 앱을 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “안경 클로드 질문”이라고 해도 돼요."))
+            Text(tr("This app answers questions itself and opens the Claude app only when you call it (“call Claude”, the Claude button, or “Hey Siri” and the name of the shortcut). Weather, routes, calendar, playlists and saved places cost nothing; other questions use the Claude API. Weather data by Open-Meteo.com (CC BY 4.0). If the shortcut does not lead to Claude, the Claude app is opened with the question written into it. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “안경 클로드 질문”.",
+                    "질문에는 이 앱이 직접 답하고, 클로드 앱은 부를 때만 열어요(“클로드 불러 줘”, 화면의 클로드 버튼, 또는 “시리야”와 단축어 이름). 날씨, 길 안내, 일정 듣기, 재생목록, 저장한 주소는 요금이 없고, 그 밖의 질문은 클로드 API 요금이 들어요. 날씨 자료: Open-Meteo.com (CC BY 4.0). 단축어가 클로드로 이어지지 않으면 질문을 글로 적어 클로드 앱을 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “안경 클로드 질문”이라고 해도 돼요."))
         }
     }
 

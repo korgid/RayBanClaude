@@ -111,6 +111,15 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Without the API: "한빛상사로 안내해 줘", "아까 그 거래처로 안내해 줘", "한빛상사 주소 알려 줘", "저장한 주소 알려 줘", "할 일 알려 줘" (open reminders of all lists). A name that only sounds alike, or several that fit: Claude asks, with the tool `claude_inbox` and `saved_ref`.
 - Not tested on the iPhone yet: whether the Claude app's Korean voice conversation saves into this list, and reading Reminders with a locked iPhone.
 
+## This app is the main one (branch `claude/own-app-first`, 2026-12-26)
+- The user's decision, it replaces "conversations in the Claude app": this app answers every question itself; the Claude app is opened only when the user calls it ("클로드 불러 줘", "클로드랑 대화할래", "듣기시작", the Claude button). `TalkHandoff.asksToTalk` does that without the API; the tool `open_claude` is refused unless the user's own words name the Claude app (`callsClaude`). "대화하자" without a name is meant for this app.
+- Back: adding calendar entries (saved only after a yes), places nearby. Still out (`AppFeatures`): timers, alarms, reminders, calls, messages (Siri does them without cost), notebooks, memory, modes. Changing or deleting an entry: the Claude app.
+- Weather and fine dust cost nothing: `WeatherPlanner.swift` understands and tells, `WeatherService.swift` asks Open-Meteo (free for private use, no key, CC BY 4.0, named in Settings; position rounded to 0.05 degrees). What the app does not understand alone goes to Claude, which has the same data as the tool `weather`. Fine dust is a model value, not a measuring station. Checks: `ios/Checks/Weather`; the build also reads a real answer of the service (that step may fail without failing the build).
+- "이번 달 요금 얼마야" is answered without the API.
+- At most 2 web searches per answer, and the instruction asks for one only when the answer depends on something that changes. Estimated cost: a question 0.5-2.5 cents, with one search about 4-6.
+- Questions about law or translation do not switch the camera on unless something in view is meant (`VisionIntent.asksForKnowledge`).
+- Not compiled on a Mac yet and no real answer of the weather service seen yet: the user asked not to build an installation file for now.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request – no continuous filming; a photo only when the question needs one.

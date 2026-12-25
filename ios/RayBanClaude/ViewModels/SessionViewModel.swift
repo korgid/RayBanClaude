@@ -132,6 +132,7 @@ final class SessionViewModel: ObservableObject {
     /// Home and work address, and the area a question is about
     let places = PlaceStore(persistent: !DemoMode.isActive)
     let kakaoTalk = KakaoTalkSender()
+    private let weather = WeatherService()
 
     private var cancellables = Set<AnyCancellable>()
     private var watchdog: Task<Void, Never>?
@@ -1847,7 +1848,7 @@ final class SessionViewModel: ObservableObject {
     /// "메모 전체 읽어 줘" soon after that still means the entry – the camera stays off
     private var calendarReadAt: Date?
     private static let calendarFollowUp: TimeInterval = 180
-    /// Claude decided that the question is conversation (tool open_claude)
+    /// The user asked for the Claude app in words only Claude understood (tool open_claude)
     private var handoffRequested = false
     /// On the way to the Claude app through the user's shortcut
     private var handoff: TalkHandoff?
@@ -2347,7 +2348,7 @@ final class SessionViewModel: ObservableObject {
             await task.value
             if handoffRequested {
                 handoffRequested = false
-                await handOverToClaude(saying: tr("Opening Claude. Please ask it again there.", "클로드를 열게요. 거기서 질문을 다시 말해 주세요."), question: text)
+                await handOverToClaude(saying: tr("Opening Claude.", "클로드를 열게요."), question: text)
             }
         } else if viaChannel {
             do {
@@ -2442,6 +2443,49 @@ final class SessionViewModel: ObservableObject {
             return InboxPlanner.tellPlaces(phoneActions.inbox.places)
         case .savedAddress(let id):
             return phoneActions.inbox.place(ref: id).map(InboxPlanner.tellAddress)
+        case .weather(let question):
+            return await tellWeather(question)
+        case .costs:
+            return costTracker.summary(korean: true, budgetUSD: config.monthlyBudgetUSD)
+        }
+    }
+
+    /// Never nil when only the service is silent: a paid web search would be the wrong way out without asking
+    private func tellWeather(_ question: WeatherQuestion) async -> String? {
+        let point: PlacePlanner.Point, area: String
+        switch await places.spot(for: question.area) {
+        case .found(let found, let name): (point, area) = (found, name)
+        case .unknown: return "어느 지역인지 알 수 없어요. 어느 지역 날씨를 볼까요?"
+        case .notFound: return nil
+        }
+        guard let report = await weather.forecast(at: point) else { return "날씨 자료를 받지 못했어요. 인터넷 연결을 확인하고 다시 말해 주세요." }
+        if question.topic == .dust {
+            guard let dust = await weather.airQuality(at: point) else { return "미세먼지 자료를 받지 못했어요. 잠시 뒤 다시 말해 주세요." }
+            return WeatherSpeech.dust(question, area: area, air: dust, hour: WeatherSpeech.hour(of: report), now: Date(), calendar: .current)
+        }
+        return WeatherSpeech.answer(question, area: area, report: report, now: Date(), calendar: .current)
+    }
+
+    /// The tool `weather`: the same free data for questions the app does not understand alone
+    private func weatherTool(_ input: [String: Any]) async -> DirectClaudeClient.ToolOutput {
+        let named = (input["area"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let around = input["around"] as? String ?? ""
+        let area: WeatherQuestion.Area
+        if !named.isEmpty {
+            area = .named(named)
+        } else if let kind = PlacePlanner.Kind(rawValue: around) {
+            area = .registered(kind)
+        } else {
+            area = around == "here" ? .here : .usual
+        }
+        switch await places.spot(for: area) {
+        case .unknown: return DirectClaudeClient.ToolOutput(text: "The area is not known. Ask which one is meant.", isError: true)
+        case .notFound: return DirectClaudeClient.ToolOutput(text: "Not found in Korea. For a place abroad use web_search; otherwise ask for the city.", isError: true)
+        case .found(let point, let name):
+            async let sky = weather.forecast(at: point)
+            async let air = weather.airQuality(at: point)
+            guard let report = await sky else { return DirectClaudeClient.ToolOutput(text: "The weather service did not answer. Say so; do not search the web for it.", isError: true) }
+            return DirectClaudeClient.ToolOutput(text: WeatherSpeech.forClaude(area: name, report: report, air: await air))
         }
     }
 
@@ -2730,7 +2774,7 @@ final class SessionViewModel: ObservableObject {
         if streamSpeaking || !streamBuffer.isEmpty { flushAnswerBuffer() }
         // An older turn of the conversation may still know a function that is no longer offered
         guard AppFeatures.offers(tool: name), name != "phone_action" || AppFeatures.offers(action: input["action"] as? String ?? "") else {
-            return DirectClaudeClient.ToolOutput(text: "This app no longer does that. Call open_claude.", isError: true)
+            return DirectClaudeClient.ToolOutput(text: "This app does not do that. Say so in one short sentence.", isError: true)
         }
         toolRunning = true
         defer {
@@ -2747,6 +2791,10 @@ final class SessionViewModel: ObservableObject {
             photoInTurn = true
             return DirectClaudeClient.ToolOutput(text: "Current photo", imageJPEG: photo)
         case "open_claude":
+            // This app answers by itself: the user's own words have to ask for the Claude app
+            guard TalkHandoff.callsClaude(lastCommandText) else {
+                return DirectClaudeClient.ToolOutput(text: "The user did not ask for the Claude app. Answer yourself now.", isError: true)
+            }
             // The Claude app would take the microphone away from the meeting
             guard !meeting.isActive else {
                 return DirectClaudeClient.ToolOutput(text: "Not possible while the meeting is being listened to. Answer the question yourself, in one or two short sentences.")
@@ -2755,7 +2803,7 @@ final class SessionViewModel: ObservableObject {
             await waitUntilSettled()
             guard UIApplication.shared.applicationState == .active else {
                 answeringLocked = true
-                return DirectClaudeClient.ToolOutput(text: "The iPhone is locked, so the Claude app cannot be opened. Answer the question yourself now, in 1-3 short sentences, with web_search if it needs current facts. Do not mention the lock.")
+                return DirectClaudeClient.ToolOutput(text: "The iPhone is locked, so the Claude app cannot be opened. Say so in one short sentence and answer the question yourself, if there was one.")
             }
             // Nothing more is needed from the API: `handleUserSpeech` goes on with the handover
             handoffRequested = true
@@ -2793,6 +2841,8 @@ final class SessionViewModel: ObservableObject {
         case "claude_inbox":
             await phoneActions.inbox.settle()
             return DirectClaudeClient.ToolOutput(text: phoneActions.inbox.listing())
+        case "weather":
+            return await weatherTool(input)
         case "nearby":
             return placeOutput(await places.nearby(input["query"] as? String ?? "", around: input["around"] as? String, area: input["area"] as? String))
         case "home_work":
@@ -2883,7 +2933,7 @@ final class SessionViewModel: ObservableObject {
 
     private func calendarTool(_ input: [String: Any]) async -> DirectClaudeClient.ToolOutput {
         guard AppFeatures.offers(calendarAction: input["action"] as? String ?? "") else {
-            return DirectClaudeClient.ToolOutput(text: "This app only reads the calendar. Adding or changing entries is done in the Claude app: call open_claude.", isError: true)
+            return DirectClaudeClient.ToolOutput(text: "This app reads and adds entries. Changing or deleting one is done in the Claude app: say so in one short sentence.", isError: true)
         }
         let calendar = phoneActions.calendar
         let outcome: CalendarStore.Outcome

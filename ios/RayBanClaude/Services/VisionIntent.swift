@@ -69,8 +69,19 @@ enum VisionIntent {
         entryWords.contains { text.contains($0) } && !text.contains("설명서") && !inViewWords.contains { text.contains($0) }
     }
 
+    /// "안전보건표지 설치 기준 알려 줘", "이 문장을 영어로 보여 줘": a question about knowledge, not about something in view.
+    /// The camera and its light stay off; Claude can still ask for a photo
+    private static let knowledgeWords = ["법", "조항", "시행령", "시행규칙", "기준", "개정", "영어로", "한국어로", "번역", "뉴스", "뜻이", "의미"]
+    private static let pointingWords = ["이거", "이건", "이게", "이것", "저거", "저건", "저게", "저것", "요거", "사진", "찍어", "촬영", "카메라", "앞에", "내 앞", "눈앞", "눈 앞",
+                                        "손에", "읽어", "봐줘", "봐 줘", "봐봐", "봐 봐", "보는", "보고 있", "보이는", "이 표지", "저 표지", "이 간판", "이 서류", "이 문서", "이 라벨"]
+
+    static func asksForKnowledge(_ text: String) -> Bool {
+        knowledgeWords.contains { text.contains($0) } && !pointingWords.contains { text.contains($0) }
+    }
+
     static func needsImage(_ text: String) -> Bool {
         let lowered = text.lowercased()
+        if asksForKnowledge(lowered) { return false }
         if asksForCalendar(lowered) { return false }
         if koreanVisualParts.contains(where: { lowered.contains($0) }) { return true }
         let words = lowered.components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }

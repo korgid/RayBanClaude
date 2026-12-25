@@ -198,7 +198,7 @@ struct ContentView: View {
         if await viewModel.speechManager.requestAuthorization() {
             await viewModel.connect()
             // Once, on the screen – afterwards the calendar works by voice with the iPhone locked
-            await viewModel.phoneActions.calendar.askForAccessIfNeeded()
+            if AppFeatures.offers(tool: "calendar") { await viewModel.phoneActions.calendar.askForAccessIfNeeded() }
         } else {
             viewModel.errorMessage = tr("Microphone/speech recognition not allowed – enable it in iOS Settings", "마이크·음성 인식이 허용되지 않았어요 – iOS 설정에서 허용해 주세요")
         }

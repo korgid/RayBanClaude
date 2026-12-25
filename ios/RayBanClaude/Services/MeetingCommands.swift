@@ -6,6 +6,28 @@ enum AppFeatures {
     /// down nothing from the room. Back since the app brings its own recognition (`MeetingTranscriber`), which wrote
     /// down a recording of that room made with the same iPhone.
     static let meetingListening = true
+
+    /// The user's choice of 2026-12-25: the Claude app is better at conversation and reads the Google calendar itself.
+    /// This app keeps routes, meeting listening, looking at photos and the change between car and glasses.
+    /// `false` brings back calendar, timers, reminders, calls, messages, notebooks, memory and places nearby.
+    static let essentialsOnly = true
+    /// YouTube playlists by voice
+    static let youTube = true
+
+    private static let essentialTools: Set<String> = [
+        "phone_action", "home_work", "take_photo", "audio_output", "meeting", "open_claude", "web_search",
+    ]
+
+    static func offers(tool: String) -> Bool {
+        if tool == "meeting" { return meetingListening }
+        return !essentialsOnly || essentialTools.contains(tool)
+    }
+
+    /// Actions of the tool `phone_action`
+    static func offers(action: String) -> Bool {
+        if action == "youtube" { return youTube }
+        return !essentialsOnly || action == "navigate"
+    }
 }
 
 /// During a meeting the iPhone microphone hears the whole room – other people, a video, a loudspeaker. Something that

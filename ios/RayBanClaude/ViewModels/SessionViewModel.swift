@@ -1268,7 +1268,7 @@ final class SessionViewModel: ObservableObject {
             Task { await phoneActions.refreshTimers() }
             refreshListeningPlace()
             places.refresh() // which area counts is known when the question comes
-            phoneActions.calendar.refresh() // new Google entries are there when the question comes
+            if AppFeatures.offers(tool: "calendar") { phoneActions.calendar.refresh() } // new Google entries are there when the question comes
             refreshReinstallReminder()
             // If the glasses were released before suspending, the gestures come back now
             if callPause == nil, !speechManager.isSpeaking, !speechManager.isListening, state != .disconnected { goIdle() }
@@ -2100,8 +2100,8 @@ final class SessionViewModel: ObservableObject {
         streamSpeaking = false
         armStallWatch()
         do {
-            let answer = try await directClient.ask(text, image: image, moreImages: moreImages, mode: modeManager.activeMode, config: directConfig,
-                                                    memory: config.memoryEnabled ? memory.texts : nil, places: places.promptBlock) { [weak self] name, input in
+            let answer = try await directClient.ask(text, image: image, moreImages: moreImages, mode: AppFeatures.essentialsOnly ? VisionMode.general : modeManager.activeMode, config: directConfig,
+                                                    memory: config.memoryEnabled && AppFeatures.offers(tool: "remember") ? memory.texts : nil, places: places.promptBlock) { [weak self] name, input in
                 await self?.executeDirectTool(name: name, input: input)
                     ?? DirectClaudeClient.ToolOutput(text: "App not available", isError: true)
             }
@@ -2216,6 +2216,10 @@ final class SessionViewModel: ObservableObject {
     private func executeDirectTool(name: String, input: [String: Any]) async -> DirectClaudeClient.ToolOutput {
         // What Claude said before the tool ("찍을게요") is spoken now, not after the tool
         if streamSpeaking || !streamBuffer.isEmpty { flushAnswerBuffer() }
+        // An older turn of the conversation may still know a function that is no longer offered
+        guard AppFeatures.offers(tool: name), name != "phone_action" || AppFeatures.offers(action: input["action"] as? String ?? "") else {
+            return DirectClaudeClient.ToolOutput(text: "This app no longer does that. Call open_claude.", isError: true)
+        }
         toolRunning = true
         defer {
             toolRunning = false

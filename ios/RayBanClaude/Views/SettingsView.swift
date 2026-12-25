@@ -24,12 +24,12 @@ struct SettingsView: View {
                     directSection
                     talkSection
                     appearanceSection
-                    memorySection
+                    if AppFeatures.offers(tool: "remember") || !viewModel.memory.items.isEmpty { memorySection }
                     placesSection
                     meetingSection
-                    youTubeSection
+                    if AppFeatures.youTube { youTubeSection }
                     routeSection
-                    modesSection
+                    if !AppFeatures.essentialsOnly { modesSection }
                     cameraSection
                     rayBanSection
                     voiceSection
@@ -62,7 +62,9 @@ struct SettingsView: View {
 
     private var talkSection: some View {
         Section {
-            Toggle(tr("Talk in the Claude app", "대화는 클로드 앱에서"), isOn: $viewModel.config.talkInClaude)
+            if !AppFeatures.essentialsOnly {
+                Toggle(tr("Talk in the Claude app", "대화는 클로드 앱에서"), isOn: $viewModel.config.talkInClaude)
+            }
             if viewModel.config.talkInClaude {
                 LabeledContent(tr("Shortcut", "단축어 이름")) {
                     TextField(TalkHandoff.defaultShortcut, text: $viewModel.config.talkShortcut)
@@ -79,8 +81,8 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Conversation", "대화"))
         } footer: {
-            Text(tr("On: this app only carries out functions (routes, YouTube, calendar, glasses photos …) and opens the spoken conversation in the Claude app for everything else. To ask only once, call Claude directly: “Hey Siri” and the name of the shortcut. If the shortcut does not lead to Claude, the Claude app is opened with the question written into it. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “안경 클로드 질문”. Off: this app answers questions itself again, with the iPhone voice.",
-                    "켜면 이 앱은 기능(길 안내, 유튜브, 일정, 안경 사진 등)만 하고, 그 밖의 질문은 클로드 앱의 음성 대화를 열어요. 한 번만 말하려면 “시리야”와 단축어 이름을 말해 클로드를 바로 부르세요. 단축어가 클로드로 이어지지 않으면 질문을 글로 적어 클로드 앱을 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “안경 클로드 질문”이라고 해도 돼요. 끄면 예전처럼 이 앱이 아이폰 음성으로 직접 답해요."))
+            Text(tr("This app only carries out its functions (routes, meeting listening, glasses photos, car and glasses) and opens the spoken conversation in the Claude app for everything else. To ask only once, call Claude directly: “Hey Siri” and the name of the shortcut. If the shortcut does not lead to Claude, the Claude app is opened with the question written into it. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “안경 클로드 질문”.",
+                    "이 앱은 기능(길 안내, 회의듣기, 안경 사진, 차·안경 전환)만 하고, 그 밖의 질문은 클로드 앱의 음성 대화를 열어요. 한 번만 말하려면 “시리야”와 단축어 이름을 말해 클로드를 바로 부르세요. 단축어가 클로드로 이어지지 않으면 질문을 글로 적어 클로드 앱을 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “안경 클로드 질문”이라고 해도 돼요."))
         }
     }
 
@@ -269,14 +271,17 @@ struct SettingsView: View {
                     Label(korean ? "회의 기록" : "Meeting records", systemImage: "doc.text")
                 }
             }
-            NavigationLink {
-                NotebookView(store: viewModel.notebook, korean: korean)
-            } label: {
-                Label(korean ? "노트 (일기·관심사·학습·단어장·현장 점검)" : "Notebooks (diary, interests, study, words, inspection)",
-                      systemImage: "book.closed")
+            // Notes written earlier stay readable, too
+            if AppFeatures.offers(tool: "notebook") || !viewModel.notebook.entries.isEmpty {
+                NavigationLink {
+                    NotebookView(store: viewModel.notebook, korean: korean)
+                } label: {
+                    Label(korean ? "노트 (일기·관심사·학습·단어장·현장 점검)" : "Notebooks (diary, interests, study, words, inspection)",
+                          systemImage: "book.closed")
+                }
             }
         } header: {
-            HUDLabel(!AppFeatures.meetingListening ? (korean ? "노트" : "Notebooks") : korean ? "회의듣기 · 노트" : "Meeting briefing · Notebooks")
+            HUDLabel(!AppFeatures.meetingListening ? (korean ? "노트" : "Notebooks") : AppFeatures.essentialsOnly ? (korean ? "회의듣기" : "Meeting briefing") : korean ? "회의듣기 · 노트" : "Meeting briefing · Notebooks")
         } footer: {
             if AppFeatures.meetingListening { Text(korean
                 ? "회의 중 어려운 용어를 한 문장으로 설명하고, 법 조항·수치·기준값 같은 말이 맞는지 바로 확인해 “맞습니다 / 틀립니다 / 확인이 필요합니다”로 알려 줘요. 의견에는 끼어들지 않아요. 회의 중에는 아이폰 마이크로 들으니 아이폰을 탁자 위에 두세요. 설명은 안경으로만 들려요(안경이 없으면 화면에만 표시). 음성은 저장하지 않고 받아쓴 글만 이 아이폰에 남겨요. 50분이 지나면 자동으로 끝나요."
@@ -349,7 +354,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Directions", "길 안내"))
         } footer: {
-            Text(tr("With the key, the way to a calendar entry opens in KakaoNavi; without it, in KakaoMap. Enter the bundle ID above for the native app key at Kakao Developers.", "키를 넣으면 일정 장소까지의 길 안내가 카카오내비로 열리고, 없으면 카카오맵으로 열려요. 카카오 개발자 사이트의 [플랫폼 키] → [네이티브 앱 키]에 위 번들 ID를 등록해 주세요."))
+            Text(tr("Routes open in KakaoMap. With the key KakaoNavi can be used too, when you name it. Enter the bundle ID above for the native app key at Kakao Developers.", "길 안내는 카카오맵으로 열려요. 키를 넣으면 “카카오내비로”라고 말해서 카카오내비로도 열 수 있어요. 카카오 개발자 사이트의 [플랫폼 키] → [네이티브 앱 키]에 위 번들 ID를 등록해 주세요."))
         }
     }
 
@@ -363,7 +368,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Home and work", "집·회사"))
         } footer: {
-            Text(tr("Weather, restaurants and other everyday questions are answered for the area around home or work.", "날씨, 맛집 같은 일상 질문에 집이나 회사 주변을 기준으로 답해요."))
+            Text(tr("Say “take me home” or “to work” and the route opens.", "“집으로 가자”, “회사로 안내해 줘”라고 말하면 이 주소로 길 안내가 열려요."))
         }
     }
 

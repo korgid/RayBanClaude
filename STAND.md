@@ -21,6 +21,10 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Tool `nearby` searches Apple's map around home, work, here or a named area; `phone_action navigate` takes `place` (home/work) and `place_ref` (a hit).
 - Checks: `ios/Checks/Places/main.swift`. Not tested on real hardware yet.
 
+## Only four functions (branch `claude/functions-only`, 2026-12-25)
+- The user's choice after trying both: the Claude app holds conversations and reads the Google calendar; this app keeps routes (with home/work), meeting listening, photos, and the change between car and glasses. YouTube stays until the user has decided (`AppFeatures.youTube`).
+- `AppFeatures.essentialsOnly` (in `MeetingCommands.swift`) filters tools and actions, `DirectClaudeClient.essentials` is the shorter instruction. Everything else is still in the code; `false` brings it back. Data already on the iPhone (notes, memory) is not deleted and stays visible in Settings.
+
 ## Functions only, conversations in the Claude app (branch `claude/functions-only`, 2026-12-24)
 - The official Claude app holds every conversation (its own voice); this app carries out functions and answers questions about photos. Claude decides with the tool `open_claude`; "클로드랑 대화할래" goes there without the API.
 - The user does not want to touch the screen. The Claude app takes no question by voice shortcut (it always starts an empty chat), and a link (`claude://claude.ai/new?q=…`) fills in the text but never sends it. So conversation starts at Claude itself ("시리야, 듣기시작"); a question asked here opens the spoken conversation, where it is asked again.

@@ -456,5 +456,19 @@ do {
     check(MeetingCommands.asksToStop("회의듣기 종료.") && !MeetingCommands.asksToStop("오늘 회의는 여기서 종료하고 다음 주 화요일에 다시 모이겠습니다."), "a piece that is only the stop words ends the meeting, a long sentence does not")
 }
 
+do {
+    print("What this app offers (the user's choice of 2026-12-25)")
+    for tool in ["phone_action", "home_work", "take_photo", "audio_output", "meeting", "open_claude", "web_search"] {
+        check(AppFeatures.offers(tool: tool), "stays: \(tool)")
+    }
+    for tool in ["calendar", "nearby", "notebook", "remember", "forget", "usage_report", "set_mode", ""] {
+        check(!AppFeatures.offers(tool: tool), "gone: \(tool)")
+    }
+    check(AppFeatures.offers(action: "navigate"), "routes stay")
+    for action in ["timer", "alarm", "cancel_timer", "call", "message", "reminder", "save_photo", "location", ""] {
+        check(!AppFeatures.offers(action: action), "gone: phone_action \(action)")
+    }
+}
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

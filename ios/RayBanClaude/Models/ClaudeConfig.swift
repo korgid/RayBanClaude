@@ -307,6 +307,8 @@ extension ClaudeConfig {
         costSaver = try c.decodeIfPresent(Bool.self, forKey: .costSaver) ?? defaults.costSaver
         appearanceMode = (try? c.decodeIfPresent(AppearanceMode.self, forKey: .appearanceMode)) ?? defaults.appearanceMode
         talkInClaude = try c.decodeIfPresent(Bool.self, forKey: .talkInClaude) ?? defaults.talkInClaude
+        // Without its other functions the app has nothing to hold a conversation with
+        if AppFeatures.essentialsOnly { talkInClaude = true }
         talkShortcut = TalkHandoff.currentName(stored: try c.decodeIfPresent(String.self, forKey: .talkShortcut))
         lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes
         darkFromMinutes = try c.decodeIfPresent(Int.self, forKey: .darkFromMinutes) ?? defaults.darkFromMinutes

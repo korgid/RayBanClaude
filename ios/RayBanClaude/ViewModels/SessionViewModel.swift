@@ -1843,6 +1843,9 @@ final class SessionViewModel: ObservableObject {
     private var photoInTurn = false
     /// The calendar was read out: "거기로 안내해 줘" may follow without calling the app again
     private var calendarInTurn = false
+    /// "메모 전체 읽어 줘" soon after that still means the entry – the camera stays off
+    private var calendarReadAt: Date?
+    private static let calendarFollowUp: TimeInterval = 180
     /// Claude decided that the question is conversation (tool open_claude)
     private var handoffRequested = false
     /// On the way to the Claude app through the user's shortcut
@@ -2204,7 +2207,7 @@ final class SessionViewModel: ObservableObject {
         }
         var text = spoken
         // Answer to "API 요금이 한도를 초과할 수 있습니다. 사용할까요?"
-        if let held = heldQuestion {
+        if let held = heldQuestion, freeCommand(in: spoken) == nil {
             heldQuestion = nil
             guard Self.interpretYesNo(spoken) == true else {
                 let reply = tr("Okay, the limit stays as it is.", "알겠어요. 한도를 올리지 않았어요.")
@@ -2267,6 +2270,11 @@ final class SessionViewModel: ObservableObject {
             goIdle()
             return
         }
+        // Done by the app itself: no API, no cost, also without a key and over the limit
+        if let command = freeCommand(in: text) {
+            heldQuestion = nil
+            if await perform(command, spoken: text) { return }
+        }
         // This used to be "guard isConnected" – that completely blocked the no-PC (direct) route
         let currentRoute = route
         guard currentRoute != .none else {
@@ -2290,7 +2298,8 @@ final class SessionViewModel: ObservableObject {
         let fromLibrary = uploads.isEmpty && (PhotoLibrary.asksForLatest(text) || LatestPhoto.asksForLatest(text))
         let libraryPhoto = fromLibrary ? await PhotoLibrary.latest(screenshotsOnly: PhotoLibrary.asksForScreenshot(text)) : nil
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
-        let needsImage = uploads.isEmpty && !fromLibrary && !KakaoTalkPlanner.asksToSend(text) && VisionIntent.needsImage(text)
+        let aboutEntry = (calendarReadAt.map { Date().timeIntervalSince($0) < Self.calendarFollowUp } ?? false) && VisionIntent.followsCalendar(text)
+        let needsImage = uploads.isEmpty && !fromLibrary && !aboutEntry && !KakaoTalkPlanner.asksToSend(text) && VisionIntent.needsImage(text)
         // Let the user know the app is working (silence otherwise looks like it froze):
         // a short beep repeats like a ringing tone until the answer starts
         if !musicYield, !silentAnswer { Chime.shared.startWorkingBeep() } // not over the user's music, not into a meeting
@@ -2329,7 +2338,7 @@ final class SessionViewModel: ObservableObject {
             await places.settle()
             let note = delay != nil && image != nil ? "\n(The app already counted down \(delay ?? 0) s and took the attached photo.)" : ""
             phoneActions.calendar.beginTurn()
-            let question = text + note + pictureNote + phoneActions.calendar.pendingNote + meetingNote(typed: silentAnswer)
+            let question = text + note + pictureNote + phoneActions.calendar.pendingNote + meetingNote(typed: silentAnswer) + takeFreeNote()
             let task = Task { await self.sendDirect(text: question, image: image, moreImages: Array(uploads.dropFirst())) }
             directTask = task
             await task.value
@@ -2348,6 +2357,131 @@ final class SessionViewModel: ObservableObject {
         } else {
             await sendViaGateway(text: text, image: image)
         }
+    }
+
+    // MARK: Commands without Claude
+
+    /// Asked "어떤 걸 틀까요?" – the next sentence may be just the name
+    private var playlistAskedAt: Date?
+    private static let playlistAnswerTime: TimeInterval = 60
+    /// What the app did by itself, for Claude's next answer ("두 번째 장소로 안내해 줘")
+    private var freeTurns: [(at: Date, text: String)] = []
+    private static let maxFreeTurns = 3
+    private static let freeTurnLife: TimeInterval = 600
+    /// Days searched for the next entry
+    private static let nextEntryDays = 7
+
+    /// nil = not certain, or something else is open: Claude is asked as before
+    private func freeCommand(in text: String) -> FreeCommand? {
+        guard usesKorean, !meeting.isActive, attachedPhotos.isEmpty, pendingPermission == nil, !phoneActions.calendar.hasPendingEntry else { return nil }
+        let names = YouTubePlaylists.shared.names
+        if let command = FreeCommand.of(text, playlists: names, now: Date(), calendar: .current) { return command }
+        guard let asked = playlistAskedAt, Date().timeIntervalSince(asked) < Self.playlistAnswerTime else { return nil }
+        return FreeCommand.playlistAnswer(text, names: names)
+    }
+
+    /// false = the app could not do it alone, nothing was said or opened: Claude takes over
+    private func perform(_ command: FreeCommand, spoken: String) async -> Bool {
+        playlistAskedAt = nil
+        let question = TranscriptMessage(role: .user, text: spoken)
+        transcript.append(question)
+        currentTranscription = ""
+        turnDropped = false
+        isProcessing = true
+        processingRoute = .direct // losing the PC does not end it
+        errorMessage = nil
+        goIdle()
+        let work = Task { await self.carryOut(command) }
+        directTask = Task { await withTaskCancellationHandler { _ = await work.value } onCancel: { work.cancel() } }
+        let answer = await work.value
+        finishProcessing()
+        // Called again or stopped in the meantime: nothing more is said, and nothing goes to Claude
+        guard !turnDropped, !work.isCancelled else { return true }
+        guard let answer else {
+            transcript.removeAll { $0.id == question.id }
+            return false
+        }
+        // A route or playlist already has its line ("📱 …")
+        if transcript.last?.text.hasSuffix(answer.dropLast()) != true { transcript.append(TranscriptMessage(role: .assistant, text: answer)) }
+        freeTurns = Array((freeTurns + [(Date(), "User: \(spoken)\nApp: \(answer)")]).suffix(Self.maxFreeTurns))
+        if callPause != nil {
+            // A call is ringing: the answer waits for it (see continueAfterCall)
+            callPause?.rest = [callPause?.rest ?? "", answer].filter { !$0.isEmpty }.joined(separator: " ")
+        } else if callWatch.inProgress {
+            goIdle() // on the phone: only written down
+        } else {
+            answerHere(answer)
+        }
+        return true
+    }
+
+    /// The sentence to say; nil = Claude has to help
+    private func carryOut(_ command: FreeCommand) async -> String? {
+        switch command {
+        case .route(let goal, let travel, let navigator):
+            return await openRoute(to: goal, travel: travel, navigator: navigator)
+        case .playlist(let name, let shuffle):
+            return spokenLine(await performPhoneAction(PhoneAction(id: UUID().uuidString, kind: .youtube, playlist: name, shuffle: shuffle)))
+        case .askPlaylist:
+            let names = YouTubePlaylists.shared.names
+            guard !names.isEmpty else { return "등록된 재생목록이 아직 없어요. 설정의 유튜브 재생목록에 한 번 넣어 두면 말로 틀 수 있어요." }
+            playlistAskedAt = Date()
+            return "등록된 재생목록은 \(names.count)개예요. \(names.joined(separator: ", ")). 어떤 걸 틀까요?"
+        case .calendar(let days):
+            return await tellCalendar(days)
+        case .sendMeetingSummary(let today):
+            return await sendMeetingSummary(onlyToday: today)
+        }
+    }
+
+    private func spokenLine(_ result: ActionResult) -> String? { result.shown.map { $0 + "." } }
+
+    private func openRoute(to goal: FreeCommand.Goal, travel: String?, navigator: String?) async -> String? {
+        var action = PhoneAction(id: UUID().uuidString, kind: .navigate, travelMode: travel, navigator: navigator)
+        switch goal {
+        case .registered(let kind): action.place = kind.rawValue
+        case .named(let name): action.destination = name
+        case .nextEntry:
+            guard let entries = await phoneActions.calendar.spokenEntries(from: 0, to: Self.nextEntryDays),
+                  let entry = CalendarSpeech.destination(entries, now: Date()), !turnDropped else { return nil }
+            action.eventRef = entry.ref
+        }
+        return spokenLine(await performPhoneAction(action))
+    }
+
+    private func tellCalendar(_ days: FreeCommand.Days) async -> String? {
+        let from: Int, to: Int
+        switch days {
+        case .day(let day): (from, to) = (day, day)
+        case .span(let first, let last, _): (from, to) = (first, last)
+        case .next: (from, to) = (0, Self.nextEntryDays)
+        }
+        guard from >= 0, let entries = await phoneActions.calendar.spokenEntries(from: from, to: to) else { return nil }
+        calendarInTurn = true
+        calendarReadAt = Date()
+        return CalendarSpeech.answer(entries, days: days, now: Date(), calendar: .current)
+    }
+
+    /// The summary as it is saved. Without one, or too long for KakaoTalk: Claude writes it
+    private func sendMeetingSummary(onlyToday: Bool) async -> String? {
+        guard let record = meetingStore.records.first else { return "저장된 회의 기록이 아직 없어요." }
+        guard !onlyToday || Calendar.current.isDateInToday(record.start) else { return "오늘 저장된 회의 기록은 없어요." }
+        guard let summary = record.summary, !summary.isEmpty else { return nil }
+        let when = "\(CalendarSpeech.day(record.start, now: Date(), calendar: .current)) \(CalendarSpeech.clock(record.start, .current))"
+        let date = record.start.formatted(.dateTime.year().month().day().locale(Locale(identifier: "ko_KR")))
+        let text = "[회의 요약] \(date) \(CalendarSpeech.clock(record.start, .current))\n\(summary)"
+        guard KakaoTalkPlanner.pieces(of: text) != nil else { return nil }
+        let outcome = await kakaoTalk.send(text)
+        transcript.append(TranscriptMessage(role: .system, text: (outcome.ok ? "💬 " : "⚠️ ") + outcome.shown))
+        return outcome.ok ? "\(when) 회의 요약을 카톡 나와의 채팅으로 보냈어요." : outcome.shown + "."
+    }
+
+    /// Goes out once with the next question
+    private func takeFreeNote() -> String {
+        let turns = freeTurns.filter { Date().timeIntervalSince($0.at) < Self.freeTurnLife }.map(\.text)
+        freeTurns = []
+        guard !turns.isEmpty else { return "" }
+        return "\n(Already done by the app itself since your last answer - context only, do not repeat it:\n\(turns.joined(separator: "\n")))"
     }
 
     /// Spoken countdown before a photo: “삼, 이, 일, 찰칵” – the glasses camera warms up meanwhile
@@ -2557,6 +2691,25 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    private func performPhoneAction(_ action: PhoneAction) async -> ActionResult {
+        openingNow = false
+        let result = await phoneActions.handle(action)
+        // Kept until the iPhone is unlocked, or asked back: nothing was opened, the user simply goes on
+        if openingNow {
+            if result.ok { openedElsewhere = true } else { AudioSessionManager.shared.beside = false }
+        }
+        if action.kind == .youtube, result.ok, action.playlist != nil { playbackStarted = result.startedPlayback }
+        // KakaoNavi speaks from here on
+        if action.kind == .navigate, result.ok {
+            playbackStarted = result.startedPlayback
+            calendarInTurn = false // on the way: nothing more to ask
+        }
+        if let line = result.line(korean: usesKorean) {
+            transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + line))
+        }
+        return result
+    }
+
     private func executeDirectTool(name: String, input: [String: Any]) async -> DirectClaudeClient.ToolOutput {
         guard !turnDropped else { return DirectClaudeClient.ToolOutput(text: "The user has stopped this request.", isError: true) }
         // What Claude said before the tool ("찍을게요") is spoken now, not after the tool
@@ -2616,21 +2769,7 @@ final class SessionViewModel: ObservableObject {
                 playlist: input["playlist"] as? String,
                 shuffle: (input["shuffle"] as? NSNumber)?.boolValue
             )
-            openingNow = false
-            let result = await phoneActions.handle(action)
-            // Kept until the iPhone is unlocked, or asked back: nothing was opened, the user simply goes on
-            if openingNow {
-                if result.ok { openedElsewhere = true } else { AudioSessionManager.shared.beside = false }
-            }
-            if kind == .youtube, result.ok, action.playlist != nil { playbackStarted = result.startedPlayback }
-            // KakaoNavi speaks from here on
-            if kind == .navigate, result.ok {
-                playbackStarted = result.startedPlayback
-                calendarInTurn = false // on the way: nothing more to ask
-            }
-            if let line = result.line(korean: usesKorean) {
-            transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "📱 " : "⚠️ ") + line))
-        }
+            let result = await performPhoneAction(action)
             return DirectClaudeClient.ToolOutput(text: result.message, isError: !result.ok)
         case "notebook":
             return notebookTool(input)
@@ -2734,8 +2873,10 @@ final class SessionViewModel: ObservableObject {
         case "read":
             outcome = await calendar.read(from: input["date"] as? String, to: input["end_date"] as? String, query: input["query"] as? String,
                                           justAdded: (input["just_added"] as? NSNumber)?.boolValue ?? false,
-                                          forRoute: (input["for_route"] as? NSNumber)?.boolValue ?? false)
+                                          forRoute: (input["for_route"] as? NSNumber)?.boolValue ?? false,
+                                          details: (input["details"] as? NSNumber)?.boolValue ?? false)
             calendarInTurn = outcome.ok
+            if outcome.ok { calendarReadAt = Date() }
         case "add":
             outcome = await calendar.add(title: input["title"] as? String, date: input["date"] as? String, time: input["time"] as? String,
                                          allDay: (input["all_day"] as? NSNumber)?.boolValue ?? false,

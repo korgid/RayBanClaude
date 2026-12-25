@@ -18,6 +18,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 ### Reading is back (branch `claude/claude-look`, 2026-12-25)
 - The Claude app adds entries, this app reads the same Google calendar (`AppFeatures.offers(calendarAction:)`: only `read`) and drives to an entry: address from the place field, else from title or notes (`CalendarPlanner.goal`); several addresses are asked about.
 - An entry that was just added elsewhere, or nothing found: the iPhone is asked to fetch and the calendar is read again for up to 6 seconds. iOS decides itself when it fetches.
+- One entry in full (`details`): whole notes up to 3,000 characters, names and answers of the people (never mail addresses), service of an online meeting link. A repeating entry asked for by name: only its next date.
 - Calendar questions never switch the camera on (`VisionIntent.asksForCalendar`).
 
 ## Car, glasses and phone calls (branch `claude/claude-style-theme`, 2026-12-24)
@@ -95,6 +96,12 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - The iPhone's voice steps in by itself: other languages, too little memory, no sound within 5 s, or two starts in a row in which the app ended. Settings → Language & Voice has the switch back, a sample and how long the last sentence took to make.
 - `ios/Engine/voice.sh` fetches the model (pinned by checksum). The project behind it was archived by Supertone in 2026-07. Model license OpenRAIL-M: its text is in the app (Settings → About) and has to stay with it.
 - Measured in the cloud only (2 threads, 8 steps): 1-3 s sentences in 0.7-1.1 s, 6 s in 1.6-1.9 s. Not tested on the iPhone yet: speed, memory beside the meeting's recognition, sound with a locked iPhone.
+
+## Commands without the API (branch `claude/free-commands`, 2026-12-25)
+- The user's wish: what can be free must be free (subscription Pro, no API credits). Understood and done by the app itself, without the Claude API: route to home, work, an address, a clearly named place or the next calendar entry; registered YouTube playlists; the calendar of a day, a week or the next entry; "회의 요약 카톡으로 보내 줘" (the latest saved summary). They also work over the monthly limit. Meeting start, sound change, power save and ending were free already.
+- `FreeCommand.swift` understands the whole sentence or gives nil, and nil means Claude as before: references ("거기", "두 번째"), kinds of places ("주유소"), two wishes, conditions, unknown playlists. A wrong destination is worse than two cents. Every command has examples and counterexamples in `ios/Checks/FreeCommands/main.swift`; add new wording there first.
+- `perform` in `SessionViewModel.swift` carries it out with the same code as Claude's tools. When the app cannot do it alone (no home address saved, several addresses in an entry, no summary yet), Claude takes over. What the app did is told to Claude once with the next question.
+- Not used during a meeting, with pictures attached, or in the English interface. Not tested on the iPhone yet.
 
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.

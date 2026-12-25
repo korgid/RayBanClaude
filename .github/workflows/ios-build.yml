@@ -138,6 +138,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/KakaoTalkPlanner.swift Checks/KakaoTalk/main.swift -o "$RUNNER_TEMP/kakaotalk-checks"
           "$RUNNER_TEMP/kakaotalk-checks"
 
+      - name: Checks for the commands that cost nothing (understood without the API)
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/FreeCommands/main.swift -o "$RUNNER_TEMP/free-checks"
+          "$RUNNER_TEMP/free-checks"
+
       - name: Checks for the YouTube playlists (which videos belong to a playlist)
         working-directory: ios
         run: |

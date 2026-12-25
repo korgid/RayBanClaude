@@ -1290,6 +1290,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Resting state without active recording: with wake word "Say Hey Claude", otherwise "Ready"
     private var restingState: SessionState {
+        guard !DemoMode.isActive else { return .idle }
         guard canTalk else { return .disconnected }
         return config.wakeWordEnabled && !config.powerSave && !musicYield ? .standby : .idle
     }

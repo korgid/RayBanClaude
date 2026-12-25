@@ -121,6 +121,10 @@ final class MeetingBriefer: ObservableObject {
 
     // MARK: - Start / stop
 
+    /// Live translation: only speech in another language is handled (interpreted); Korean is written down and
+    /// nothing else - no explanations, no checks. Set before `start`.
+    var interpretOnly = false
+
     func start() {
         guard !isActive else { return }
         recordId = UUID()
@@ -136,7 +140,7 @@ final class MeetingBriefer: ObservableObject {
         noted = 0
         cutShort = 0
         interpreted = 0
-        quick = false
+        quick = interpretOnly
         koreanInARow = 0
         interpretDelays = []
         foreignSince = nil
@@ -194,12 +198,12 @@ final class MeetingBriefer: ObservableObject {
         // Another language is interpreted and nothing else: explanations on top would talk over the interpretation
         let foreign = MeetingCommands.isForeign(text)
         koreanInARow = foreign ? 0 : koreanInARow + 1
-        let pace = MeetingCommands.quickPace(was: quick, koreanInARow: koreanInARow, foreign: foreign)
+        let pace = interpretOnly || MeetingCommands.quickPace(was: quick, koreanInARow: koreanInARow, foreign: foreign)
         if pace != quick {
             quick = pace
             onPace?(pace)
         }
-        let lanes: [Lane] = foreign ? [.interpret] : [.terms, .checks]
+        let lanes: [Lane] = foreign ? [.interpret] : interpretOnly ? [] : [.terms, .checks]
         lanes.forEach { lane in
             let waiting = pending[lane] ?? ""
             pending[lane] = waiting + (waiting.isEmpty ? "" : " ") + text
@@ -530,6 +534,8 @@ struct MeetingRecord: Identifiable, Codable, Equatable {
     var summary: String?
     /// What happened to the listening itself (microphone, interruptions, why it ended) – absent in older records
     var diagnostics: [String]?
+    /// A record of the live translation (absent or false: a meeting)
+    var interpretOnly: Bool?
 
     var heardSomething: Bool { lines.contains { $0.kind == .heard } }
 
@@ -542,7 +548,8 @@ struct MeetingRecord: Identifiable, Codable, Equatable {
         let clock = DateFormatter()
         clock.dateFormat = "HH:mm"
         // Both times in the same form ("22:46 – 22:50", not "오후 10:46 – 22:50")
-        var out = [(korean ? "회의 기록 " : "Meeting record ") + day.string(from: start) + " " + clock.string(from: start) + " – " + clock.string(from: end), ""]
+        let name = interpretOnly == true ? (korean ? "실시간 번역 기록 " : "Live translation record ") : (korean ? "회의 기록 " : "Meeting record ")
+        var out = [name + day.string(from: start) + " " + clock.string(from: start) + " – " + clock.string(from: end), ""]
         if let summary, !summary.isEmpty {
             out += [korean ? "[요약]" : "[Summary]", summary, ""]
         }

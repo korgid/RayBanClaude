@@ -529,5 +529,15 @@ do {
     check(!MeetingCommands.asksToStart("내일 회의 시작 시간이 몇 시인지 일정에서 찾아서 알려 줘"), "a long sentence is a question, not the command")
 }
 
+print("20. Live translation starts and ends on its own words")
+do {
+    check(["실시간 번역 시작", "실시간 번역", "통역 시작해 줘", "실시간 통역 켜 줘", "start live translation"].allSatisfy(MeetingCommands.asksToInterpret), "the usual words start it")
+    check(!MeetingCommands.asksToInterpret("이거 번역해 줘") && !MeetingCommands.asksToInterpret("이 문장 영어로 번역해서 알려 줘"), "a request to translate something is a question")
+    check(!MeetingCommands.asksToInterpret("회의듣기 시작") && !MeetingCommands.asksToStart("실시간 번역 시작"), "the two starts do not take each other's words")
+    check(!MeetingCommands.asksToInterpret("실시간 번역 종료"), "ending is not starting")
+    check(MeetingCommands.asksToStop("실시간 번역 종료", interpreting: true) && MeetingCommands.asksToStop("통역 끝", interpreting: true), "it ends on its own name")
+    check(!MeetingCommands.asksToStop("번역 끝났어요") && MeetingCommands.asksToStop("회의듣기 종료", interpreting: true), "in a meeting these words are talk; the meeting words still end both")
+}
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

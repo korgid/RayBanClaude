@@ -881,7 +881,7 @@ final class SessionViewModel: ObservableObject {
             return [
                 TranscriptMessage(role: .user, text: tr("Take me to work.", "회사로 안내해 줘.")),
                 TranscriptMessage(role: .assistant, text: DemoMode.showConfirmation
-                    ? tr("The iPhone is locked. Unlock it and tap the card to start the route.", "아이폰이 잠겨 있어요. 잠금을 풀고 카드를 누르면 길 안내가 열려요.")
+                    ? tr("The iPhone is locked. The route to work opens by itself once you unlock it.", "아이폰이 잠겨 있어요. 잠금을 풀면 회사까지 길 안내가 저절로 열려요.")
                     : tr("KakaoMap is open with the route to work.", "카카오맵에 회사까지 가는 길을 열었어요. 안내시작을 누르면 출발해요.")),
             ]
         }
@@ -1286,7 +1286,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// Can a question be asked right now (PC or direct)?
-    var canTalk: Bool { route != .none }
+    var canTalk: Bool { DemoMode.isActive || route != .none }
 
     /// Resting state without active recording: with wake word "Say Hey Claude", otherwise "Ready"
     private var restingState: SessionState {
@@ -1297,6 +1297,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Back to the resting state – with the wake word, the app listens for "Hey Claude" again.
     func goIdle() {
+        guard !DemoMode.isActive else { return } // the pictures keep the state they were given
         guard !speechManager.isSpeaking else { return }
         if meeting.isActive {
             speechManager.enterStandby()

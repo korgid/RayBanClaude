@@ -150,6 +150,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/WeatherPlanner.swift RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/FreeCommands/main.swift -o "$RUNNER_TEMP/free-checks"
           "$RUNNER_TEMP/free-checks"
 
+      - name: Checks for the tone (every sentence ends in ~요)
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/PoliteStyle.swift Checks/Polite/main.swift -o "$RUNNER_TEMP/polite-checks"
+          "$RUNNER_TEMP/polite-checks" RayBanClaude
+
       - name: Checks for the weather (understood and told without the API)
         working-directory: ios
         run: |

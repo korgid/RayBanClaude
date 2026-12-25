@@ -265,11 +265,11 @@ final class MeetingBriefer: ObservableObject {
                     if waiting.isEmpty { self.interpretRestLater(rest) }
                 }
                 if !result.whole.isEmpty {
-                    self.lastInterpretation = result.whole
+                    self.lastInterpretation = PoliteStyle.polite(result.whole)
                     self.interpreted += 1
                     self.interpretDelays.append(Date().timeIntervalSince(since))
-                    self.lines.append(Line(time: Date(), kind: .translation, text: result.whole))
-                    self.onInterpretation?(result.say)
+                    self.lines.append(Line(time: Date(), kind: .translation, text: self.lastInterpretation))
+                    self.onInterpretation?(PoliteStyle.polite(result.say))
                 }
             } else {
                 // Not lost: the words go out again with whatever is said next
@@ -412,14 +412,14 @@ final class MeetingBriefer: ObservableObject {
                 let key = MemoryStore.normalized(whisper.subject)
                 guard !explainedTerms.contains(where: { MemoryStore.normalized($0) == key }) else { continue }
                 explainedTerms.append(whisper.subject)
-                lines.append(Line(time: Date(), kind: .term, text: "\(whisper.subject): \(whisper.body)"))
+                lines.append(Line(time: Date(), kind: .term, text: "\(whisper.subject): \(PoliteStyle.polite(whisper.body))"))
                 noted += 1
-                onWhisper?("\(whisper.subject). \(whisper.body)")
+                onWhisper?("\(whisper.subject). \(PoliteStyle.polite(whisper.body))")
             case .fact:
-                lines.append(Line(time: Date(), kind: .fact, text: "\(whisper.subject) → \(whisper.body)"))
+                lines.append(Line(time: Date(), kind: .fact, text: "\(whisper.subject) → \(PoliteStyle.polite(whisper.body))"))
                 noted += 1
                 // The verdict comes first in the body ("틀려요. …"), so no spoken label is needed
-                onWhisper?(whisper.body)
+                onWhisper?(PoliteStyle.polite(whisper.body))
             case .heard, .translation:
                 break
             }
@@ -446,7 +446,8 @@ final class MeetingBriefer: ObservableObject {
         let transcript = String(record.lines.filter { $0.kind == .heard || $0.kind == .translation }
             .map { $0.kind == .heard ? $0.text : "(→ \($0.text))" }.joined(separator: "\n")
             .suffix(Self.summaryTranscriptChars))
-        return (try? await ask(Self.summarySystemPrompt(korean: korean), transcript, Self.checkModel, Self.summaryMaxTokens)) ?? ""
+        let summary = try? await ask(Self.summarySystemPrompt(korean: korean), transcript, Self.checkModel, Self.summaryMaxTokens)
+        return PoliteStyle.polite(summary ?? "")
     }
 
     /// The recognition sets spaces in the middle of words ("했 습니다"). The fast model sets them right for the saved

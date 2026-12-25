@@ -22,7 +22,7 @@ struct TranscriptView: View {
                     }
                     if !live.isEmpty { UserBubble(text: live, pending: true) }
                     if lastAnswerId != nil {
-                        Text(tr("Claude is AI and can make mistakes.", "Claude는 AI이며 실수할 수 있습니다."))
+                        Text(tr("Claude is AI and can make mistakes.", "Claude는 AI이며 실수할 수 있어요."))
                             .font(.footnote)
                             .foregroundStyle(Color.hudMuted)
                     }

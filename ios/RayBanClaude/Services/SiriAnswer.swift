@@ -11,7 +11,7 @@ enum SiriAnswer {
 
     private static let instructions = """
     You are Claude, asked through Siri while the user's iPhone may be locked. Your answer is spoken aloud.
-    - Answer in the language of the question - usually Korean, natural polite 해요체 - in 1-3 short sentences, without \
+    - Answer in the language of the question - usually Korean, natural polite 해요체, every sentence ending in ~요 and never in ~니다 - in 1-3 short sentences, without \
     Markdown, lists, links or emojis.
     - Weather, prices, news and other current facts: use web_search once and name the time and source briefly. If the \
     question needs a place and names none, say that the place has to be named in the question.
@@ -62,7 +62,7 @@ enum SiriAnswer {
                 let text = try? await client.complete(system: instructions, user: asked, model: config.directModel,
                                                       apiKey: config.anthropicAPIKey, maxTokens: maxTokens, webSearch: config.webSearchEnabled)
                 guard let text, !text.isEmpty else { return failed }
-                return text
+                return PoliteStyle.polite(text)
             }
             group.addTask {
                 try? await Task.sleep(nanoseconds: timeLimit)

@@ -122,6 +122,11 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Questions about law or translation do not switch the camera on unless something in view is meant (`VisionIntent.asksForKnowledge`).
 - Not compiled on a Mac yet and no real answer of the weather service seen yet: the user asked not to build an installation file for now.
 
+## One tone: every sentence ends in ~요 (branch `claude/own-app-first`, 2026-12-26)
+- The user's wish: everything the app says ends in "~요", never in "~니다" - answers, notices, meeting tips, interpretation, summaries, Siri.
+- Fixed sentences are written that way; the instructions to the model ask for it; `PoliteStyle.swift` turns formal endings of a generated text round just before it is spoken or shown. Text in quotation marks stays as it is, and so does what the app reads out itself (entries, notes, reminders) and the text of a KakaoTalk message. A word whose stem is not certain stays formal.
+- Checks: `ios/Checks/Polite/main.swift`; it also looks through all Swift files for a formal sentence, so a new one fails the build. Not compiled on a Mac and not heard on the iPhone yet.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request – no continuous filming; a photo only when the question needs one.

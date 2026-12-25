@@ -149,6 +149,8 @@ final class SessionViewModel: ObservableObject {
     private var processingRoute: Route = .none
     /// Streaming answer: text that has arrived but is not spoken yet (unfinished sentence)
     private var streamBuffer = ""
+    /// Keeps the spoken answer in 해요체, sentence by sentence
+    private var politeStream = PoliteStyle()
     /// The current answer is already being spoken sentence by sentence
     private var streamSpeaking = false
     /// Another app is playing audio (music): the glasses' touchpad then belongs to Meta's own controls
@@ -886,7 +888,7 @@ final class SessionViewModel: ObservableObject {
         } else {
             heldQuestion = question
             text = usesKorean
-                ? "API 요금이 한도 \(Int(limit))달러를 초과할 수 있습니다. 사용할까요?"
+                ? "API 요금이 한도 \(Int(limit))달러를 넘을 수 있어요. 사용할까요?"
                 : "The API costs may go over the limit of \(Int(limit)) dollars. Go on?"
         }
         transcript.append(TranscriptMessage(role: .system, text: "💰 \(text)"))
@@ -1298,9 +1300,9 @@ final class SessionViewModel: ObservableObject {
         let explain = UserDefaults.standard.string(forKey: Self.endExplainedKey) != today
         if explain { UserDefaults.standard.set(today, forKey: Self.endExplainedKey) }
         let why = reason == .silence
-            ? tr("You said nothing more, so I am ending the conversation.", "말씀이 없어 대화를 종료합니다.")
-            : tr("Ending the conversation as you asked.", "요청하신 대로 대화를 종료합니다.")
-        let what = tr("Microphone and voice are switched off.", "마이크와 음성을 끕니다.")
+            ? tr("You said nothing more, so I am ending the conversation.", "말씀이 없어 대화를 마칠게요.")
+            : tr("Ending the conversation as you asked.", "요청하신 대로 대화를 마칠게요.")
+        let what = tr("Microphone and voice are switched off.", "마이크와 음성도 끌게요.")
         let how = tr("To start again, tap the back of the iPhone or ask Siri for the glasses app.",
                      "다시 시작하려면 휴대폰 뒷면을 두드리거나, 시리에게 기능듣기라고 말하세요.")
         return explain ? "\(why) \(what) \(how)" : "\(why) \(what)"
@@ -2224,7 +2226,7 @@ final class SessionViewModel: ObservableObject {
         }
         await inboxReady.value
         var text = spoken
-        // Answer to "API 요금이 한도를 초과할 수 있습니다. 사용할까요?"
+        // Answer to "API 요금이 한도를 넘을 수 있어요. 사용할까요?"
         if let held = heldQuestion, freeCommand(in: spoken) == nil {
             heldQuestion = nil
             guard Self.interpretYesNo(spoken) == true else {
@@ -2623,11 +2625,11 @@ final class SessionViewModel: ObservableObject {
         return photo
     }
 
-    /// "촬영합니다." – spoken to the end before the camera (and its light) starts
+    /// "촬영할게요." – spoken to the end before the camera (and its light) starts
     private func announceCamera() async {
         Chime.shared.stopWorkingBeep()
         await waitForSpeechQuiet()
-        await sayAndWait(tr("Taking a photo.", "촬영합니다."))
+        await sayAndWait(tr("Taking a photo.", "촬영할게요."))
     }
 
     /// Fallback photo with the iPhone camera (only when the app is in the foreground – otherwise iOS blocks the camera)
@@ -2650,6 +2652,7 @@ final class SessionViewModel: ObservableObject {
     /// No PC: directly to the Claude API; phone actions and photos run locally
     private func sendDirect(text: String, image: Data?, moreImages: [Data] = []) async {
         streamBuffer = ""
+        politeStream = PoliteStyle()
         streamSpeaking = false
         armStallWatch()
         do {
@@ -2658,8 +2661,9 @@ final class SessionViewModel: ObservableObject {
                 await self?.executeDirectTool(name: name, input: input)
                     ?? DirectClaudeClient.ToolOutput(text: "App not available", isError: true)
             }
-            lastAnswer = answer.text
-            transcript.append(TranscriptMessage(role: .assistant, text: answer.text, toolCalls: answer.toolsUsed))
+            let answerText = PoliteStyle.polite(answer.text)
+            lastAnswer = answerText
+            transcript.append(TranscriptMessage(role: .assistant, text: answerText, toolCalls: answer.toolsUsed))
             stallAnswerPending = false
             finishProcessing()
             // A budget warning is spoken right after the answer
@@ -2681,7 +2685,7 @@ final class SessionViewModel: ObservableObject {
             }
             if callPause != nil {
                 // A call is ringing: the answer waits for it (see continueAfterCall)
-                let rest = [callPause?.rest ?? "", answer.streamed ? streamBuffer : answer.text, alert ?? ""]
+                let rest = [callPause?.rest ?? "", answer.streamed ? politeStream.next(streamBuffer) : answerText, alert ?? ""]
                 callPause?.rest = rest.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " ")
                 streamBuffer = ""
                 streamSpeaking = false
@@ -2702,7 +2706,7 @@ final class SessionViewModel: ObservableObject {
                     flushAnswerBuffer()
                 } else {
                     streamBuffer = ""
-                    speechManager.streamSay(answer.text)
+                    speechManager.streamSay(answerText)
                 }
                 if let alert { speechManager.streamSay(alert) }
                 streamSpeaking = false
@@ -2710,7 +2714,7 @@ final class SessionViewModel: ObservableObject {
             } else {
                 // Nothing spoken yet (one short sentence or a fixed phrase) → speak it in one go
                 streamBuffer = ""
-                speak([answer.text, alert].compactMap { $0 }.joined(separator: " "), audioPath: nil)
+                speak([answerText, alert].compactMap { $0 }.joined(separator: " "), audioPath: nil)
             }
         } catch {
             pendingCostAlert = nil
@@ -2746,7 +2750,7 @@ final class SessionViewModel: ObservableObject {
             state = .speaking
             speechManager.beginStream()
         }
-        speechManager.streamSay(sentence)
+        speechManager.streamSay(politeStream.next(sentence))
     }
 
     /// Speak what is left in the buffer even without a sentence end (end of the answer, or a tool starts)
@@ -3016,9 +3020,10 @@ final class SessionViewModel: ObservableObject {
         gatewayMemorySent = true
         do {
             let response = try await bridge.chatREST(text: prefix + text, images: image.map { [$0] } ?? [])
-            transcript.append(TranscriptMessage(role: .assistant, text: response.text, toolCalls: response.tool_calls.map(\.name)))
+            let answerText = PoliteStyle.polite(response.text)
+            transcript.append(TranscriptMessage(role: .assistant, text: answerText, toolCalls: response.tool_calls.map(\.name)))
             finishProcessing()
-            speak(response.text, audioPath: nil)
+            speak(answerText, audioPath: nil)
         } catch {
             errorMessage = error.localizedDescription
             finishProcessing()
@@ -3026,12 +3031,13 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func handleReply(_ reply: ClaudeBridge.Reply) {
-        transcript.append(TranscriptMessage(id: reply.id, role: .assistant, text: reply.text, attachments: reply.attachments))
+        let answerText = PoliteStyle.polite(reply.text)
+        transcript.append(TranscriptMessage(id: reply.id, role: .assistant, text: answerText, attachments: reply.attachments))
         finishProcessing()
         if reply.audioPath == nil && reply.audioData == nil {
             transcript.append(TranscriptMessage(role: .system, text: "🔈 [build \(Self.buildNumber)] The PC sent no voice audio – using the iPhone voice"))
         }
-        speak(reply.text, audioPath: reply.audioPath, audioData: reply.audioData)
+        speak(answerText, audioPath: reply.audioPath, audioData: reply.audioData)
     }
 
     private static var buildNumber: String {

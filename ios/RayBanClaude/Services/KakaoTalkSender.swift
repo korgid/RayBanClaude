@@ -30,8 +30,12 @@ final class KakaoTalkSender: ObservableObject {
     }
 
     private static let messageScope = "talk_message"
-    /// Kakao wants at least one address in every message. A web address would need a registered domain; this one does not.
-    private static let link = Link(iosExecutionParams: ["from": "message"])
+    /// Kakao wants at least one address in every message and shows its button "자세히 보기" only where an address can be used.
+    /// There is nothing to open: the text is complete, and `kakao<key>` cannot be in the public Info.plist. An address
+    /// for Android alone meets the rule and leaves no button on the iPhone.
+    private static let link = Link(androidExecutionParams: ["from": "message"])
+    /// Known to be accepted, but with a button that opens nothing: only when Kakao refuses the one above
+    private static let linkWithButton = Link(iosExecutionParams: ["from": "message"])
     private static let sendTimeout: UInt64 = 20
     /// The user types a password meanwhile
     private static let loginTimeout: UInt64 = 300
@@ -107,8 +111,12 @@ final class KakaoTalkSender: ObservableObject {
         }
         for (index, piece) in pieces.enumerated() {
             do {
-                try await Self.wait(Self.sendTimeout) { done in
-                    TalkApi.shared.sendDefaultMemo(templatable: TextTemplate(text: piece, link: Self.link)) { error in done(error) }
+                do {
+                    try await Self.deliver(piece, Self.link)
+                } catch let error as SdkError {
+                    // Refused for its form, so nothing has arrived yet
+                    guard case .ApiFailed(let reason, _) = error, reason == .BadParameter else { throw error }
+                    try await Self.deliver(piece, Self.linkWithButton)
                 }
             } catch {
                 let problem = Self.explain(error)
@@ -119,6 +127,12 @@ final class KakaoTalkSender: ObservableObject {
         }
         return Outcome(ok: true, message: "Sent to the user's own KakaoTalk chat (나와의 채팅)\(pieces.count > 1 ? " as \(pieces.count) messages" : ""). Confirm in one short sentence, without reading the text out.",
                        shown: tr("Sent to your own KakaoTalk chat", "나와의 채팅으로 보냈어요"))
+    }
+
+    private static func deliver(_ text: String, _ link: Link) async throws {
+        try await wait(sendTimeout) { done in
+            TalkApi.shared.sendDefaultMemo(templatable: TextTemplate(text: text, link: link)) { error in done(error) }
+        }
     }
 
     // MARK: Kakao's answers

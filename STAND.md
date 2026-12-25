@@ -12,8 +12,8 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 ### Messages to the own KakaoTalk chat (branch `claude/kakao-talk`, 2026-12-25)
 - Tool `kakao_talk`: text to 나와의 채팅 through Kakao's SDK (`KakaoTalkSender.swift`), split into messages of 200 characters (`KakaoTalkPlanner.swift`, checks in `ios/Checks/KakaoTalk`). Only when the user says so. One login under Settings → KakaoTalk; `loginWithKakaoAccount`, because it needs no key in Info.plist.
 - Kakao Developers: Kakao Login on, consent item 카카오톡 메시지 전송 on. No review for messages to oneself.
-- To chosen people: Kakao's API allows app members only before a review (30 a day), and each of them has to be invited and log in. The iPhone shortcut action of KakaoTalk is being looked at instead; whether it sends without a tap is not known yet.
-- Not tested on real hardware yet.
+- Only to oneself (user, 2026-12-25). To chosen people: Kakao's API allows app members only before a review (30 a day), and each of them has to be invited and log in; the iPhone shortcut action of KakaoTalk failed on the user's iPhone.
+- Login, test message and a meeting summary in two messages work on the user's iPhone. The button "자세히 보기" opened nothing: the message now carries an address for Android only, so that the iPhone should show no button (by Kakao's documentation, not seen on the iPhone yet). The line with the Kakao app's name below stays, Kakao does not allow removing it.
 
 ### Reading is back (branch `claude/claude-look`, 2026-12-25)
 - The Claude app adds entries, this app reads the same Google calendar (`AppFeatures.offers(calendarAction:)`: only `read`) and drives to an entry: address from the place field, else from title or notes (`CalendarPlanner.goal`); several addresses are asked about.

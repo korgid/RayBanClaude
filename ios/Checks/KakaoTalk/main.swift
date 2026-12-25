@@ -14,7 +14,7 @@ func checkWhole(_ text: String, _ what: String) {
     guard let pieces = KakaoTalkPlanner.pieces(of: text) else { return check(false, "\(what): too long") }
     check(pieces.allSatisfy { KakaoTalkPlanner.length($0) <= KakaoTalkPlanner.maxLetters }, "\(what): each message fits (\(pieces.map { KakaoTalkPlanner.length($0) }))")
     let bare = pieces.count == 1 ? pieces : pieces.map { String($0.dropFirst(6)) }
-    let squeeze = { (s: String) in s.filter { !$0.isWhitespace } }
+    let squeeze = { (s: String) in s.filter { !$0.isWhitespace && $0 != "." } }
     check(squeeze(bare.joined()) == squeeze(text), "\(what): nothing lost")
     check(!pieces.contains { $0.isEmpty }, "\(what): no empty message")
 }
@@ -22,6 +22,9 @@ func checkWhole(_ text: String, _ what: String) {
 check(KakaoTalkPlanner.pieces(of: "대구 달서구 성서서로15길 26") == ["대구 달서구 성서서로15길 26"], "an address stays one message without a number")
 check(KakaoTalkPlanner.pieces(of: " \n ") == [], "nothing to send")
 check(KakaoTalkPlanner.pieces(of: "## 회의 요약\n\n**결정**: 다음 주 점검\r\n- 담당 확인") == ["회의 요약\n결정: 다음 주 점검\n- 담당 확인"], "no Markdown marks")
+
+check(KakaoTalkPlanner.pieces(of: "카를로스 2세가 태어났어요.\n결정은 없어요. 할 일도 없어요.\n기준은 3.5.\n더 있어요...\n맞아요?")
+      == ["카를로스 2세가 태어났어요\n결정은 없어요. 할 일도 없어요\n기준은 3.5.\n더 있어요...\n맞아요?"], "no dot alone at the end of a line")
 
 let exact = String(repeating: "가", count: 200)
 check(KakaoTalkPlanner.pieces(of: exact) == [exact], "exactly 200 characters are one message")
@@ -32,7 +35,7 @@ let sentences = (1...14).map { "안건 \($0)은 화학물질 보관 장소의 �
 checkWhole(sentences.joined(separator: " "), "sentences")
 checkWhole(sentences.joined(separator: "\n"), "lines")
 let bySentence = KakaoTalkPlanner.pieces(of: sentences.joined(separator: " ")) ?? []
-check(bySentence.count > 1 && bySentence.allSatisfy { $0.hasSuffix(".") }, "messages end with a sentence")
+check(bySentence.count > 1 && bySentence.allSatisfy { $0.hasSuffix("했습니다") }, "messages end with a sentence")
 check(bySentence.first?.hasPrefix("(1/\(bySentence.count)) ") == true, "messages are numbered")
 
 check(KakaoTalkPlanner.pieces(of: String(repeating: "가", count: 1358)) != nil, "seven full messages are allowed")

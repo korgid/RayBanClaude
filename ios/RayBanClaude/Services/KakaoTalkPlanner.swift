@@ -20,7 +20,7 @@ enum KakaoTalkPlanner {
         while !rest.isEmpty {
             guard found.count < maxPieces else { return nil }
             let cut = end(of: rest)
-            found.append(rest[..<cut].trimmingCharacters(in: .whitespacesAndNewlines))
+            found.append(withoutLastDot(rest[..<cut].trimmingCharacters(in: .whitespacesAndNewlines)))
             rest = rest[cut...].drop { $0.isWhitespace }
         }
         return found.enumerated().map { "(\($0.offset + 1)/\(found.count)) \($0.element)" }
@@ -58,6 +58,13 @@ enum KakaoTalkPlanner {
         return limit
     }
 
+    /// "태어났어요." -> "태어났어요": KakaoTalk breaks a full line anywhere, and the dot alone landed in a line of its own.
+    /// Only after a Korean letter: "1.", "3.5." or "..." stay.
+    private static func withoutLastDot(_ line: String) -> String {
+        guard line.last == ".", let before = line.dropLast().last, ("가"..."힣").contains(before) else { return line }
+        return String(line.dropLast())
+    }
+
     /// Without Markdown marks and empty lines: KakaoTalk shows them as they are
     private static func tidy(_ text: String) -> String {
         text.replacingOccurrences(of: "\r\n", with: "\n")
@@ -68,6 +75,7 @@ enum KakaoTalkPlanner {
                     .replacingOccurrences(of: "^\\s*#{1,6}\\s+", with: "", options: .regularExpression)
                     .trimmingCharacters(in: .whitespaces)
             }
+            .map(withoutLastDot)
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
     }

@@ -33,12 +33,14 @@ final class MeetingBriefer: ObservableObject {
     private var asked = 0
     private var failed = 0
     private var noted = 0
+    /// Answers that stopped in the middle of a sentence and were therefore not passed on
+    private var cutShort = 0
     private var troubleTold = false
 
     /// One line for the end of a meeting
     var analysisNote: String {
-        tr("Analysis: asked Claude \(asked) times, \(failed) failed, \(noted) notes given.",
-           "분석: Claude에게 \(asked)번 물었고 \(failed)번 실패, 설명·확인 \(noted)건을 전했어요.")
+        tr("Analysis: asked Claude \(asked) times, \(failed) failed, \(noted) notes given, \(cutShort) left out because they stopped in the middle of a sentence.",
+           "분석: Claude에게 \(asked)번 물었고 \(failed)번 실패, 설명·확인 \(noted)건을 전했어요. 문장 중간에 끊겨 전하지 않은 답 \(cutShort)건.")
     }
 
     /// After this the briefing ends by itself (protects battery and budget)
@@ -104,6 +106,7 @@ final class MeetingBriefer: ObservableObject {
         asked = 0
         failed = 0
         noted = 0
+        cutShort = 0
         troubleTold = false
         limitTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.maxDuration * 1_000_000_000))
@@ -215,8 +218,10 @@ final class MeetingBriefer: ObservableObject {
     private func handle(_ answer: String, lane: Lane) {
         let wanted: Line.Kind = lane == .terms ? .term : .fact
         // An answer that ran out of room ends in the middle of a sentence: half an explanation is not read out
-        let whispers = answer.components(separatedBy: .newlines).compactMap(Self.parse)
-            .filter { $0.kind == wanted && MeetingCommands.isWholeSentence($0.body) }.prefix(Self.maxWhispersPerAnswer)
+        let parsed = answer.components(separatedBy: .newlines).compactMap(Self.parse).filter { $0.kind == wanted }
+        let whole = parsed.filter { MeetingCommands.isWholeSentence($0.body) }
+        cutShort += parsed.count - whole.count
+        let whispers = whole.prefix(Self.maxWhispersPerAnswer)
         for whisper in whispers {
             switch whisper.kind {
             case .term:
@@ -310,11 +315,13 @@ final class MeetingBriefer: ObservableObject {
         If not, explain it - even when every specialist in the room knows it; the user wants the reminder. That covers \
         abbreviations, acronyms, units, technical and legal terms, jargon, foreign words, 한자어 that are not everyday \
         words, names of laws, standards and methods, and scholarly concepts (examples: ppm, TWA, LEL, MSDS, 성악설, \
-        허용기준, 유해인자, 도급). Words a middle-school student uses or reads every day are never explained. \
+        허용기준, 유해인자, 도급). Words a middle-school student uses or reads every day are never explained - \
+        that includes everyday units and words everyone learns in elementary school (센티미터, 미터, 킬로그램, 초, 퍼센트, \
+        온도, 지름, 태양, 세포). \
         School knowledge counts as difficult too: a word from a science, law or history lesson (판막, 모세혈관, 심방, \
         폐순환, 삼투압, 촉매) is explained, because nobody remembers the lesson. Explain a term even when the speaker \
-        goes on to explain it - the user gets your short version first. In doubt, explain: an explanation too many \
-        costs the user two seconds, a missing one loses them the thread. SKIP is only for talk without any such word.
+        goes on to explain it - the user gets your short version first. In doubt about a specialist or lesson word, \
+        explain; in doubt about an everyday word, SKIP: every explanation talks over the meeting for two seconds.
         Explain each term once. Speech recognition often writes such words by sound ("피피엠" = ppm, "엘이엘" = LEL): \
         recognize them and use the usual spelling as the term.
         The explanation is ONE short sentence of at most about 25 Korean characters or 12 English words: what it is, \
@@ -347,6 +354,9 @@ final class MeetingBriefer: ObservableObject {
         - "\(right)" plus the basis in a few words - only for a claim somebody could doubt or will rely on \
         (a legal duty, a limit value, a deadline). Do not confirm trivia or what everybody knows.
         - "\(wrong)" plus the correct fact and its basis. Do not let it pass and do not soften it.
+        Numbers are where the recognition is weakest: a figure that cannot fit what is being talked about (a person \
+        "12미터" tall, an exponent that contradicts the decimal number said beside it) was most likely misheard - \
+        answer "\(unsure)" and name the figure, never "\(wrong)".
         After the verdict word give only the fact the verdict rests on. Add no further detail from your own \
         knowledge - no names, years, ages or family relations the speaker did not mention: one wrong detail in \
         your sentence is worse than a short sentence.

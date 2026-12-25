@@ -21,6 +21,14 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Tool `nearby` searches Apple's map around home, work, here or a named area; `phone_action navigate` takes `place` (home/work) and `place_ref` (a hit).
 - Checks: `ios/Checks/Places/main.swift`. Not tested on real hardware yet.
 
+## Power save, ending, locked iPhone, other apps' sound (branch `claude/lock-sleep-end`, 2026-12-25)
+- The user's wish: everything has to work with power save, ending and a locked iPhone, and nothing may collide with the Claude app or the Meta glasses.
+- Locked: a route or YouTube asked for in a running conversation opens by itself after unlocking (10 minutes, `PhoneActionHandler.openWaiting`). Said to Siri ("안경 클로드 질문"): sound change, power save and "회의듣기 종료" at once; route, playlist, photo and meeting start are kept (`WaitingRequest`) until this app is in front, with a notification to tap. The microphone cannot be switched on from a locked iPhone: iOS wants `AudioRecordingIntent` plus a Live Activity, which needs a widget extension (a second App ID when sideloading). Not built.
+- "절전" / "앱 종료" by voice; power save ends a running meeting properly. "클로드 종료" said to this app takes the sound and does not hand it back (not tested whether the Claude app then stays quiet).
+- Another app takes the sound (`dropTurn`): the running answer is dropped instead of talking into it later. In a meeting (`SoundHold`) the microphone is not taken back before iOS gives it back, the app is opened, a call is over, or a minute of silence; a notification after 20 s says that listening has paused.
+- Answers and meeting summaries finish when the iPhone is locked meanwhile (`BackgroundWork`).
+- Checks: `ios/Checks/Rest/main.swift`. Not tested on real hardware yet.
+
 ## Look of the Claude app (branch `claude/claude-look`, 2026-12-25)
 - The user's wish, with two pictures of the Claude app as the model; design shown first and accepted. White page, menu on the left (`SideMenu.swift`), conversation in `TranscriptView.swift`, one round input field, the functions as round buttons below it (`ContentView.swift`), all colors in `HUDStyle.swift`. No Claude logo or lettering (trademark): the menu says "Adventurer".
 - In the input field the microphone gives this app a command; the black button opens the spoken conversation in the Claude app, and stops this app while it listens or speaks. Menu and buttons take the same ways as spoken commands; microphone and sound are unchanged.

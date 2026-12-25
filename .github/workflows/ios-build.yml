@@ -99,6 +99,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/PhotoHandoff.swift Checks/PhotoHandoff/main.swift -o "$RUNNER_TEMP/photo-checks"
           "$RUNNER_TEMP/photo-checks"
 
+      - name: Checks for power save, the locked iPhone and other apps' sound
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/LockAndRest.swift Checks/Rest/main.swift -o "$RUNNER_TEMP/rest-checks"
+          "$RUNNER_TEMP/rest-checks"
+
       - name: Checks for home, work and places nearby
         working-directory: ios
         run: |

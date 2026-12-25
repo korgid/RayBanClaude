@@ -1,0 +1,66 @@
+import Foundation
+
+// Checks for power save, ending, the locked iPhone and other apps' sound: the real app code (LockAndRest.swift).
+
+var failures = 0
+
+func check(_ ok: Bool, _ what: String) {
+    print(ok ? "  ok    \(what)" : "  FAIL  \(what)")
+    if !ok { failures += 1 }
+}
+
+print("Commands about resting")
+for text in ["절전", "절전 모드.", "절전 모드 켜 줘", "앱 종료", "앱 꺼 줘", "이제 쉬어"] { check(RestCommand.command(in: text) == .sleep, "sleep: \(text)") }
+for text in ["클로드 종료", "클로드 꺼 줘", "클로드 대화 종료해 줘"] { check(RestCommand.command(in: text) == .endClaude, "end Claude: \(text)") }
+for text in ["", "절전 모드가 뭐야", "종료", "회의듣기 종료", "클로드랑 대화할래", "절전형 콘센트 설명해 줘", "클로드"] {
+    check(RestCommand.command(in: text) == nil, "neither: \(text)")
+}
+
+print("Said to Siri while the iPhone may be locked")
+for text in ["집으로 가자", "집으로 안내해 줘", "회사까지 길 안내해 줘", "한국댓와일러 길 안내", "걸어서 대구역 가는 길 안내해 줘", "카카오내비로 회사로 안내해 줘",
+             "유튜브 연주곡 틀어 줘", "연주곡 재생목록 섞어서 틀어 줘", "최근 사진 분석해 줘", "사진 찍어서 설명해 줘", "회의듣기 시작", "회의듣기"] {
+    check(LockedRequest.of(text) == .later, "kept for later: \(text)")
+}
+check(LockedRequest.of("회의듣기 종료") == .stopMeeting, "the meeting ends at once")
+check(LockedRequest.of("회의 끝내 줘") == .stopMeeting, "the meeting ends at once, other words")
+check(LockedRequest.of("절전") == .sleep, "power save at once")
+check(LockedRequest.of("클로드 종료") == .endClaude, "Claude's conversation")
+for text in ["오늘 대구 날씨 어때", "가자지구 소식", "산업안전보건법 제38조가 뭐야", "길 안내 앱 추천해 줘", "유튜브 창업자가 누구야", "사진 잘 찍는 방법", "회의 잘하는 방법 알려 줘",
+             "회의가 끝나면 뭐 해야 해?", ""] {
+    check(LockedRequest.of(text) == nil, "a question for Claude: \(text)")
+}
+
+print("Waiting for the iPhone to be unlocked")
+let start = Date(timeIntervalSince1970: 1_800_000_000)
+func at(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }
+if let defaults = UserDefaults(suiteName: "rest-checks") {
+    WaitingRequest(text: "집으로 가자", askedAt: start).save(in: defaults)
+    check(WaitingRequest.take(from: defaults, now: at(60))?.text == "집으로 가자", "done after unlocking")
+    check(WaitingRequest.take(from: defaults, now: at(61)) == nil, "only once")
+    WaitingRequest(text: "집으로 가자", askedAt: start).save(in: defaults)
+    check(WaitingRequest.take(from: defaults, now: at(601)) == nil, "not after ten minutes")
+    check(WaitingRequest.take(from: defaults, now: at(30)) == nil, "and an old one is gone for good")
+}
+
+print("Another app takes the sound during a meeting")
+var hold = SoundHold()
+check(hold.mayListen(otherSound: false, callInProgress: false, now: start), "nothing taken: listen")
+hold.taken(at: start, byCall: false)
+check(!hold.mayListen(otherSound: false, callInProgress: false, now: at(10)), "Claude is listening silently: do not take the microphone back")
+check(!hold.mayListen(otherSound: true, callInProgress: false, now: at(50)), "Claude is speaking: wait")
+check(!hold.mayListen(otherSound: false, callInProgress: false, now: at(100)), "50 s after its last word: still wait")
+check(hold.isHeld, "still held")
+check(hold.mayListen(otherSound: false, callInProgress: false, now: at(111)), "a minute of silence: listen again")
+check(!hold.isHeld, "no longer held")
+hold.taken(at: start, byCall: false)
+hold.givenBack()
+check(hold.mayListen(otherSound: false, callInProgress: false, now: at(1)), "given back by iOS: at once")
+hold.taken(at: start, byCall: true)
+check(!hold.mayListen(otherSound: false, callInProgress: true, now: at(300)), "a long call: wait")
+check(hold.mayListen(otherSound: false, callInProgress: false, now: at(301)), "the call is over: at once")
+hold.taken(at: start, byCall: false)
+check(!hold.mayListen(otherSound: false, callInProgress: true, now: at(1)), "the call is reported a moment later")
+check(hold.mayListen(otherSound: false, callInProgress: false, now: at(20)), "and is over: at once")
+
+print(failures == 0 ? "All rest checks passed" : "\(failures) rest checks FAILED")
+exit(failures == 0 ? 0 : 1)

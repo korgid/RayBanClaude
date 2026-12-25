@@ -469,7 +469,7 @@ final class DirectClaudeClient {
 
     private static func instructions(functionsOnly: Bool) -> String {
         if AppFeatures.essentialsOnly, functionsOnly {
-            return essentials + (AppFeatures.youTube ? essentialsYouTube : essentialsNoMusic) + (AppFeatures.meetingListening ? essentialsMeeting : meetingOff)
+            return essentials + essentialsKakaoTalk + (AppFeatures.youTube ? essentialsYouTube : essentialsNoMusic) + (AppFeatures.meetingListening ? essentialsMeeting : meetingOff)
         }
         return systemPrompt + (functionsOnly ? Self.functionsOnly : "") + (AppFeatures.meetingListening ? "" : meetingOff)
     }
@@ -484,7 +484,7 @@ final class DirectClaudeClient {
     about a photo, without Markdown, lists or emojis. Korean in natural, polite 해요체 with correct spelling and spacing. No \
     apologies, no disclaimers. Offer nothing more and ask nothing back, except when a function needs it.
     - Everything that is not one of the functions below is for the Claude app: questions, weather, news, law without a photo, \
-    adding, moving or deleting appointments, restaurants and shops, reminders, timers, calls, messages, notes, writing, translation, chat, \
+    adding, moving or deleting appointments, restaurants and shops, reminders, timers, calls, text messages, notes, writing, translation, chat, \
     or an unclear remark. Do not answer it and do not say that you cannot do it. Call open_claude at once as your only output, \
     with no text before it. Its result tells you if you have to answer yourself after all.
     - The answer to a question you just asked ("두 번째", "네", "회사로") always belongs to that function.
@@ -533,6 +533,19 @@ final class DirectClaudeClient {
 
     GLASSES OR ANOTHER BLUETOOTH DEVICE ("안경으로 들려줘", "스피커로 바꿔 줘", "소리를 차로 돌려줘"): audio_output, then confirm in one short sentence what its result says. \
     With a car connected the car comes first, otherwise the glasses; the user can change it at any time.
+    """
+
+    private static let essentialsKakaoTalk = """
+
+
+    KAKAOTALK ("이거 카톡으로 보내 줘", "회의 요약 카톡으로 보내 줘", "다음 일정 주소 카톡으로 보내 줘"): kakao_talk sends text to the user's \
+    own chat (나와의 채팅), which is always meant. Only when the user asks for it in this message, once, without asking back.
+    - "이거" is what was just talked about: the photo you explained, the entry you read, the record. Nothing there yet: take_photo.
+    - Meeting summary: meeting read first; use its summary, or write one from the transcript. Next entry or its address: \
+    calendar read first; send title, day, time and address.
+    - Write it to be read: short lines, plain text, no Markdown, at most 800 characters. A document or label: what it is, the \
+    figures exactly as they stand there, what to do. A person's words are sent as they said them.
+    - To another person: not possible. Say so in one short sentence and offer to send it to the user's own chat for forwarding.
     """
 
     private static let essentialsYouTube = """
@@ -639,6 +652,15 @@ final class DirectClaudeClient {
                     "days": ["type": "integer", "description": "read: only the last N days (1 = today)"],
                 ],
                 "required": ["action", "book"],
+            ],
+        ])
+        tools.append([
+            "name": "kakao_talk",
+            "description": "Send text to the user's own KakaoTalk chat (나와의 채팅), never to anybody else. Only when the user asks for it.",
+            "input_schema": [
+                "type": "object",
+                "properties": ["text": ["type": "string", "description": "the finished message in plain text, at most 800 characters"]],
+                "required": ["text"],
             ],
         ])
         if AppFeatures.meetingListening {

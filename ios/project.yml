@@ -18,7 +18,7 @@ packages:
 
   kakao-ios-sdk:
     url: https://github.com/kakao/kakao-ios-sdk
-    exactVersion: "2.30.0"   # only KakaoSDKNavi: opens KakaoNavi with a route
+    exactVersion: "2.30.0"   # KakaoNavi with a route, messages to the own KakaoTalk chat
 
 targets:
   RayBanClaude:
@@ -38,6 +38,15 @@ targets:
         product: KakaoSDKCommon
       - package: kakao-ios-sdk
         product: KakaoSDKNavi
+      # Messages to the user's own KakaoTalk chat
+      - package: kakao-ios-sdk
+        product: KakaoSDKAuth
+      - package: kakao-ios-sdk
+        product: KakaoSDKUser
+      - package: kakao-ios-sdk
+        product: KakaoSDKTalk
+      - package: kakao-ios-sdk
+        product: KakaoSDKTemplate
     settings:
       base:
         INFOPLIST_FILE: RayBanClaude/Info.plist

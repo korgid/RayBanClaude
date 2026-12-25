@@ -29,6 +29,7 @@ struct SettingsView: View {
                     meetingSection
                     if AppFeatures.youTube { youTubeSection }
                     routeSection
+                    KakaoTalkSection(sender: viewModel.kakaoTalk)
                     if !AppFeatures.essentialsOnly { modesSection }
                     cameraSection
                     rayBanSection

@@ -131,6 +131,7 @@ final class SessionViewModel: ObservableObject {
     let memory = MemoryStore(persistent: !DemoMode.isActive)
     /// Home and work address, and the area a question is about
     let places = PlaceStore(persistent: !DemoMode.isActive)
+    let kakaoTalk = KakaoTalkSender()
 
     private var cancellables = Set<AnyCancellable>()
     private var watchdog: Task<Void, Never>?
@@ -919,6 +920,7 @@ final class SessionViewModel: ObservableObject {
         phoneActions.memory = config.memoryEnabled ? memory : nil
         phoneActions.places = places
         phoneActions.kakaoKey = config.kakaoNativeKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        kakaoTalk.key = phoneActions.kakaoKey
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         updateGestures()
@@ -2162,7 +2164,7 @@ final class SessionViewModel: ObservableObject {
         let fromLibrary = uploads.isEmpty && (PhotoLibrary.asksForLatest(text) || LatestPhoto.asksForLatest(text))
         let libraryPhoto = fromLibrary ? await PhotoLibrary.latest(screenshotsOnly: PhotoLibrary.asksForScreenshot(text)) : nil
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
-        let needsImage = uploads.isEmpty && !fromLibrary && VisionIntent.needsImage(text)
+        let needsImage = uploads.isEmpty && !fromLibrary && !KakaoTalkPlanner.asksToSend(text) && VisionIntent.needsImage(text)
         // Let the user know the app is working (silence otherwise looks like it froze):
         // a short beep repeats like a ringing tone until the answer starts
         if !musicYield, !silentAnswer { Chime.shared.startWorkingBeep() } // not over the user's music, not into a meeting
@@ -2507,6 +2509,10 @@ final class SessionViewModel: ObservableObject {
             return placeOutput(await places.nearby(input["query"] as? String ?? "", around: input["around"] as? String, area: input["area"] as? String))
         case "home_work":
             return await homeWorkTool(input)
+        case "kakao_talk":
+            let outcome = await kakaoTalk.send(input["text"] as? String ?? "")
+            transcript.append(TranscriptMessage(role: .system, text: (outcome.ok ? "💬 " : "⚠️ ") + outcome.shown))
+            return DirectClaudeClient.ToolOutput(text: outcome.message, isError: !outcome.ok)
         case "meeting":
             switch input["action"] as? String {
             case "start": return DirectClaudeClient.ToolOutput(text: startMeeting())

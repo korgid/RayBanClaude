@@ -243,6 +243,13 @@ final class SessionViewModel: ObservableObject {
             self.transcript.append(TranscriptMessage(role: .assistant, text: answer))
             return answer
         }
+        ShortcutBridge.shared.explainHandler = { [weak self] question, photo in
+            guard let self, self.config.hasDirectKey else { return await SiriAnswer.explainWithoutSession(question: question, photo: photo) }
+            let answer = await SiriAnswer.explain(question: question, photo: photo, config: self.config, tracker: self.costTracker, client: self.directClient)
+            self.transcript.append(TranscriptMessage(role: .system, text: tr("🖼 A shortcut asked about a photo", "🖼 단축어가 사진을 물어봤어요")))
+            self.transcript.append(TranscriptMessage(role: .assistant, text: answer))
+            return answer
+        }
         ShortcutBridge.shared.sleepHandler = { [weak self] in self?.sleepFromShortcut() }
         if DemoMode.isActive {
             loadDemo()

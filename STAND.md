@@ -43,6 +43,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 
 ## Latest photo (branch `claude/claude-look`, 2026-12-25)
 - "최근 사진 분석해 줘" / "사진분석", or this app's own action "사진분석" (Siri: name of the user's shortcut, or "기능 사진분석"): this app reads the latest photo of the iPhone and explains it aloud (`LatestPhoto.swift`, `ExplainLatestPhotoIntent`, checks in `ios/Checks/LatestPhoto`). A new photo with the glasses ("이거 뭐야?") is unchanged.
+- `DescribePhotoIntent` ("사진 설명을 글로 받기"): building block for the user's own shortcuts, photo in (empty = latest), text out, app not opened, unlocked iPhone only. iOS ends such an action after 30 s, so it answers after 22 s at the latest; it always returns a sentence, never an empty value. Not tested on the iPhone yet.
 - The way through the Claude app was taken out: its shortcut action "사진 분석" has no field for a photo (screenshot of the user's iPhone).
 
 ## Functions only, conversations in the Claude app (branch `claude/functions-only`, 2026-12-24)

@@ -49,7 +49,8 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - A piece that is only "회의듣기 종료" ends the meeting; after the wake word only the first sentence is the command.
 - Build: `ios/Engine/build.sh` builds the engine for the iPhone and for the build's Mac and fetches the model (pinned by checksum); cached in `ios-build.yml`. Checks: `ios/Checks/Engine/main.swift` runs the real model on real Korean speech on the Mac, also through the 48 kHz microphone path.
 - If the model cannot be opened, Apple's recognition takes over and the record says so.
-- Not tested on the iPhone yet: speed and memory there, and whether the wake word is spelled as expected.
+- First record from the iPhone (2026-12-25): every piece written down, 100 s of sound in 2.8 s. Since then: no "wrong" for a misheard word or half a sentence, school terms are explained too, a claim is checked only once about 80 letters are new (an hour costs about 1 dollar instead of 2.3), the meeting ends by itself after 90 minutes instead of 50.
+- Not tested on the iPhone yet: a whole hour, and whether the wake word is spelled as expected.
 
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.

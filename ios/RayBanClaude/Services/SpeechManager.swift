@@ -670,7 +670,8 @@ final class SpeechManager: NSObject, ObservableObject {
         meetingRouteNoted = true
         let route = AVAudioSession.sharedInstance().currentRoute
         let input = route.inputs.map(\.portName).joined(separator: ", ")
-        let output = route.outputs.map(\.portName).joined(separator: ", ")
+        // With its kind: a loudspeaker and earphones are both "Bluetooth" to the iPhone, the name alone does not tell
+        let output = route.outputs.map { "\($0.portName) (\($0.portType.rawValue))" }.joined(separator: ", ")
         onVoiceNote?(tr("Meeting: listening with \(input.isEmpty ? "–" : input), speaking on \(output.isEmpty ? "–" : output)",
                         "회의듣기: 듣는 마이크 \(input.isEmpty ? "–" : input), 소리 나는 곳 \(output.isEmpty ? "–" : output)"))
     }

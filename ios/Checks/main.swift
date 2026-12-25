@@ -470,5 +470,19 @@ do {
     }
 }
 
+print("16. A sentence that is still being said waits for its end before it is judged")
+do {
+    let cut = MeetingCommands.completeSentences("사람의 심장은 두 개의 심방과 두 개의 심실 판막으로 구성되어 있다. 심방은 혈액이 들어오는 곳으로 정맥과 연결되어 있으며 심실은,")
+    check(cut.ready.hasSuffix("구성되어 있다.") && cut.unfinished.hasPrefix("심방은") && cut.unfinished.hasSuffix("심실은,"), "the finished sentence goes, the open one waits")
+    let joined = MeetingCommands.completeSentences(cut.unfinished + " 혈액이 나가는 곳으로 동맥과 연결되어 있다.")
+    check(joined.ready.hasPrefix("심방은") && joined.ready.hasSuffix("연결되어 있다.") && joined.unfinished.isEmpty, "with the next piece it is whole and goes")
+    check(MeetingCommands.completeSentences("그래서 제 생각에는").ready.isEmpty, "a short piece without an end waits")
+    let endless = String(repeating: "그리고 또 ", count: 30)
+    check(MeetingCommands.completeSentences(endless).ready == endless, "talk that never ends a sentence is judged after \(MeetingCommands.maxUnfinishedLetters) letters")
+    let longTail = "네. " + endless
+    check(MeetingCommands.completeSentences(longTail).unfinished.isEmpty, "and a long open rest goes along")
+    check(MeetingCommands.completeSentences("").ready.isEmpty && MeetingCommands.completeSentences("").unfinished.isEmpty, "nothing stays nothing")
+}
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

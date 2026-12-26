@@ -330,6 +330,29 @@ enum KoreanReading {
         return last.isEmpty ? out : out + [last]
     }
 
+    /// The sentence is not over: it was cut at a comma
+    static func goesOn(_ piece: String) -> Bool { piece.hasSuffix(",") }
+
+    /// Longest text that is made in one go
+    static let longestJoined = 90
+
+    /// How many pieces from the front of the queue are made as one, so that short sentences do not sound like a list.
+    /// - Parameter ahead: letters that are still to be heard before them. Making takes about half as long as hearing, so with
+    ///   at most one and a half times as much no gap opens; with nothing ahead the first piece stays alone and is heard soon
+    static func joinable(_ queue: [String], ahead: Int) -> Int {
+        guard let first = queue.first else { return 0 }
+        let limit = min(longestJoined, ahead * 3 / 2)
+        var length = first.count
+        var count = 1
+        for (piece, next) in zip(queue, queue.dropFirst()) {
+            length += 1 + next.count
+            // A line without a mark at its end (a list, a note) keeps the pause after it, an English sentence its language
+            guard length <= limit, isKorean(piece), isKorean(next), piece.last.map({ ".!?。…,".contains($0) }) == true else { break }
+            count += 1
+        }
+        return count
+    }
+
     private static func hasLatin(_ text: String) -> Bool { text.unicodeScalars.contains { $0.isASCII && CharacterSet.letters.contains($0) } }
 
     // MARK: Patterns

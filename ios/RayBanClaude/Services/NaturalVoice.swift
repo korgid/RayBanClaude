@@ -61,7 +61,8 @@ final class NaturalVoiceEngine {
         // An English sentence in between is said in English by the same voice; other languages are not
         let isKorean = KoreanReading.isKorean(reading)
         guard isKorean || KoreanReading.isEnglish(text) else { return nil }
-        let spoken = isKorean ? reading : text
+        // Cut at a comma: with the comma the voice stays up, without it the model ends the sentence there
+        let spoken = isKorean ? reading + (KoreanReading.goesOn(text) ? "," : "") : text
         var config = SherpaOnnxGenerationConfig()
         config.sid = Self.voice
         config.num_steps = Self.steps
@@ -81,8 +82,15 @@ final class NaturalVoiceEngine {
 
     private static let quiet: Float = 0.01
     private static let leadIn = 0.03
-    /// The pause after a sentence
+    /// The pause after every piece
     private static let tail = 0.22
+    /// What is added to it between two sentences. The model itself pauses 0.40 to 0.46 s there
+    static let betweenSentences: TimeInterval = 0.2
+
+    /// Silence in front
+    static func delayed(_ sound: SpokenSound, by pause: TimeInterval) -> SpokenSound {
+        SpokenSound(samples: [Float](repeating: 0, count: Int(max(0, pause) * Double(sound.rate))) + sound.samples, rate: sound.rate)
+    }
 
     /// The model puts more than half a second of silence before and after every sentence: the wait would be longer for nothing
     static func trimmed(_ sound: SpokenSound) -> SpokenSound? {
@@ -218,8 +226,9 @@ final class NaturalVoice: @unchecked Sendable {
     }
 
     /// `done` runs on the main thread, with a WAV or nil; for a cancelled job it never runs
+    /// - Parameter pause: silence in front of it
     @discardableResult
-    func make(_ text: String, speed: Float, done: @escaping (Data?) -> Void) -> Job {
+    func make(_ text: String, speed: Float, pause: TimeInterval = 0, done: @escaping (Data?) -> Void) -> Job {
         let job = Job()
         work.async { [self] in
             guard !job.isCancelled else { return }
@@ -231,7 +240,7 @@ final class NaturalVoice: @unchecked Sendable {
             }
             let taken = Date().timeIntervalSince(start)
             if let sound { note(sound: Double(sound.samples.count) / Double(sound.rate), work: taken) }
-            let wave = sound.map(NaturalVoiceEngine.wave)
+            let wave = sound.map { NaturalVoiceEngine.wave(NaturalVoiceEngine.delayed($0, by: pause)) }
             releaseLater()
             DispatchQueue.main.async { if !job.isCancelled { done(wave) } }
         }

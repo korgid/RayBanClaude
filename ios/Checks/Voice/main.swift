@@ -92,6 +92,16 @@ do {
     check(KoreanReading.pieces(memo).map(KoreanReading.spoken) == ["준비물", "안전모 세 개", "엠에스디에스 사본", "일, 아홉 시 삼십 분 집합", "이, 현장 점검"],
           "a calendar note line by line (\(KoreanReading.pieces(memo).map(KoreanReading.spoken)))")
     check(KoreanReading.pieces(" \n. ").isEmpty, "nothing to say is no piece")
+    let answer = ["내일은 흐려요.", "기온은 3도예요.", "바람이 불어요.", "우산은 두고 가셔도 돼요."]
+    check(KoreanReading.joinable(answer, ahead: 0) == 1, "nothing is heard yet: the first sentence alone")
+    check(KoreanReading.joinable(Array(answer.dropFirst()), ahead: 8) == 1, "little is still to be heard: no waiting for a long piece")
+    check(KoreanReading.joinable(answer, ahead: 100) == 4, "short sentences in one go while a long one is heard")
+    let sentence = String(repeating: "가", count: 39) + "."
+    check(KoreanReading.joinable([sentence, sentence, sentence], ahead: 500) == 2, "never more than \(KoreanReading.longestJoined) letters")
+    check(KoreanReading.joinable(["안전모 세 개", "장갑 두 개"], ahead: 100) == 1, "the lines of a list keep their pause")
+    check(KoreanReading.joinable(["좋아요.", "See you.", "네."], ahead: 100) == 1 && KoreanReading.joinable(["See you.", "네."], ahead: 100) == 1, "an English sentence stays alone")
+    check(KoreanReading.joinable([], ahead: 100) == 0 && KoreanReading.joinable(["네."], ahead: 100) == 1, "an empty queue, a single piece")
+    check(parts.dropLast().allSatisfy(KoreanReading.goesOn) && parts.last.map(KoreanReading.goesOn) == false, "a piece cut at a comma is known as such")
 }
 
 func letters(_ text: String) -> String { String(text.filter { $0.isLetter || $0.isNumber }) }
@@ -142,6 +152,16 @@ if arguments.count >= 4 {
     for (text, part) in [("거리는 12.5km예요.", "킬로미터"), ("오후 2시 30분에 시작해요.", "분에 시작")] {
         let heard = engine.speak(text, speed: 1).map { ear.transcribe(NaturalVoiceEngine.resampled($0, to: 16_000)) } ?? ""
         check(letters(heard).contains(letters(part)), "\(text) → \(heard)")
+    }
+    do {
+        // With its comma a part of a sentence is another reading than a whole sentence, and both are understood
+        let part = "오전에는 팀 회의가 있고", open = engine.speak(part + ",", speed: 1), closed = engine.speak(part + ".", speed: 1)
+        check(open != nil && closed != nil && open?.samples != closed?.samples, "the comma of a cut sentence reaches the voice")
+        let joined = "내일은 흐려요. 바람이 조금 불어요. 우산은 두고 가셔도 돼요."
+        let heard = engine.speak(joined, speed: 1).map { ear.transcribe(NaturalVoiceEngine.resampled($0, to: 16_000)) } ?? ""
+        check(difference(letters(joined), letters(heard)) <= 0.2, "three sentences in one go: \(heard)")
+        let sound = SpokenSound(samples: [0.5, 0.5], rate: 10)
+        check(NaturalVoiceEngine.delayed(sound, by: 0.2).samples == [0, 0, 0.5, 0.5] && NaturalVoiceEngine.delayed(sound, by: 0).samples == sound.samples, "a pause in front")
     }
     let english = engine.speak("Thank you very much for your help today.", speed: 1).map { ear.transcribe(NaturalVoiceEngine.resampled($0, to: 16_000)) } ?? ""
     check(english.lowercased().contains("thank you"), "an English sentence in between: \(english)")

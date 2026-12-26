@@ -1471,6 +1471,8 @@ final class SpeechManager: NSObject, ObservableObject {
         naturalJob?.cancel()
         naturalJob = nil
         naturalReady.removeAll()
+        naturalPlaying = 0
+        naturalBefore = nil
         streamRetryScheduled = false
         activeUtterances.removeAll()
     }
@@ -1690,26 +1692,41 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// The sentence that is being made
     private var naturalJob: NaturalVoice.Job?
+    /// One or more pieces of the answer, made in one go
+    private struct MadeSound {
+        let wave: Data
+        let pieces: [String]
+        var letters: Int { pieces.reduce(0) { $0 + $1.count } }
+    }
     /// Made and not played yet
-    private var naturalReady: [Data] = []
+    private var naturalReady: [MadeSound] = []
+    /// Letters of what is playing
+    private var naturalPlaying = 0
+    /// The last piece of this answer that was given to the voice
+    private var naturalBefore: String?
     private static let naturalAhead = 2
     private static let naturalStep: TimeInterval = 0.25
 
     /// One sentence plays while the next ones are being made
     private func pumpNaturalVoice() {
         if naturalJob == nil, naturalReady.count < Self.naturalAhead, !streamQueue.isEmpty {
-            let text = streamQueue.removeFirst()
+            let ahead = naturalReady.reduce(naturalPlaying) { $0 + $1.letters }
+            let pieces = Array(streamQueue.prefix(KoreanReading.joinable(streamQueue, ahead: ahead)))
+            streamQueue.removeFirst(pieces.count)
+            // In front of a sentence, not after it: the last one is over at once
+            let pause = naturalBefore.map { KoreanReading.goesOn($0) ? 0 : NaturalVoiceEngine.betweenSentences } ?? 0
+            naturalBefore = pieces.last
             let token = speakToken
-            let job = naturalVoice.make(text, speed: 1) { [weak self] wave in
+            let job = naturalVoice.make(pieces.joined(separator: " "), speed: 1, pause: pause) { [weak self] wave in
                 MainActor.assumeIsolated {
                     guard let self, self.speakToken == token, self.isSpeaking else { return }
                     self.naturalJob = nil
-                    if let wave { self.naturalReady.append(wave) } else { self.leaveNaturalVoice(at: text) }
+                    if let wave { self.naturalReady.append(MadeSound(wave: wave, pieces: pieces)) } else { self.leaveNaturalVoice(at: pieces) }
                     self.pumpStream()
                 }
             }
             naturalJob = job
-            watchNaturalVoice(job, text: text, token: token)
+            watchNaturalVoice(job, pieces: pieces, token: token)
         }
         playNaturalVoice()
         finishStreamIfDone()
@@ -1719,16 +1736,19 @@ final class SpeechManager: NSObject, ObservableObject {
         guard !streamBusy, !naturalReady.isEmpty else { return }
         streamBusy = true
         let token = speakToken
-        AudioDataPlayer.shared.play(data: naturalReady.removeFirst()) { [weak self] in
+        let sound = naturalReady.removeFirst()
+        naturalPlaying = sound.letters
+        AudioDataPlayer.shared.play(data: sound.wave) { [weak self] in
             guard let self, self.speakToken == token else { return }
             self.streamBusy = false
-            self.sentenceSpoken()
+            self.naturalPlaying = 0
+            sound.pieces.forEach { _ in self.sentenceSpoken() }
             self.pumpStream()
         }
     }
 
     /// Silence is worse than another voice: nothing to hear for some seconds → the iPhone's voice says the rest
-    private func watchNaturalVoice(_ job: NaturalVoice.Job, text: String, token: Int) {
+    private func watchNaturalVoice(_ job: NaturalVoice.Job, pieces: [String], token: Int) {
         Task { [weak self] in
             var silent: TimeInterval = 0
             while silent < Self.naturalVoicePatience {
@@ -1739,13 +1759,13 @@ final class SpeechManager: NSObject, ObservableObject {
             guard let self else { return }
             job.cancel()
             self.naturalJob = nil
-            self.leaveNaturalVoice(at: text)
+            self.leaveNaturalVoice(at: pieces)
             self.pumpStream()
         }
     }
 
-    private func leaveNaturalVoice(at text: String) {
-        streamQueue.insert(text, at: 0)
+    private func leaveNaturalVoice(at pieces: [String]) {
+        streamQueue.insert(contentsOf: pieces, at: 0)
         streamAppleOnly = true
         noteNaturalVoiceFailed()
     }

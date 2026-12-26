@@ -161,6 +161,12 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - The last words of an answer heard in the first 2 s of the listening afterwards are taken off (`withoutEnding`), not after a question. The waiting time goes on.
 - Checks: `ios/Checks/OwnVoice/main.swift` with this very case. Not tested on the iPhone yet.
 
+## "Hey Meta" said into this app (branch `claude/meta-first`, 2026-12-26)
+- Seen by the user: while this app listens, Meta AI does not hear "헤이 메타"; this app took it for a question. The glasses' microphone belongs to one side at a time, so the app must never hold it just to wait for its own name (`claude/glasses-standby` does that and is parked).
+- `MetaCall.swift` recognizes the call, also misheard, in the 20 s of listening and while an answer is spoken: no answer, no tone, microphone, camera and sound are let go at once. Probably "헤이 메타" has to be said a second time, because the glasses did not hear the first (not tested).
+- Not covered: the moment before the recognition has written both words, and the Claude app holding the microphone.
+- Checks: `ios/Checks/MetaCall/main.swift`. Not tested on the iPhone.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request – no continuous filming; a photo only when the question needs one.

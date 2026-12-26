@@ -114,6 +114,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/OwnVoice.swift Checks/OwnVoice/main.swift -o "$RUNNER_TEMP/ownvoice-checks"
           "$RUNNER_TEMP/ownvoice-checks"
 
+      - name: Checks for "Hey Meta" said into this app
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/MetaCall.swift RayBanClaude/Services/OwnVoice.swift Checks/MetaCall/main.swift -o "$RUNNER_TEMP/metacall-checks"
+          "$RUNNER_TEMP/metacall-checks"
+
       - name: Checks for handing conversations to the Claude app
         working-directory: ios
         run: |

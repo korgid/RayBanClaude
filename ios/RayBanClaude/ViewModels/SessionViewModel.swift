@@ -1271,6 +1271,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.onBargeIn = { [weak self] heard in
             self?.handleBargeIn(heard)
         }
+        speechManager.onMetaCalled = { [weak self] in self?.giveWayToMeta() }
         // Listening ended without a command (silence, error) → back to standby
         speechManager.onListeningStopped = { [weak self] _ in
             self?.stallAnswerPending = false // no answer to "종료할까요?" → keep waiting
@@ -1462,6 +1463,25 @@ final class SessionViewModel: ObservableObject {
         rayBanManager.releaseCamera()
         AudioSessionManager.shared.deactivate(resumeOthers: resumeOthers)
         state = canTalk ? .idle : .disconnected
+    }
+
+    /// "Hey Meta" was said into this app: nothing is answered and the glasses get their microphone back at once.
+    /// Meta AI did not hear the call, so the user has to say it again; the line in the conversation tells why.
+    private func giveWayToMeta() {
+        transcript.append(TranscriptMessage(role: .system, text: tr("👓 You called Meta, so I let go of the microphone. Say “Hey Meta” once more.",
+                                                                    "👓 메타를 부르셔서 마이크를 놓았어요. “헤이 메타”를 한 번 더 말해 주세요.")))
+        // A meeting listens through the iPhone's microphone and goes on
+        guard !meeting.isActive else {
+            goIdle()
+            return
+        }
+        dropTurn()
+        stallAnswerPending = false
+        heldQuestion = nil
+        offer = nil
+        lastAnswer = ""
+        besideUntil = .distantPast
+        releaseEverything()
     }
 
     // MARK: - Foreground / Background

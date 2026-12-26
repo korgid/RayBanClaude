@@ -140,6 +140,8 @@ final class SpeechManager: NSObject, ObservableObject {
     /// The user spoke while the answer was being read out: speech has stopped. The parameter is what was
     /// heard so far (empty after a bare "stop" word or the wake word alone)
     var onBargeIn: ((String) -> Void)?
+    /// "Hey Meta" was heard: listening and speech have stopped, the microphone has to go back to the glasses
+    var onMetaCalled: (() -> Void)?
     /// Listen for the user while an answer is spoken (Settings)
     var bargeInEnabled = true
 
@@ -789,7 +791,7 @@ final class SpeechManager: NSObject, ObservableObject {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
-        request.contextualStrings = WakeWord.contextualStrings
+        request.contextualStrings = WakeWord.contextualStrings + MetaCall.hints
         if mode == .meeting, !recovery.plain {
             // Long free speech with technical words instead of short commands. If a recognition set up like this
             // stays without words, the meeting goes on with the plain settings above (`MeetingRecovery`)
@@ -1082,6 +1084,11 @@ final class SpeechManager: NSObject, ObservableObject {
                 resetSilenceTimer()
             }
         case .command:
+            // Not after the user's pause: Meta AI hears nothing before the microphone is free
+            if MetaCall.isHeard(in: text) {
+                giveWayToMeta()
+                return
+            }
             let command = withoutEnding(viaWakeWord ? (WakeWord.command(in: text) ?? text) : text)
             let heard = awaited?.withoutQuestion(command) ?? command
             let onlyOwn = mayHearEnding == true || heard != command
@@ -1286,6 +1293,13 @@ final class SpeechManager: NSObject, ObservableObject {
                 if self.listenMode == .meeting { self.handleMeetingPause() } else { self.handlePause() }
             }
         }
+    }
+
+    /// Meta AI was called. No tone and no words: the user is already talking to someone else
+    private func giveWayToMeta() {
+        stopListening()
+        stopSpeaking()
+        onMetaCalled?()
     }
 
     /// Pause or final result – passed on only ONCE per utterance (used to be doubled at times).
@@ -1556,7 +1570,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        request.contextualStrings = WakeWord.contextualStrings
+        request.contextualStrings = WakeWord.contextualStrings + MetaCall.hints
         if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
         bargeRequest = request
         sink.set(request)
@@ -1583,6 +1597,10 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Decide whether what the microphone hears is the user – and not the app's own voice or a stray noise
     private func handleBargeTranscript(_ text: String) {
+        if MetaCall.isHeard(in: text), !MetaCall.hints.contains(where: { ownVoice.says($0) || briefVoice.says($0) }) {
+            giveWayToMeta()
+            return
+        }
         // The wake word always works
         if !saysWakeWord, let command = WakeWord.command(in: text) {
             cutIn(heard: command)

@@ -118,9 +118,16 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Back: adding calendar entries (saved only after a yes), places nearby. Still out (`AppFeatures`): timers, alarms, reminders, calls, messages (Siri does them without cost), notebooks, memory, modes. Changing or deleting an entry: the Claude app.
 - Weather and fine dust cost nothing: `WeatherPlanner.swift` understands and tells, `WeatherService.swift` asks Open-Meteo (free for private use, no key, CC BY 4.0, named in Settings; position rounded to 0.05 degrees). What the app does not understand alone goes to Claude, which has the same data as the tool `weather`. Fine dust is a model value, not a measuring station. Checks: `ios/Checks/Weather`; the build also reads a real answer of the service (that step may fail without failing the build).
 - "이번 달 요금 얼마야" is answered without the API.
-- At most 2 web searches per answer, and the instruction asks for one only when the answer depends on something that changes. Estimated cost: a question 0.5-2.5 cents, with one search about 4-6.
+- At most 2 web searches per answer, only after the user's yes (next section). Estimated cost: a question 0.5-2.5 cents, with one search about 4-6.
 - Questions about law or translation do not switch the camera on unless something in view is meant (`VisionIntent.asksForKnowledge`).
 - Compiled on a Mac (run 51851025633). Not tested on the iPhone yet.
+
+### Today's web: "동구에게 물어볼까요?" (2026-12-26)
+- The user's choice on a card: a question that needs a fresh search (films, news, prices, changed laws) is not searched here, because the API costs money and the Claude app searches within the subscription. The app asks; "네" opens the Claude app, where the question is said once more; "네가 찾아 줘" searches here.
+- `FreshQuestion.swift` recognizes such questions and the answers without the API (examples and counterexamples in `ios/Checks/Fresh/main.swift`). What it does not recognize goes to the model, which has no `web_search` then but the tool `ask_claude`; the app says the question itself and no second request goes out (`ToolOutput.closing`).
+- Cases decided here, not by the user: locked iPhone or another app in front = "제가 한 번 찾아볼까요?", searched only after a yes; meeting, a picture just discussed and Siri's own question = searched here directly as before.
+- With the search the instruction `searchHere` applies: exact words with year and month, a second search only when the first does not answer, one or two recommendations with the reason, no unrelated lists.
+- Not compiled on a Mac and not tested with a real model answer yet.
 
 ## One tone: every sentence ends in ~요 (branch `claude/own-app-first`, 2026-12-26)
 - The user's wish: everything the app says ends in "~요", never in "~니다" - answers, notices, meeting tips, interpretation, summaries, Siri.

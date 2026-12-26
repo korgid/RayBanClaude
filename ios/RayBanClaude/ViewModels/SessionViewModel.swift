@@ -129,6 +129,15 @@ final class SessionViewModel: ObservableObject {
     private var pendingCostAlert: String?
     /// The question that waits while the app asks whether the monthly limit may be raised
     private var heldQuestion: String?
+    /// "동구에게 물어볼까요?" was asked about this question
+    private var offer: FreshQuestion.Offer?
+    /// The question this app may search the web for, because the user said so
+    private var searchApproved: String?
+    /// The question on its way to the API, for the tool `ask_claude`; nil when the user already wanted the search here
+    private var askedText: String?
+    /// The Claude app does not have the picture: questions about it are searched here
+    private var pictureAt: Date?
+    private static let pictureFollowUp: TimeInterval = 180
     /// What Claude remembers about you – in demo mode only in memory
     let memory = MemoryStore(persistent: !DemoMode.isActive)
     /// Home and work address, and the area a question is about
@@ -2216,6 +2225,22 @@ final class SessionViewModel: ObservableObject {
         calendarInTurn = false
         openedElsewhere = false
         answeringLocked = false
+        // Answer to "동구에게 물어볼까요?"
+        let asked = offer.flatMap { $0.isOpen(at: Date()) && !meeting.isActive ? $0 : nil }
+        offer = nil
+        let reply = asked.flatMap { FreshQuestion.reply(spoken, to: $0.way) }
+        if let asked, reply != .searchHere, reply != .openClaude, asked.byApp { noteFreeTurn(asked.question, FreshQuestion.line(asked.way, korean: usesKorean)) }
+        if let asked, let reply, reply != .searchHere {
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            if reply == .no {
+                let line = tr("Okay.", "네, 알겠어요.")
+                transcript.append(TranscriptMessage(role: .assistant, text: line))
+                answerHere(line)
+            } else {
+                await openForQuestion(asked.question)
+            }
+            return
+        }
         // "클로드랑 대화할래": straight to the Claude app, without asking the API
         if config.talkInClaude, !meeting.isActive, TalkHandoff.asksToTalk(spoken, answering: answering) {
             transcript.append(TranscriptMessage(role: .user, text: spoken))
@@ -2240,10 +2265,16 @@ final class SessionViewModel: ObservableObject {
         }
         await inboxReady.value
         var text = spoken
+        if reply == .searchHere, let asked {
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            text = asked.question
+            searchApproved = text
+        }
         // Answer to "API 요금이 한도를 넘을 수 있어요. 사용할까요?"
-        if let held = heldQuestion, freeCommand(in: spoken) == nil {
+        if reply != .searchHere, let held = heldQuestion, freeCommand(in: spoken) == nil {
             heldQuestion = nil
             guard Self.interpretYesNo(spoken) == true else {
+                searchApproved = nil
                 let reply = tr("Okay, the limit stays as it is.", "알겠어요. 한도를 올리지 않았어요.")
                 transcript.append(TranscriptMessage(role: .system, text: "💰 \(reply)"))
                 answerHere(reply)
@@ -2309,6 +2340,14 @@ final class SessionViewModel: ObservableObject {
             heldQuestion = nil
             if await perform(command, spoken: text) { return }
         }
+        // Today's web costs nothing in the Claude app: asked before anything goes to the API
+        if asksBeforeSearch(text), attachedPhotos.isEmpty, route != .pc, FreshQuestion.needsSearch(text), !VisionIntent.needsImage(text) {
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            let line = await offerClaude(for: text, byApp: true)
+            transcript.append(TranscriptMessage(role: .assistant, text: line))
+            answerHere(line)
+            return
+        }
         // This used to be "guard isConnected" – that completely blocked the no-PC (direct) route
         let currentRoute = route
         guard currentRoute != .none else {
@@ -2350,6 +2389,7 @@ final class SessionViewModel: ObservableObject {
         if needsImage, isProcessing, !musicYield, !silentAnswer { Chime.shared.startWorkingBeep() }
 
         photoInTurn = image != nil
+        if photoInTurn { pictureAt = Date() }
 
         var pictureNote = ""
         if !uploads.isEmpty {
@@ -2372,8 +2412,13 @@ final class SessionViewModel: ObservableObject {
             await places.settle()
             let note = delay != nil && image != nil ? "\n(The app already counted down \(delay ?? 0) s and took the attached photo.)" : ""
             phoneActions.calendar.beginTurn()
-            let question = text + note + pictureNote + phoneActions.calendar.pendingNote + meetingNote(typed: silentAnswer) + takeFreeNote()
-            let task = Task { await self.sendDirect(text: question, image: image, moreImages: Array(uploads.dropFirst())) }
+            var question = text + note + pictureNote + phoneActions.calendar.pendingNote + meetingNote(typed: silentAnswer) + takeFreeNote()
+            if searchApproved == text { question += "\n(The person wants you to search the web for this yourself.)" }
+            let search = config.webSearchEnabled && !asksBeforeSearch(text)
+            askedText = searchApproved == text || FreshQuestion.wantsHere(text) ? nil : text
+            searchApproved = nil
+            let message = question
+            let task = Task { await self.sendDirect(text: message, image: image, moreImages: Array(uploads.dropFirst()), search: search) }
             directTask = task
             await task.value
             if handoffRequested {
@@ -2437,7 +2482,7 @@ final class SessionViewModel: ObservableObject {
         }
         // A route or playlist already has its line ("📱 …")
         if transcript.last?.text.hasSuffix(answer.dropLast()) != true { transcript.append(TranscriptMessage(role: .assistant, text: answer)) }
-        freeTurns = Array((freeTurns + [(Date(), "User: \(spoken)\nApp: \(answer)")]).suffix(Self.maxFreeTurns))
+        noteFreeTurn(spoken, answer)
         if let pause = callPause {
             // A call is ringing: the answer waits for it (see continueAfterCall)
             callPause?.rest = [pause.rest, answer].filter { !$0.isEmpty }.joined(separator: " ")
@@ -2447,6 +2492,41 @@ final class SessionViewModel: ObservableObject {
             answerHere(answer)
         }
         return true
+    }
+
+    private func noteFreeTurn(_ spoken: String, _ answer: String) {
+        freeTurns = Array((freeTurns + [(Date(), "User: \(spoken)\nApp: \(answer)")]).suffix(Self.maxFreeTurns))
+    }
+
+    // MARK: Today's web: the Claude app first
+
+    /// Must the user be asked before this app searches? Not when they said so already, during a meeting (nothing else
+    /// may be opened) and about a picture (the Claude app does not have it).
+    private func asksBeforeSearch(_ text: String) -> Bool {
+        guard AppFeatures.essentialsOnly, config.talkInClaude, !meeting.isActive, searchApproved != text, !FreshQuestion.wantsHere(text) else { return false }
+        if photoInTurn { return false }
+        return FreshQuestion.needsSearch(text) || (pictureAt.map { Date().timeIntervalSince($0) >= Self.pictureFollowUp } ?? true)
+    }
+
+    /// The question to the user. Locked, or another app in front: iOS opens nothing, so the search here is offered.
+    private func offerClaude(for question: String, byApp: Bool) async -> String {
+        await waitUntilSettled()
+        let way: FreshQuestion.Way = UIApplication.shared.applicationState == .active ? .claude : .here
+        offer = FreshQuestion.Offer(question: question, way: way, at: Date(), byApp: byApp)
+        return FreshQuestion.line(way, korean: usesKorean)
+    }
+
+    /// "네": the Claude app - or, when the iPhone was locked in the meantime, the other offer
+    private func openForQuestion(_ question: String) async {
+        await waitUntilSettled()
+        guard UIApplication.shared.applicationState == .active else {
+            let line = await offerClaude(for: question, byApp: true)
+            transcript.append(TranscriptMessage(role: .assistant, text: line))
+            answerHere(line)
+            return
+        }
+        dropTurn()
+        await handOverToClaude(saying: FreshQuestion.opening(korean: usesKorean), question: question)
     }
 
     /// The sentence to say; nil = Claude has to help
@@ -2664,14 +2744,14 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// No PC: directly to the Claude API; phone actions and photos run locally
-    private func sendDirect(text: String, image: Data?, moreImages: [Data] = []) async {
+    private func sendDirect(text: String, image: Data?, moreImages: [Data] = [], search: Bool) async {
         streamBuffer = ""
         politeStream = PoliteStyle()
         streamSpeaking = false
         armStallWatch()
         do {
             let answer = try await directClient.ask(text, image: image, moreImages: moreImages, mode: AppFeatures.essentialsOnly ? VisionMode.general : modeManager.activeMode, config: directConfig,
-                                                    memory: config.memoryEnabled && AppFeatures.offers(tool: "remember") ? memory.texts : nil, places: places.promptBlock) { [weak self] name, input in
+                                                    memory: config.memoryEnabled && AppFeatures.offers(tool: "remember") ? memory.texts : nil, places: places.promptBlock, search: search) { [weak self] name, input in
                 await self?.executeDirectTool(name: name, input: input)
                     ?? DirectClaudeClient.ToolOutput(text: "App not available", isError: true)
             }
@@ -2824,7 +2904,16 @@ final class SessionViewModel: ObservableObject {
                 return DirectClaudeClient.ToolOutput(text: "No camera image available (glasses not ready or iPhone camera off)", isError: true)
             }
             photoInTurn = true
+            pictureAt = Date()
             return DirectClaudeClient.ToolOutput(text: "Current photo", imageJPEG: photo)
+        case "ask_claude":
+            guard let askedText else {
+                return DirectClaudeClient.ToolOutput(text: "Web search is switched off in this app's settings. Say so in one short sentence and give what you know, with its date.", isError: true)
+            }
+            guard !meeting.isActive, !photoInTurn else {
+                return DirectClaudeClient.ToolOutput(text: "Not possible now. Answer from what you know or see, and say from when it is.", isError: true)
+            }
+            return DirectClaudeClient.ToolOutput(text: "The app asks the person now.", closing: await offerClaude(for: askedText, byApp: false))
         case "open_claude":
             // This app answers by itself: the user's own words have to ask for the Claude app
             guard TalkHandoff.callsClaude(lastCommandText) else {
@@ -3221,6 +3310,7 @@ final class SessionViewModel: ObservableObject {
         transcript.removeAll()
         bridge.resetConversation()
         directClient.reset()
+        (offer, searchApproved) = (nil, nil)
         lastGatewayMode = nil
         gatewayMemorySent = false
         errorMessage = nil

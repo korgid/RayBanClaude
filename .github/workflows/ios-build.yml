@@ -108,6 +108,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/ListeningPlace.swift RayBanClaude/Services/SpokenCommand.swift Checks/Listening/main.swift -o "$RUNNER_TEMP/listening-checks"
           "$RUNNER_TEMP/listening-checks"
 
+      - name: Checks for the app hearing its own voice
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/OwnVoice.swift Checks/OwnVoice/main.swift -o "$RUNNER_TEMP/ownvoice-checks"
+          "$RUNNER_TEMP/ownvoice-checks"
+
       - name: Checks for handing conversations to the Claude app
         working-directory: ios
         run: |

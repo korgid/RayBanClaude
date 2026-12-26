@@ -816,6 +816,7 @@ final class SpeechManager: NSObject, ObservableObject {
         routeRestarts = 0
         commandWait = noSpeechTimeout.map { ListeningWait($0) }
         commandOpened = true
+        mayHearEnding = nil
         commandPrefix = mode == .command ? prefix.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         spokenCommand = SpokenCommand(prefix: commandPrefix)
 
@@ -1075,9 +1076,19 @@ final class SpeechManager: NSObject, ObservableObject {
                 resetSilenceTimer()
             }
         case .command:
-            let heard = viaWakeWord ? (WakeWord.command(in: text) ?? text) : text
+            let heard = withoutEnding(viaWakeWord ? (WakeWord.command(in: text) ?? text) : text)
             let hadWords = !transcribedText.isEmpty
-            spokenCommand.update(heard)
+            if heard.isEmpty, !text.isEmpty, mayHearEnding == true, commandPrefix.isEmpty {
+                // Only the app's own last words so far: nobody has said anything yet, the waiting time goes on
+                spokenCommand = SpokenCommand()
+                if hadWords {
+                    silenceTimer?.invalidate()
+                    silenceTimer = nil
+                    if let commandWait { startNoSpeechTimer(max(commandWait.left(), 0), session: generation) }
+                }
+            } else {
+                spokenCommand.update(heard)
+            }
             transcribedText = spokenCommand.text
             // Nothing but the wake word, or an empty result, is not a word yet: the waiting time goes on
             if !transcribedText.isEmpty {
@@ -1335,7 +1346,9 @@ final class SpeechManager: NSObject, ObservableObject {
     /// - Parameter brisk: a little faster than usual - an interpretation has to keep up with the speaker
     /// - Parameter urgent: has to come this very moment (countdown before a photo) - always the iPhone's voice
     func sayBriefly(_ text: String, brisk: Bool = false, urgent: Bool = false) {
-        briefReference = echoes(of: text)
+        briefVoice = OwnVoice()
+        briefVoice.say(echoes(of: text))
+        lastBrief = text
         try? AudioSessionManager.shared.configureForVoiceChat()
         guard speaksNaturally, !urgent, !brisk || naturalVoiceInterprets, !KoreanReading.pieces(text).isEmpty else {
             enqueueBrief(.iPhone(briefUtterance(text, brisk: brisk)))
@@ -1413,6 +1426,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
     private func briefEnded(_ token: Int) {
         guard briefPlaying, briefToken == token else { return }
+        noteSpokenToTheEnd(lastBrief)
         briefPlaying = false
         briefUtteranceId = nil
         pumpBriefs()
@@ -1448,7 +1462,7 @@ final class SpeechManager: NSObject, ObservableObject {
         stopBargeListening()
         bargeRestarts = 0
         unspoken.removeAll()
-        spokenReference = ""
+        forgetSpoken()
         speakToken += 1
         streamOpen = false
         streamQueue.removeAll()
@@ -1468,32 +1482,47 @@ final class SpeechManager: NSObject, ObservableObject {
     private var bargeRequest: SFSpeechAudioBufferRecognitionRequest?
     private var bargeTask: SFSpeechRecognitionTask?
     private var bargeSession = 0
-    /// Everything being spoken in this answer, without spaces and punctuation – what the microphone picks up
-    /// from the app's own voice is recognized by it and ignored
-    private var spokenReference = ""
-    private var briefReference = ""
-    /// Own speech counts from this many new words and letters (a cough or one stray word does not)
-    private let bargeMinWords = 2
-    private let bargeMinLetters = 5
-    private let bargeMinWordLength = 2
-    /// One of these alone is enough to stop the answer
-    private static let stopWords: Set<String> = ["그만", "그만해", "잠깐", "잠깐만", "잠시만", "멈춰", "멈춰봐", "스톱", "됐어", "됐어요",
-                                                 "stop", "wait", "enough", "quiet"]
-
-    private static func compact(_ text: String) -> String {
-        var kept = String.UnicodeScalarView()
-        kept.append(contentsOf: text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
-        return String(kept)
-    }
+    /// Everything being spoken in this answer: the microphone picks it up, and it must not count as the user's words
+    private var ownVoice = OwnVoice()
+    private var briefVoice = OwnVoice()
+    private var spokenLast = ""
+    private var lastBrief = ""
+    /// The app says a wake word itself ("“민자야”라고 불러 주세요"): then it does not call
+    private var saysWakeWord = false
+    /// What was said to the end last, and when: its last word may still be in the air when the listening starts
+    private var ending: (forms: [String], at: Date)?
+    /// The first word of this listening came so soon that it may be the end of the answer
+    private var mayHearEnding: Bool?
 
     private func noteSpoken(_ text: String) {
-        spokenReference += echoes(of: text)
+        ownVoice.say(echoes(of: text))
+        spokenLast = text
+        saysWakeWord = saysWakeWord || WakeWord.match(in: text) != nil
+    }
+
+    private func forgetSpoken() {
+        ownVoice = OwnVoice()
+        spokenLast = ""
+        saysWakeWord = false
+    }
+
+    private func noteSpokenToTheEnd(_ text: String) {
+        guard !text.isEmpty else { return }
+        ending = (echoes(of: text), Date())
     }
 
     /// What the microphone may pick up: the app's own voice says "아이에스오 만 사천일" where "ISO 14001" is written,
     /// and the recognition may write down either
-    private func echoes(of text: String) -> String {
-        Self.compact(text) + (speaksNaturally ? Self.compact(KoreanReading.spoken(text)) : "")
+    private func echoes(of text: String) -> [String] {
+        speaksNaturally ? [text, KoreanReading.spoken(text)] : [text]
+    }
+
+    /// The first words after an answer without the answer's own last ones
+    private func withoutEnding(_ heard: String) -> String {
+        guard let ending, !heard.isEmpty else { return heard }
+        let may = mayHearEnding ?? (Date().timeIntervalSince(ending.at) < OwnVoice.fades)
+        mayHearEnding = may
+        return may ? OwnVoice.withoutEnding(heard, last: ending.forms) : heard
     }
 
     private func startBargeListening() {
@@ -1532,23 +1561,19 @@ final class SpeechManager: NSObject, ObservableObject {
     /// Decide whether what the microphone hears is the user – and not the app's own voice or a stray noise
     private func handleBargeTranscript(_ text: String) {
         // The wake word always works
-        if let command = WakeWord.command(in: text) {
+        if !saysWakeWord, let command = WakeWord.command(in: text) {
             cutIn(heard: command)
             return
         }
-        // Words that are not part of what the app itself is saying
-        let own = text.split(whereSeparator: { $0.isWhitespace }).map(String.init).filter { word in
-            let key = Self.compact(word)
-            return key.count >= bargeMinWordLength && !spokenReference.contains(key) && !briefReference.contains(key)
+        // Out of the iPhone's loudspeaker (or a car's) the microphone hears the whole answer, partly misheard
+        let outLoud = !AudioSessionManager.shared.soundIsOnEars
+        // Both the answer and a short notice before it may be heard
+        guard briefVoice.verdict(on: text, outLoud: outLoud) != .ignore else { return }
+        switch ownVoice.verdict(on: text, outLoud: outLoud) {
+        case .ignore: return
+        case .stop: cutIn(heard: "")
+        case .command(let words): cutIn(heard: words)
         }
-        guard !own.isEmpty else { return }
-        if own.count <= bargeMinWords, own.contains(where: { Self.stopWords.contains(Self.compact($0)) }) {
-            cutIn(heard: "")
-            return
-        }
-        let letters = own.reduce(0) { $0 + Self.compact($1).count }
-        guard own.count >= bargeMinWords, letters >= bargeMinLetters else { return }
-        cutIn(heard: own.joined(separator: " "))
     }
 
     /// What was left of the answer when the user cut in
@@ -1755,7 +1780,8 @@ final class SpeechManager: NSObject, ObservableObject {
         guard isSpeaking else { return }
         isSpeaking = false
         stopBargeListening()
-        spokenReference = ""
+        noteSpokenToTheEnd(spokenLast)
+        forgetSpoken()
         onSpeechFinished?()
     }
 

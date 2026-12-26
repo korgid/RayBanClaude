@@ -134,6 +134,12 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - A stored "듣기시작" becomes "동구" once. When the shortcut does not exist under its new name, the former one is run at once and from then on first (`TalkHandoff.shortcut`), until it is renamed.
 - "민자야, …" in front of a command is cut off (not "민자 고속도로"), "민자" alone is answered. "동구", "동구 불러 줘" and "동구랑 대화할래" open the Claude app; 동구 is also a district, so "동구 날씨", "동구로 가자" and "동구" as the answer to a question stay places.
 
+## The app's own voice in the microphone (branch `claude/own-echo`, 2026-12-26)
+- Seen by the user on the iPhone's loudspeaker: the app took "군병원의 예정에", misheard pieces of its own answer, for a question and answered it. Cause: cutting in compared word by word for exact equality, and two misheard words were enough; nothing in the app cancels the echo.
+- `OwnVoice.swift` compares by letters (ㄱㅜㄴ…) and allows for a misheard one. Through a loudspeaker (iPhone, car, speaker: everything but `soundIsOnEars`) only "그만", "잠깐" and the like, or the wake word, stop an answer. On glasses and earphones the user may still speak into it, but the new words have to come in a row.
+- The last words of an answer heard in the first 2 s of the listening afterwards are taken off (`withoutEnding`), not after a question. The waiting time goes on.
+- Checks: `ios/Checks/OwnVoice/main.swift` with this very case. Not tested on the iPhone yet.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request – no continuous filming; a photo only when the question needs one.

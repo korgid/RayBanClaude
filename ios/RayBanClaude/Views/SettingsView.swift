@@ -590,6 +590,10 @@ struct SettingsView: View {
                 .disabled(!viewModel.config.autoListen)
             Toggle(viewModel.usesKorean ? "말하는 중에 끼어들기 (말을 걸면 멈추고 듣기)" : "Cut in while Claude speaks (your voice stops the answer)",
                    isOn: $viewModel.config.bargeIn)
+            Text(tr("Through a loudspeaker the microphone also hears the answer. Then only “그만”, “잠깐” or “\(CallNames.current.own)야” stops it.",
+                    "스피커로 들을 때는 마이크에 답변 소리도 들어와요. 그때는 “그만”, “잠깐”, “\(CallNames.current.own)야”라고 하면 멈춰요."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
             if viewModel.config.autoListen {
                 Toggle(viewModel.usesKorean ? "연속 대화 (한 번 부르면 이어서 질문 가능)" : "Conversation mode (ask follow-ups without the wake word)",
                        isOn: $viewModel.config.conversationMode)

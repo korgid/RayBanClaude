@@ -14,13 +14,13 @@ final class MeetingTranscriber {
 
     private let recognizer: OpaquePointer
 
-    /// The model as it lies in the app, nil when the app was built without it
     /// The language the next recognizer is opened for: "ko" for a meeting, and for the live translation the
     /// language the user named ("en", "ja", "zh", "yue"). Set for Korean, the engine writes Japanese from a room
     /// down as Korean syllables without meaning (the user's iPhone, 2026-12-26); set for Japanese, Korean still
     /// comes out as Korean (measured). Set before the meeting begins.
     static var language = "ko"
 
+    /// The model as it lies in the app, nil when the app was built without it
     static func bundled(threads: Int32) -> MeetingTranscriber? {
         guard let model = Bundle.main.path(forResource: modelName, ofType: modelType),
               let tokens = Bundle.main.path(forResource: tokensName, ofType: tokensType) else { return nil }

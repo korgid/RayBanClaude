@@ -2300,9 +2300,9 @@ final class SessionViewModel: ObservableObject {
         // "회의듣기 시작": at once and without words - only the sound that says the microphone is open.
         // Words come only when it could not start
         // The answer to "어떤 언어를 번역할까요?"
-        let asked = interpretAskedAt.map { Date().timeIntervalSince($0) < Self.interpretAnswerSeconds } ?? false
+        let languageAsked = interpretAskedAt.map { Date().timeIntervalSince($0) < Self.interpretAnswerSeconds } ?? false
         interpretAskedAt = nil
-        let interpret = MeetingCommands.asksToInterpret(spoken) || (asked && InterpretLanguage.named(in: spoken) != nil)
+        let interpret = MeetingCommands.asksToInterpret(spoken) || (languageAsked && InterpretLanguage.named(in: spoken) != nil)
         if AppFeatures.meetingListening, !meeting.isActive, interpret || MeetingCommands.asksToStart(spoken) {
             transcript.append(TranscriptMessage(role: .user, text: spoken))
             // Live translation needs to know the language: the recognition is set for it (user, 2026-12-26)

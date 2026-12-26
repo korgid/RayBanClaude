@@ -99,7 +99,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - The iPhone's voice steps in by itself: other languages, too little memory, no sound within 5 s, or two starts in a row in which the app ended. Settings → Language & Voice has the switch back, a sample and how long the last sentence took to make.
 - The echo checks (cutting in, meeting) know both the written and the spoken form: "ISO 14001" comes back through the microphone as "아이에스오 만사천일" and would otherwise count as the user's words.
 - `ios/Engine/voice.sh` fetches the model (pinned by checksum). The project behind it was archived by Supertone in 2026-07. Model license OpenRAIL-M: its text is in the app (Settings → About) and has to stay with it.
-- More natural (branch `claude/voice-polish`, 2026-12-26, the user compared both versions on a page): 0.42 s instead of 0.22 between sentences (`betweenSentences`, in front of the next one, so an answer is over as soon as before); a sentence cut at a comma keeps the comma, so the voice does not fall there; short sentences are made in one go (`KoreanReading.joinable`) while enough is still being heard, never the first one. Still 8 steps: 16 sound a little clearer but take 1.7 times as long in the cloud - decide by the time shown in Settings on the iPhone. Compiled on a Mac not yet.
+- More natural (branch `claude/voice-polish`, 2026-12-26, the user compared both versions on a page): 0.42 s instead of 0.22 between sentences (`betweenSentences`, in front of the next one, so an answer is over as soon as before); a sentence cut at a comma keeps the comma, so the voice does not fall there; short sentences are made in one go (`KoreanReading.joinable`) while enough is still being heard, never the first one. Still 8 steps: 16 sound a little clearer but take 1.7 times as long in the cloud - decide by the time shown in Settings on the iPhone. Compiled on a Mac (run 51871526954).
 - Measured in the cloud only (2 threads, 8 steps): 1-3 s sentences in 0.7-1.1 s, 6 s in 1.6-1.9 s. Not tested on the iPhone yet: speed, memory beside the meeting's recognition, sound with a locked iPhone.
 
 ## Commands without the API (branch `claude/free-commands`, 2026-12-25)
@@ -128,7 +128,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - `FreshQuestion.swift` recognizes such questions and the answers without the API (examples and counterexamples in `ios/Checks/Fresh/main.swift`). What it does not recognize goes to the model, which has no `web_search` then but the tool `ask_claude`; the app says the question itself and no second request goes out (`ToolOutput.closing`).
 - Cases decided here, not by the user: locked iPhone or another app in front = "제가 한 번 찾아볼까요?", searched only after a yes; meeting, a picture just discussed and Siri's own question = searched here directly as before.
 - With the search the instruction `searchHere` applies: exact words with year and month, a second search only when the first does not answer, one or two recommendations with the reason, no unrelated lists.
-- Not compiled on a Mac and not tested with a real model answer yet.
+- Compiled on a Mac (run 51871526954, build 202612260947). Not tested with a real model answer or on the iPhone yet.
 
 ## One tone: every sentence ends in ~요 (branch `claude/own-app-first`, 2026-12-26)
 - The user's wish: everything the app says ends in "~요", never in "~니다" - answers, notices, meeting tips, interpretation, summaries, Siri.

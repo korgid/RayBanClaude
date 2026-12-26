@@ -155,6 +155,14 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - A stored "듣기시작" becomes "동구" once. When the shortcut does not exist under its new name, the former one is run at once and from then on first (`TalkHandoff.shortcut`), until it is renamed.
 - "민자야, …" in front of a command is cut off (not "민자 고속도로"), "민자" alone is answered. "동구", "동구 불러 줘" and "동구랑 대화할래" open the Claude app; 동구 is also a district, so "동구 날씨", "동구로 가자" and "동구" as the answer to a question stay places.
 
+## Called by name through the glasses (branch `claude/glasses-standby`, 2026-12-26)
+- The user's wish: call 민자 without Siri (recognized badly, and so is iOS's Vocal Shortcuts), with the microphone of the glasses. Switch in Settings → Language & Voice, **off by default**; by voice "대기 켜 줘" / "대기 꺼 줘". It is the former always-listening, judged anew (`StandbyCall.swift`): "민자야" anywhere, "민자" alone at the beginning or with nothing behind it. Only Apple's recognition on the iPhone, never its servers; no API.
+- iOS lets no app switch the microphone on from behind. So this app has to be opened once with the glasses on; after that standby lasts behind other apps and with a locked iPhone until something takes the microphone away.
+- Meta's functions first: a microphone that leaves the glasses is not taken back for 20 s; music ends standby; with a car it is not held at all; without glasses for 10 minutes everything is let go.
+- The Claude app: two apps cannot record at once, so 민자 cannot be called while 동구 is listening. With standby on, this app does not let go when it opens Claude but is interrupted by it; if Claude hands the sound back at the end, iOS tells this app and it listens again. Not interrupted within 8 s: it lets go.
+- After a route, YouTube or music standby is over until this app is opened again.
+- Checks: `ios/Checks/Standby`. Not tested on the iPhone: whether "헤이 메타" works while the microphone is held, whether the Claude app hands the sound back, recognition of the name, battery.
+
 ## The app's own voice in the microphone (branch `claude/own-echo`, 2026-12-26)
 - Seen by the user on the iPhone's loudspeaker: the app took "군병원의 예정에", misheard pieces of its own answer, for a question and answered it. Cause: cutting in compared word by word for exact equality, and two misheard words were enough; nothing in the app cancels the echo.
 - `OwnVoice.swift` compares by letters (ㄱㅜㄴ…) and allows for a misheard one. Through a loudspeaker (iPhone, car, speaker: everything but `soundIsOnEars`) only "그만", "잠깐" and the like, or the wake word, stop an answer. On glasses and earphones the user may still speak into it, but the new words have to come in a row.

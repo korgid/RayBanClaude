@@ -80,6 +80,9 @@ struct CallNames: Equatable {
 
     // MARK: - Said to the user
 
+    /// "민자야", "은별아"
+    var ownCalled: String { own + (Self.endsInConsonant(own) ? "아" : "야") }
+
     /// "“민자”라고", "“은별”이라고"
     var ownQuoted: String { "“\(own)”" + (Self.endsInConsonant(own) ? "이라고" : "라고") }
 

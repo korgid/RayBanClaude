@@ -18,7 +18,7 @@ enum SessionState: String {
         switch self {
         case .disconnected: return tr("Disconnected", "연결 안 됨")
         case .idle: return tr("Ready – call me", "준비됨 · 부르면 들어요")
-        case .standby: return tr("Say \"Hey Claude\"", "“AI 클로드”라고 부르세요")
+        case .standby: return tr("Say \"Hey Claude\"", "“\(CallNames.current.ownCalled)” 하고 부르세요")
         case .listening: return tr("Listening", "듣는 중")
         case .thinking: return tr("Thinking", "생각하는 중")
         case .speaking: return tr("Speaking", "말하는 중")
@@ -982,6 +982,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.configureElevenLabs(apiKey: config.elevenLabsAPIKey, voiceId: config.elevenLabsVoiceId)
         // Power save: no wake-word listening, no camera (until the user taps to wake)
         speechManager.wakeWordEnabled = config.wakeWordEnabled && !config.powerSave
+        speechManager.standbyCommandWait = config.listenWait
         speechManager.bargeInEnabled = config.bargeIn
         directClient.korean = config.speechLanguage.hasPrefix("ko")
         phoneActions.korean = config.speechLanguage.hasPrefix("ko")
@@ -1122,7 +1123,20 @@ final class SessionViewModel: ObservableObject {
                 AppNotices.clearMeeting()
                 // Siri reports that it is done after the listening has already begun: that must not end it
                 guard !self.speechManager.isTakingCommand else { return }
-                if self.musicYield { self.leaveMusicYield() } else { self.goIdle() }
+                guard self.config.wakeWordEnabled, self.callWatch.inProgress else {
+                    if self.musicYield { self.leaveMusicYield() } else { self.goIdle() }
+                    return
+                }
+                // The sound is back a moment before the call counts as over
+                Task { [weak self] in
+                    var tries = 0
+                    while self?.callWatch.inProgress == true, tries < Self.callOverTries {
+                        try? await Task.sleep(nanoseconds: Self.callOverStep)
+                        tries += 1
+                    }
+                    guard let self, self.callPause == nil, !self.speechManager.isTakingCommand, !self.speechManager.isListening else { return }
+                    if self.musicYield { self.leaveMusicYield() } else { self.goIdle() }
+                }
             }
             .store(in: &cancellables)
 
@@ -1225,7 +1239,10 @@ final class SessionViewModel: ObservableObject {
         }
         speechManager.onWakeWord = { [weak self] in
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            self?.state = .listening
+            guard let self else { return }
+            self.endsQuietly = true
+            self.errorMessage = nil
+            self.state = .listening
         }
         speechManager.onSpeechFinished = { [weak self] in
             guard let self, self.state == .speaking else { return }
@@ -1332,6 +1349,8 @@ final class SessionViewModel: ObservableObject {
         guard !isProcessing, !meeting.isActive, !speechManager.isSpeaking else { goIdle(); return }
         speechManager.stopListening()
         state = canTalk ? .idle : .disconnected
+        // Standby goes on: nothing is switched off, so nothing needs explaining
+        guard restingState != .standby else { endQuietly(); return }
         let line = endLine(reason)
         transcript.append(TranscriptMessage(role: .system, text: "⏹ \(line)"))
         Task { [weak self] in
@@ -1420,8 +1439,26 @@ final class SessionViewModel: ObservableObject {
     private var restingState: SessionState {
         guard !DemoMode.isActive else { return .idle }
         guard canTalk else { return .disconnected }
-        return config.wakeWordEnabled && !config.powerSave && !musicYield ? .standby : .idle
+        return mayStandBy && !musicYield ? .standby : .idle
     }
+
+    /// "안경으로 이름 듣기" (Settings, off by default): the app may wait for its name now. Only on the glasses, never beside a
+    /// route, and in the background only while it still has the microphone - taken anew there it would be taken from
+    /// the Claude app or a call, and iOS refuses it anyway.
+    private var mayStandBy: Bool {
+        guard config.wakeWordEnabled, !config.powerSave, canTalk, !callWatch.inProgress else { return false }
+        let audio = AudioSessionManager.shared
+        guard !audio.beside, audio.holdsSound || UIApplication.shared.applicationState == .active else { return false }
+        return audio.standbyPlace() == .glasses
+    }
+    private static let callOverTries = 20
+    private static let callOverStep: UInt64 = 150_000_000
+    /// Let go on purpose (another app is about to open): standby does not start by itself before this
+    private var standbyRestsUntil = Date.distantPast
+    private static let standbyRest: TimeInterval = 5
+    /// Without the glasses the iPhone's own microphone would go on listening: not longer than this
+    private static let standbyWithoutGlasses: TimeInterval = 600
+    private var glassesMissingSince: Date?
 
     /// Back to the resting state – with the wake word, the app listens for "Hey Claude" again.
     func goIdle() {
@@ -1432,12 +1469,11 @@ final class SessionViewModel: ObservableObject {
             state = isProcessing ? .thinking : restingState
             return
         }
-        // "상시 듣기" (wake word) needs the glasses' microphone all the time; without it the app holds nothing
-        let alwaysListening = canTalk && config.wakeWordEnabled && !config.powerSave
+        // Standby needs the glasses' microphone all the time; without it the app holds nothing
+        let alwaysListening = mayStandBy
         let musicAround = musicYield || resumeMusicAfterTalk || AVAudioSession.sharedInstance().isOtherAudioPlaying
         if isProcessing {
             // A question is on its way: stay as we are until the answer is spoken
-            if alwaysListening, !musicAround { speechManager.enterStandby() }
             state = .thinking
         } else if alwaysListening, !musicAround {
             speechManager.enterStandby()
@@ -1453,6 +1489,7 @@ final class SessionViewModel: ObservableObject {
     /// no glasses session. Music, touchpad and the Meta AI app then work as if this app were not there.
     /// - Parameter resumeOthers: false = whatever was playing before (the Claude app's conversation) is not asked to go on
     private func releaseEverything(resumeOthers: Bool = true) {
+        standbyRestsUntil = Date().addingTimeInterval(Self.standbyRest)
         callPause = nil
         resumeMusicAfterTalk = false
         musicYield = false
@@ -1490,6 +1527,7 @@ final class SessionViewModel: ObservableObject {
             phoneActions.inbox.refresh()
             if AppFeatures.offers(tool: "calendar") { phoneActions.calendar.refresh() } // new Google entries are there when the question comes
             refreshReinstallReminder()
+            if !AVAudioSession.sharedInstance().isOtherAudioPlaying { musicYield = false } // in front again: nobody else is using the sound
             // If the glasses were released before suspending, the gestures come back now
             if callPause == nil, !speechManager.isSpeaking, !speechManager.isListening, !speechManager.isTakingCommand, state != .disconnected { goIdle() }
         default:
@@ -1772,13 +1810,37 @@ final class SessionViewModel: ObservableObject {
         let resting = !isProcessing && !speechManager.isSpeaking && state != .listening
             && !meeting.isActive && !config.powerSave
         guard config.wakeWordEnabled else { return } // "only when called" holds nothing anyway
+        followStandby(resting: resting)
         if playing {
             quietChecks = 0
             if !musicYield, resting { enterMusicYield(deactivate: true) }
         } else if musicYield {
             quietChecks += 1
-            if quietChecks >= Self.musicQuietChecks { leaveMusicYield() }
+            // Behind another app silence proves nothing: the Claude app may be listening to the user right now
+            if quietChecks >= Self.musicQuietChecks, UIApplication.shared.applicationState == .active { leaveMusicYield() }
         }
+    }
+
+    /// Standby follows the glasses: begins when they are there, ends when the sound belongs on a car or they stay away
+    private func followStandby(resting: Bool) {
+        if speechManager.listenMode == .standby {
+            switch AudioSessionManager.shared.standbyPlace() {
+            case .glasses:
+                glassesMissingSince = nil
+            case .elsewhere:
+                releaseEverything()
+            case .nothing:
+                let since = glassesMissingSince ?? Date()
+                glassesMissingSince = since
+                if Date().timeIntervalSince(since) >= Self.standbyWithoutGlasses { releaseEverything() }
+            }
+            return
+        }
+        glassesMissingSince = nil
+        guard resting, state == .idle, !musicYield, Date() >= standbyRestsUntil, !speechManager.isListening, !speechManager.isTakingCommand,
+              !speechManager.isRestartPending, !speechManager.isBriefSpeaking, callPause == nil,
+              UIApplication.shared.applicationState == .active, mayStandBy else { return }
+        goIdle()
     }
 
     private func updateGestures() {
@@ -1930,6 +1992,7 @@ final class SessionViewModel: ObservableObject {
             if callPause == nil { goIdle() }
             return
         }
+        standbyRestsUntil = Date().addingTimeInterval(Self.standbyRest)
         speechManager.stopSpeaking()
         speechManager.stopListening()
         // Not waited for: a dropped request (or a photo on its way) ends silently behind the Claude app
@@ -1985,7 +2048,7 @@ final class SessionViewModel: ObservableObject {
             // Microphone, sound and glasses are let go while iOS is already changing the app: long before Claude takes them
             let opening = Task { await UIApplication.shared.open(url) }
             await Task.yield()
-            releaseEverything()
+            if mayStandBy { keepStandbyBehindClaude() } else { releaseEverything() }
             if await opening.value {
                 transcript.append(TranscriptMessage(role: .system, text: tr("💬 Conversation handed to Claude (shortcut “\(name)”)", "💬 클로드 앱으로 넘겼어요 (단축어 ‘\(name)’)")))
                 return
@@ -1994,6 +2057,22 @@ final class SessionViewModel: ObservableObject {
         }
         await openClaudeApp(question: question)
     }
+
+    /// Standby is on: the microphone is not given up but taken by the Claude app, as by a call. Only an app that was
+    /// interrupted is told by iOS when the conversation over there is over, and may listen again from behind.
+    /// If Claude has not taken it soon, this app lets go: it must never listen along.
+    private func keepStandbyBehindClaude() {
+        rayBanManager.releaseCamera()
+        speechManager.enterStandby()
+        state = .standby
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.claudeTakesWithin)
+            guard let self, AudioSessionManager.shared.holdsSound, self.speechManager.listenMode == .standby || self.speechManager.isRestartPending,
+                  UIApplication.shared.applicationState != .active else { return }
+            self.releaseEverything()
+        }
+    }
+    private static let claudeTakesWithin: UInt64 = 8_000_000_000
 
     /// Without the shortcut: the Claude app itself
     private func openClaudeApp(question: String? = nil) async {
@@ -2214,6 +2293,7 @@ final class SessionViewModel: ObservableObject {
         }
         dropTurn()
         speechManager.stopListening()
+        standbyRestsUntil = Date().addingTimeInterval(Self.standbyRest * 3) // not while the notice is being said
         state = canTalk ? .idle : .disconnected
         let line: String
         switch command {
@@ -2228,6 +2308,19 @@ final class SessionViewModel: ObservableObject {
         case .sleep: if !config.powerSave { togglePowerSave() }
         case .endClaude: releaseEverything(resumeOthers: false)
         }
+    }
+
+    /// "대기 켜 줘" / "대기 꺼 줘"
+    private func switchStandby(on: Bool, spoken: String) {
+        transcript.append(TranscriptMessage(role: .user, text: spoken))
+        config.wakeWordEnabled = on
+        guard !on || AudioSessionManager.shared.standbyPlace() == .glasses else {
+            answerHere(tr("Done. I will wait for my name as soon as the glasses are connected and this app is open.",
+                          "켰어요. 안경이 연결된 채로 이 앱을 열면 그때부터 기다릴게요."))
+            return
+        }
+        answerHere(on ? tr("From now on call me by name, the glasses are listening.", "이제 이름을 부르시면 안경으로 듣고 바로 답할게요.")
+                      : tr("I no longer listen for my name.", "이제 이름을 기다리지 않을게요."))
     }
 
     /// An answer of the app itself: after it the next command is waited for, as after any other
@@ -2250,6 +2343,10 @@ final class SessionViewModel: ObservableObject {
         // "안경으로 듣기" / "블루투스로 듣기": done here at once, without asking Claude
         if let place = ListeningPlanner.command(in: spoken) {
             await switchListening(to: place, spoken: spoken)
+            return
+        }
+        if let on = StandbyCall.wantsStandby(spoken), !meeting.isActive {
+            switchStandby(on: on, spoken: spoken)
             return
         }
         if let rest = RestCommand.command(in: spoken) {

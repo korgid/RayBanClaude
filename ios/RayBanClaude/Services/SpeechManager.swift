@@ -145,6 +145,10 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Wake word active? Then it returns to standby after every command.
     var wakeWordEnabled = false
+    /// How long the first word may take after the app was called by its name
+    var standbyCommandWait: TimeInterval = ListeningWait.standard
+    /// Judges in standby whether the app was called
+    private var standbyCall = StandbyCall()
     /// Meeting briefing running: the resting state is then "transcribe the meeting" instead of the wake word
     var meetingMode = false {
         didSet {
@@ -798,18 +802,22 @@ final class SpeechManager: NSObject, ObservableObject {
         }
         if recognizer.supportsOnDeviceRecognition {
             request.requiresOnDeviceRecognition = true // Privacy: speech does not leave the iPhone
-        } else if mode == .meeting {
-            // Never a meeting on Apple's servers (the user's decision)
+        } else if mode != .command {
+            // Never a meeting on Apple's servers (the user's decision), and no standby either: it hears everything
             throw SpeechError.recognizerUnavailable(languageCode)
         }
         recognitionRequest = request
         // The meeting gets what was said while no recognition was running; a command starts with fresh ears
-        sink.set(request, replayHeld: mode == .meeting, sound: mode == .meeting ? meetingSound : nil)
+        // Standby gets what was said while it was being started again
+        sink.set(request, replayHeld: mode != .command, sound: mode == .meeting ? meetingSound : nil)
+        if !meetingMode { sink.setHolding(false) }
+        AudioSessionManager.shared.standingBy = mode == .standby
 
         generation += 1
         let session = generation
         pauseHandled = false
         viaWakeWord = false
+        standbyCall = StandbyCall()
         transcribedText = ""
         segmenter.reset()
         if mode == .meeting {
@@ -929,6 +937,13 @@ final class SpeechManager: NSObject, ObservableObject {
     /// Release the microphone completely (no wake word, app disconnected) – the orange dot disappears too
     func releaseMicrophone() {
         stopListening()
+        // A restart still on its way would take the microphone back from the Claude app or a call
+        if !meetingMode {
+            restartToken += 1
+            isRestartPending = false
+            sink.setHolding(false)
+        }
+        AudioSessionManager.shared.standingBy = false
         rebuildEngine()
     }
 
@@ -1066,23 +1081,22 @@ final class SpeechManager: NSObject, ObservableObject {
         switch listenMode {
         case .standby:
             standbyRetries = 0
-            // Nothing is shown in standby – only listening for the wake word
-            guard let command = WakeWord.command(in: text) else { return }
-            listenMode = .command
-            viaWakeWord = true
-            standbyRefreshTimer?.invalidate()
-            standbyRefreshTimer = nil
-            Chime.shared.play()
-            onWakeWord?()
-            transcribedText = command
-            if command.isEmpty {
-                commandWait = ListeningWait(ListeningWait.standard)
-                startNoSpeechTimer(ListeningWait.standard, session: generation)
-            } else {
-                resetSilenceTimer()
+            // Nothing is shown in standby – only listening for the app's name
+            switch standbyCall.hear(text) {
+            case .called(let command):
+                calledInStandby(command)
+            case .perhaps:
+                // The bare name: a call if nothing follows it
+                let (session, asked) = (generation, standbyCall)
+                DispatchQueue.main.asyncAfter(deadline: .now() + StandbyCall.settles) { [weak self] in
+                    guard let self, self.generation == session, self.listenMode == .standby, self.standbyCall == asked else { return }
+                    self.calledInStandby("")
+                }
+            case .nothing:
+                break
             }
         case .command:
-            let command = withoutEnding(viaWakeWord ? (WakeWord.command(in: text) ?? text) : text)
+            let command = withoutEnding(viaWakeWord ? standbyCall.command(in: text) : text)
             let heard = awaited?.withoutQuestion(command) ?? command
             let onlyOwn = mayHearEnding == true || heard != command
             let hadWords = !transcribedText.isEmpty
@@ -1147,6 +1161,22 @@ final class SpeechManager: NSObject, ObservableObject {
         }
     }
 
+    /// The app's name was heard in standby: the same recognition goes on with the command
+    private func calledInStandby(_ command: String) {
+        listenMode = .command
+        viaWakeWord = true
+        AudioSessionManager.shared.standingBy = false
+        standbyRefreshTimer?.invalidate()
+        standbyRefreshTimer = nil
+        Chime.shared.play()
+        onWakeWord?()
+        spokenCommand = SpokenCommand()
+        spokenCommand.update(command)
+        transcribedText = command
+        commandWait = ListeningWait(standbyCommandWait)
+        if command.isEmpty { startNoSpeechTimer(standbyCommandWait, session: generation) } else { resetSilenceTimer() }
+    }
+
     /// Pieces of the meeting go to the aide – unless one of them started a command (wake word)
     private func handOver(_ pieces: [String]) {
         pieces.forEach { piece in
@@ -1193,10 +1223,12 @@ final class SpeechManager: NSObject, ObservableObject {
     /// Restart standby with a growing pause if recognition fails repeatedly
     private func scheduleStandbyRestart() {
         stopListening()
+        // A name called in the gap must not get lost
+        if !meetingMode { sink.setHolding(true) }
         standbyRetries += 1
         // In a meeting a recognition ends all the time (nobody spoke for a moment): go on at once
         let quick = meetingMode && standbyRetries <= meetingQuickRestarts
-        let delay = quick ? meetingQuickRestartDelay : min(0.3 * Double(standbyRetries), 5.0)
+        let delay = quick ? meetingQuickRestartDelay : min(0.3 * Double(standbyRetries), meetingMode ? 5.0 : 2.0)
         // Only the restart asked for last counts – several waiting at once would multiply with every failure
         restartToken += 1
         let token = restartToken

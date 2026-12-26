@@ -23,6 +23,22 @@ final class AudioSessionManager {
     /// Listening goes on while KakaoNavi, KakaoMap or YouTube plays. Takes effect with the next `configureForVoiceChat()`
     var beside = false
 
+    /// Only the app's name is waited for. Then the app never argues about the microphone: whoever takes it off the
+    /// glasses (Meta AI, a call on another device) keeps it for a while
+    var standingBy = false { didSet { if !standingBy { yieldsUntil = .distantPast } } }
+    private var yieldsUntil = Date.distantPast
+    private static let yieldTime: TimeInterval = 20
+
+    /// May standby hold the microphone now? Asked before the sound is switched on
+    func standbyPlace() -> StandbyPlace {
+        let session = AVAudioSession.sharedInstance()
+        // Without this category iOS does not name the glasses' microphone; nothing is switched on by it
+        if !sessionActive, session.category != .playAndRecord || !session.categoryOptions.contains(.allowBluetoothHFP) {
+            try? session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
+        }
+        return StandbyPlace.of(available: (session.availableInputs ?? []).map(device), place: place)
+    }
+
     private init() {
         setupNotifications()
     }
@@ -64,6 +80,8 @@ final class AudioSessionManager {
         let session = AVAudioSession.sharedInstance()
         guard let inputs = session.availableInputs else { return }
         let current = session.currentRoute.inputs.first
+        // Standby takes nothing back at once, and never moves to a car (it would show a phone call)
+        if standingBy, Date() < yieldsUntil || standbyPlace() != .glasses { return }
 
         // Meeting: the iPhone microphone listens; with it the sound goes to the glasses over Bluetooth audio (A2DP)
         if usesOwnMic {
@@ -308,6 +326,14 @@ final class AudioSessionManager {
               let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
         // Between conversations the app holds nothing – then routes are none of its business
         guard sessionActive, !interrupted else { return }
+        if standingBy, let before = notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription,
+           before.inputs.contains(where: isGlasses), !AVAudioSession.sharedInstance().currentRoute.inputs.contains(where: isGlasses) {
+            yieldsUntil = Date().addingTimeInterval(Self.yieldTime)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.yieldTime + Self.settleDelay) { [weak self] in
+                guard let self, self.standingBy, self.sessionActive, !self.interrupted else { return }
+                self.routeToBluetoothMicIfAvailable()
+            }
+        }
         // Glasses or another device (back), one of them gone, or route changed externally → back to the wanted device
         if [.newDeviceAvailable, .oldDeviceUnavailable, .override, .routeConfigurationChange].contains(reason) {
             routeToBluetoothMicIfAvailable()

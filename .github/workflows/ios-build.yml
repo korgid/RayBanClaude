@@ -132,6 +132,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/LatestPhoto.swift Checks/LatestPhoto/main.swift -o "$RUNNER_TEMP/photo-checks"
           "$RUNNER_TEMP/photo-checks"
 
+      - name: Checks for being called by name (standby on the glasses)
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/StandbyCall.swift RayBanClaude/Services/CallNames.swift RayBanClaude/Services/ListeningPlace.swift Checks/Standby/main.swift -o "$RUNNER_TEMP/standby-checks"
+          "$RUNNER_TEMP/standby-checks"
+
       - name: Checks for power save, the locked iPhone and other apps' sound
         working-directory: ios
         run: |

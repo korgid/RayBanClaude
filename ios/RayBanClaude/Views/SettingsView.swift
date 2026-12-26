@@ -585,6 +585,11 @@ struct SettingsView: View {
                     Text(tr("\(Int(seconds)) seconds", "\(Int(seconds))초")).tag(seconds)
                 }
             }
+            Toggle(tr("Wait for “\(viewModel.config.callNames.ownCalled)” through the glasses", "안경으로 “\(viewModel.config.callNames.ownCalled)” 기다리기"), isOn: $viewModel.config.wakeWordEnabled)
+            Text(tr("Without Siri, also with a locked iPhone. Open this app once with the glasses on, then it waits behind other apps. Music, a car or the Claude app come first. Uses more battery. By voice: “대기 켜 줘”, “대기 꺼 줘”.",
+                    "시리 없이, 아이폰이 잠겨 있어도 불러요. 안경을 쓴 채 이 앱을 한 번 열어 두면 뒤에서 기다려요. 음악, 차, 클로드 앱에는 자리를 비켜 주고, 배터리를 더 써요. 말로는 “대기 켜 줘”, “대기 꺼 줘”예요."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Toggle(viewModel.usesKorean ? "답변 후에도 잠깐 더 듣기" : "Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
             Toggle(tr("Also after a route or YouTube (iPhone microphone)", "길 안내·유튜브를 켠 뒤에도 듣기 (아이폰 마이크)"), isOn: $viewModel.config.listenBeside)
                 .disabled(!viewModel.config.autoListen)

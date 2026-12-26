@@ -65,7 +65,8 @@ struct ClaudeConfig: Codable, Equatable {
     var naturalVoiceInterprets: Bool = false
     /// Automatically listen again after Claude's reply (hands-free with the glasses)
     var autoListen: Bool = true
-    /// Wake word "Hey Claude" / "Claudi" – the app waits hands-free for you
+    /// Standby: the glasses' microphone stays open and the app waits for its name. Off by default, because the open
+    /// microphone turns the glasses' sound into phone sound
     var wakeWordEnabled: Bool = false
     /// No PC: model for the direct Claude API
     var directModel: String = DirectClaudeClient.defaultModel
@@ -282,8 +283,6 @@ struct ClaudeConfig: Codable, Equatable {
             config.save()
             UserDefaults.standard.set(true, forKey: longerPauseKey)
         }
-        // Always listening was removed: the app is only called by Back Tap or Siri (no clash with Meta's functions)
-        config.wakeWordEnabled = false
         config.monthlyBudgetUSD = min(max(config.monthlyBudgetUSD, CostTracker.baseLimitUSD), CostTracker.hardLimitUSD)
         return config
     }

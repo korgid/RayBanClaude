@@ -155,9 +155,9 @@ final class AudioSessionManager {
         return isOnTarget
     }
 
-    private static let settleTries = 20
-    private static let settleRetryEvery = 5
-    private static let settleStep: UInt64 = 100_000_000
+    private static let settleTries = 50
+    private static let settleRetryEvery = 12
+    private static let settleStep: UInt64 = 40_000_000 // short: the listening tone waits for this
 
     private var isOnTarget: Bool {
         if usesOwnMic { return true }

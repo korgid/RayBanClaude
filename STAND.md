@@ -131,10 +131,17 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Compiled on a Mac (run 51871526954, build 202612260947). Not tested with a real model answer or on the iPhone yet.
 
 ### From "네" to Claude as fast as possible (2026-12-26)
-- The user's wish: what counts is how soon 동구 speaks after a yes. The question is only "동구에게 물어볼까요?"; a clear yes is passed on 0.6 s after it (long enough to tell "네" from "네가 찾아 줘"), "물어봐" and "네가 찾아 줘" after 1 s, everything else after the usual pause (`FreshQuestion.Awaited`, set by `SessionViewModel.offer`). Before the shortcut nothing is said, and the 0.4 s pause for the glasses is left out on this way only.
+- The user's wish: what counts is how soon 동구 speaks after a yes. The question is only "동구에게 물어볼까요?"; a clear yes is passed on 0.6 s after it (long enough to tell "네" from "네가 찾아 줘"), "물어봐" and "네가 찾아 줘" after 1 s, everything else after the usual pause (`FreshQuestion.Awaited`, set by `SessionViewModel.offer`). Before the shortcut nothing is said, and the 0.4 s pause for the glasses is gone.
 - On glasses or earphones "네" also counts while the question is still being spoken. The question heard back, whole or in pieces, is never the answer (`withoutQuestion`).
-- The conversation shows "⏱ 대답하신 뒤 클로드를 열기까지 … 초". The time after that belongs to Shortcuts and the Claude app. No way to hand the question over was found: "Start Voice Conversation" takes no input.
+- The time after that belongs to Shortcuts and the Claude app. No way to hand the question over was found: "Start Voice Conversation" takes no input.
 - Checks: `ios/Checks/Fresh/main.swift`. Not compiled on a Mac (no install file before the user asks) and not tested on the iPhone. To look at there: whether the glasses change from call to music sound without the 0.4 s.
+
+### Between the two apps without waiting (2026-12-26)
+- The user's wish: changing between 민자 and 동구 should not be felt. Every way to Claude ("동구 불러 줘", the C button, the model's tool, a yes) is now the same: no sentence, no pause; "동구 불러 줘" counts as complete after 0.6 s, "동구" alone after 1 s ("동구 날씨" may follow) (`TalkHandoff.pause`, `SpeechManager.quickPause`). The shortcut is opened first and the sound let go in the same moment.
+- Back: listening no longer waits for the connection in direct mode, the voice model is loaded after the microphone, a microphone still held by Siri or Claude is tried again every 0.1 s (before 0.4), and the tone comes within 0.04 s of the glasses being ready (before 0.1).
+- Someone who came back within 8 s was taken for a shortcut that leads in a circle and sent to Claude again. A shortcut that has worked once (`ShortcutTrust.proven`: over there for more than 8 s) is no longer suspected; only an error counts.
+- The conversation shows "⏱ 부르신 뒤 클로드를 열기까지", "⏱ 부르신 뒤 듣기까지" and "⏱ 앱이 새로 켜진 뒤 듣기까지". Siri, Shortcuts, the start of the Claude app and the Bluetooth voice link are not ours to shorten. No way without Shortcuts: Claude's links know no voice, and Apple's `RunSystemShortcutIntent` works only in widgets from iOS 27.
+- Checks: `ios/Checks/Handoff/main.swift`. Not compiled on a Mac, not tested on the iPhone.
 
 ## One tone: every sentence ends in ~요 (branch `claude/own-app-first`, 2026-12-26)
 - The user's wish: everything the app says ends in "~요", never in "~니다" - answers, notices, meeting tips, interpretation, summaries, Siri.

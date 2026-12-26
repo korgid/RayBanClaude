@@ -1199,6 +1199,12 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func setupSpeechCallbacks() {
+        speechManager.quickPause = { [weak self] heard in
+            guard let self, self.config.talkInClaude, !self.meeting.isActive else { return nil }
+            // After a question of this app "동구" may be the district
+            let pause = TalkHandoff.pause(after: CallNames.current.withoutOwn(heard))
+            return pause == TalkHandoff.afterName && TalkHandoff.keepsListening(after: self.lastAnswer, waiting: false, photo: false) ? nil : pause
+        }
         speechManager.onSpeechPause = { [weak self] text in
             guard let self else { return }
             // The route's own voice from the car's loudspeaker is no command: listen for the rest of the time
@@ -1719,12 +1725,16 @@ final class SessionViewModel: ObservableObject {
 
     /// Listen, and chime once the sound has reached the device it belongs on. Played earlier, the chime was heard
     /// on the car (or not at all) while the voice link to the glasses was still opening.
-    private func listenWithChime(noSpeechTimeout: TimeInterval? = nil, quietly: Bool = false) {
+    private func listenWithChime(noSpeechTimeout: TimeInterval? = nil, quietly: Bool = false, since: Date? = nil, justStarted: Bool = false) {
         startListening(noSpeechTimeout: noSpeechTimeout, quietly: quietly)
         guard state == .listening else { return }
         Task {
             _ = await AudioSessionManager.shared.settle()
-            if state == .listening { Chime.shared.play() }
+            guard state == .listening else { return }
+            Chime.shared.play()
+            guard let since else { return }
+            noteTime(justStarted ? tr("⏱ From starting the app to listening:", "⏱ 앱이 새로 켜진 뒤 듣기까지")
+                                 : tr("⏱ From being called to listening:", "⏱ 부르신 뒤 듣기까지"), since: since)
         }
     }
 
@@ -1886,8 +1896,6 @@ final class SessionViewModel: ObservableObject {
     private var handoffQuestion: String?
     /// The iPhone is locked: this app holds the conversation itself for now
     private var answeringLocked = false
-    /// iOS needs a moment to give the glasses back from call sound to music sound before the next app takes them
-    private static let handoffPause: UInt64 = 400_000_000
     /// An error link or the listening shortcut arrives just after "in front again" and says more
     private static let handoffReturnPause: UInt64 = 700_000_000
     private static let handoffActiveTries = 20
@@ -1899,7 +1907,8 @@ final class SessionViewModel: ObservableObject {
             return
         }
         dropTurn()
-        Task { await handOverToClaude(announce: false) }
+        let since = Date()
+        Task { await handOverToClaude(since: since) }
     }
 
     /// Settings: forget that the shortcut did not work, and try it again
@@ -1912,8 +1921,10 @@ final class SessionViewModel: ObservableObject {
 
     /// Let go of microphone, sound and glasses, then open the conversation in the Claude app. Without a touch that is
     /// the voice shortcut; `question` is only written into the Claude app when the shortcut does not work.
-    /// - Parameter saidYesAt: the user has just agreed: no pause, and the time it took is written down
-    private func handOverToClaude(announce: Bool = true, saying line: String? = nil, question: String? = nil, saidYesAt: Date? = nil) async {
+    /// Nothing is said and nothing waited for: what counts is how soon Claude can be talked to (user, 2026-12-26).
+    /// - Parameter line: only what the user would not expect ("회의듣기는 꺼 두었어요")
+    /// - Parameter since: when the user asked for it; the time it took is written down
+    private func handOverToClaude(saying line: String? = nil, question: String? = nil, since: Date? = nil) async {
         guard !callWatch.inProgress else {
             notice = tr("Not during a phone call", "통화 중에는 열지 않아요")
             if callPause == nil { goIdle() }
@@ -1921,13 +1932,7 @@ final class SessionViewModel: ObservableObject {
         }
         speechManager.stopSpeaking()
         speechManager.stopListening()
-        // A request that was just cancelled needs a moment to end
-        var tries = 0
-        while isProcessing, tries < Self.cancelWaitTries {
-            try? await Task.sleep(nanoseconds: Self.quietWaitStep)
-            tries += 1
-        }
-        // Still not over (a photo is on its way): it ends silently behind the Claude app
+        // Not waited for: a dropped request (or a photo on its way) ends silently behind the Claude app
         dropTurn()
         await waitUntilSettled()
         guard UIApplication.shared.applicationState == .active else {
@@ -1940,17 +1945,17 @@ final class SessionViewModel: ObservableObject {
             return
         }
         state = canTalk ? .idle : .disconnected
-        if announce { await sayAndWait(line ?? tr("Opening Claude.", "클로드를 열게요.")) }
+        if let line { await sayAndWait(line) } else { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
         // Called again in the meantime: the new command counts
         guard !speechManager.isListening, !speechManager.isTakingCommand, !isProcessing || turnDropped, !meeting.isActive else { return }
-        releaseEverything()
-        // The way through the shortcut takes longer than this pause anyway
-        if saidYesAt == nil { try? await Task.sleep(nanoseconds: Self.handoffPause) }
-        if let saidYesAt {
-            let taken = String(format: "%.1f", Date().timeIntervalSince(saidYesAt))
-            transcript.append(TranscriptMessage(role: .system, text: tr("⏱ \(taken) s from your yes to opening Claude", "⏱ 대답하신 뒤 클로드를 열기까지 \(taken)초")))
-        }
+        if let since { noteTime(tr("⏱ From your word to opening Claude:", "⏱ 부르신 뒤 클로드를 열기까지"), since: since) }
         await openTalk(question: question)
+    }
+
+    /// Written into the conversation, so that the speed can be seen on the iPhone itself
+    private func noteTime(_ what: String, since: Date) {
+        let taken = String(format: "%.1f", Date().timeIntervalSince(since))
+        transcript.append(TranscriptMessage(role: .system, text: "\(what) \(taken)\(tr(" s", "초"))"))
     }
 
     /// "Inactive" is only a passage (Siri closing, the iPhone being locked): wait until it is one or the other
@@ -1966,8 +1971,10 @@ final class SessionViewModel: ObservableObject {
     private func openTalk(question: String? = nil, again: Bool = false) async {
         let wanted = config.talkShortcut.trimmingCharacters(in: .whitespacesAndNewlines)
         var trust = ShortcutTrust.load()
-        // The last time it did lead to Claude (nothing came back): earlier returns no longer count
-        if !again, handoff != nil, handoffShortcut == trust.name { trust.reset(); trust.save() }
+        if !again, handoff?.ledToClaude(at: Date()) == true {
+            trust.ledToClaude(handoffShortcut)
+            trust.save()
+        }
         handoff = nil
         if !again { handoffTried = [] }
         if let name = TalkHandoff.shortcut(wanted: wanted, former: config.formerTalkShortcut, tried: handoffTried, trust: trust), let url = TalkHandoff.shortcutURL(name: name) {
@@ -1975,7 +1982,11 @@ final class SessionViewModel: ObservableObject {
             handoffShortcut = name
             handoffTried.append(name)
             handoffQuestion = question
-            if await UIApplication.shared.open(url) {
+            // Microphone, sound and glasses are let go while iOS is already changing the app: long before Claude takes them
+            let opening = Task { await UIApplication.shared.open(url) }
+            await Task.yield()
+            releaseEverything()
+            if await opening.value {
                 transcript.append(TranscriptMessage(role: .system, text: tr("💬 Conversation handed to Claude (shortcut “\(name)”)", "💬 클로드 앱으로 넘겼어요 (단축어 ‘\(name)’)")))
                 return
             }
@@ -1986,6 +1997,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Without the shortcut: the Claude app itself
     private func openClaudeApp(question: String? = nil) async {
+        releaseEverything()
         var opened = false
         if let url = TalkHandoff.appURL(question: question) { opened = await UIApplication.shared.open(url) }
         if !opened, let link = TalkHandoff.appLink(question: question) { opened = await UIApplication.shared.open(link, options: [.universalLinksOnly: true]) }
@@ -2008,7 +2020,17 @@ final class SessionViewModel: ObservableObject {
 
     /// This app is in front again: thrown back by the shortcut?
     private func checkHandoffOnReturn() {
-        guard let going = handoff, going.isBounce(.front, at: Date()) else { return }
+        guard let going = handoff else { return }
+        guard going.isBounce(.front, at: Date()) else {
+            if going.ledToClaude(at: Date()) {
+                var trust = ShortcutTrust.load()
+                trust.ledToClaude(handoffShortcut)
+                trust.save()
+            }
+            return
+        }
+        // A shortcut that works: the user was quick to come back, and that is nobody's mistake
+        guard ShortcutTrust.load().proven != handoffShortcut else { return }
         Task {
             try? await Task.sleep(nanoseconds: Self.handoffReturnPause)
             guard handoff?.startedAt == going.startedAt, UIApplication.shared.applicationState == .active else { return }
@@ -2022,6 +2044,7 @@ final class SessionViewModel: ObservableObject {
         guard let going = handoff, going.isBounce(way, at: Date()) else { return false }
         handoff = nil
         var trust = ShortcutTrust.load()
+        if way != .error, trust.proven == handoffShortcut { return false }
         trust.bounced(handoffShortcut, way: way)
         trust.save()
         let why: String
@@ -2050,10 +2073,12 @@ final class SessionViewModel: ObservableObject {
     func listenFromShortcut() {
         // The shortcut that should open Claude was made for this app: do not run in a circle
         if handoffCameBack(.listening) { return }
+        let now = Date()
+        let justStarted = now.timeIntervalSince(launchedAt) < Self.launchWindow
         Task {
-            // Right after launch the connection and audio are not ready yet
+            // Without a PC nothing has to be connected before listening; only the first permission is waited for
             var tries = 0
-            while !canTalk || state == .disconnected, tries < Self.shortcutReadyTries {
+            while !canTalk || state == .disconnected && !(config.connectionMode == .direct && speechManager.mayListen), tries < Self.shortcutReadyTries {
                 try? await Task.sleep(nanoseconds: Self.shortcutReadyStep)
                 tries += 1
             }
@@ -2066,12 +2091,16 @@ final class SessionViewModel: ObservableObject {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             // No spoken notice (it cost three seconds): the chime alone says "I'm listening – speak now"
             if !meeting.isActive, !isProcessing, state != .listening {
-                listenWithChime()
+                listenWithChime(since: justStarted ? launchedAt : now, justStarted: justStarted)
             } else {
                 startListening()
             }
         }
     }
+
+    private let launchedAt = Date()
+    /// A call this soon after the start is what started the app
+    private static let launchWindow: TimeInterval = 5
 
     /// "사진분석" shortcut: explain the latest photo of the iPhone at once, without another word from the user
     func explainLatestPhotoFromShortcut() {
@@ -2253,7 +2282,7 @@ final class SessionViewModel: ObservableObject {
         if config.talkInClaude, !meeting.isActive, TalkHandoff.asksToTalk(spoken, answering: answering) {
             transcript.append(TranscriptMessage(role: .user, text: spoken))
             dropTurn()
-            await handOverToClaude()
+            await handOverToClaude(since: speechManager.lastWordAt)
             return
         }
         if config.talkInClaude, !AppFeatures.meetingListening, TalkHandoff.asksForMeeting(spoken) {
@@ -2431,7 +2460,7 @@ final class SessionViewModel: ObservableObject {
             await task.value
             if handoffRequested {
                 handoffRequested = false
-                await handOverToClaude(saying: tr("Opening Claude.", "클로드를 열게요."), question: text)
+                await handOverToClaude(question: text, since: speechManager.lastWordAt)
             }
         } else if viaChannel {
             do {
@@ -2534,9 +2563,7 @@ final class SessionViewModel: ObservableObject {
             return
         }
         dropTurn()
-        // Nothing is said and nothing waited for: what counts is how soon Claude speaks (user, 2026-12-26)
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        await handOverToClaude(announce: false, question: question, saidYesAt: speechManager.lastWordAt)
+        await handOverToClaude(question: question, since: speechManager.lastWordAt)
     }
 
     /// The sentence to say; nil = Claude has to help

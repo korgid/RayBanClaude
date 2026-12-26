@@ -47,6 +47,20 @@ struct TalkHandoff {
             || claudeWords.contains { compact.contains($0) } && talkWords.contains { compact.contains($0) }
     }
 
+    /// "동구 불러 줘" is complete: nothing is won by waiting for the usual pause (2.5 s)
+    static let afterCall: TimeInterval = 0.6
+    /// "동구" alone may still become "동구 날씨"
+    static let afterName: TimeInterval = 1
+    private static let callEndings = ["줘", "주세요", "줘요", "줄래", "할래", "할래요", "할게", "할게요", "하자", "열어", "불러", "바꿔", "넘겨"]
+
+    /// How long to wait after the last word when it calls the Claude app; nil: the usual pause
+    static func pause(after text: String, names: CallNames = .current) -> TimeInterval? {
+        guard asksToTalk(text, names: names) else { return nil }
+        let compact = CallNames.compact(text)
+        if names.isClaudeAlone(compact) || compact == formerShortcut { return afterName }
+        return callEndings.contains(where: compact.hasSuffix) ? afterCall : nil
+    }
+
     /// May the tool `open_claude` be followed? Only when the user's own words name the Claude app.
     static func callsClaude(_ text: String, names: CallNames = .current) -> Bool {
         let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
@@ -154,6 +168,9 @@ struct TalkHandoff {
     /// This app has really left the screen (otherwise "in front again" means nothing)
     var leftScreen = false
 
+    /// The user was over there for longer than any shortcut takes to come back
+    func ledToClaude(at now: Date) -> Bool { leftScreen && now.timeIntervalSince(startedAt) > Self.bounceWindow }
+
     func isBounce(_ way: Return, at now: Date) -> Bool {
         let age = now.timeIntervalSince(startedAt)
         guard age >= 0 else { return false }
@@ -171,16 +188,25 @@ struct ShortcutTrust: Codable, Equatable {
     private(set) var name = ""
     private(set) var bounces = 0
     static let limit = 2
+    /// This shortcut has led to the Claude app before: whoever is back here quickly has come back on purpose
+    private(set) var proven = ""
 
     func usable(_ wanted: String) -> Bool { wanted != name || bounces < Self.limit }
 
     mutating func bounced(_ used: String, way: TalkHandoff.Return) {
-        if used != name { self = ShortcutTrust(name: used) }
+        if way != .error, used == proven { return }
+        if used != name || way == .error { self = ShortcutTrust(name: used) }
         bounces = way == .error ? Self.limit : bounces + 1
     }
 
-    /// It led to Claude, or the user wants to try it again
+    /// The user wants to try it again
     mutating func reset() { self = ShortcutTrust() }
+
+    /// It led to Claude: earlier returns no longer count
+    mutating func ledToClaude(_ used: String) {
+        self = ShortcutTrust(name: used)
+        proven = used
+    }
 
     init(name: String = "") { self.name = name }
 

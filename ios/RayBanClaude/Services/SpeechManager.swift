@@ -707,6 +707,11 @@ final class SpeechManager: NSObject, ObservableObject {
         return speech == .authorized && mic
     }
 
+    /// Allowed earlier: right after the start listening need not wait for the screen to ask
+    var mayListen: Bool {
+        SFSpeechRecognizer.authorizationStatus() == .authorized && AVAudioApplication.shared.recordPermission == .granted
+    }
+
     // MARK: Listening (Apple speech recognition, on-device when possible)
 
     /// Waits for the wake word. Without the wake word setting, it just stops.
@@ -749,9 +754,6 @@ final class SpeechManager: NSObject, ObservableObject {
         if isSpeaking { stopSpeaking() }
         stopBargeListening()
         stopListening()
-        // Loaded while the user speaks, the answer begins sooner
-        if mode == .command, speaksNaturally { naturalVoice.prepare() }
-
         if mode == .meeting, usesMeetingEngine {
             // No recognition of Apple's: the recording goes to the app's own, piece by piece, for as long as the
             // listening runs. Nothing ends by itself here, so nothing has to be restarted
@@ -781,6 +783,8 @@ final class SpeechManager: NSObject, ObservableObject {
             throw SpeechError.recognizerUnavailable(languageCode)
         }
         try ensureEngineRunning()
+        // Loaded while the user speaks, the answer begins sooner; after the microphone, which must not wait for it
+        if mode == .command, speaksNaturally { naturalVoice.prepare() }
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
@@ -1014,7 +1018,7 @@ final class SpeechManager: NSObject, ObservableObject {
         isReopening = true
         commandWait = wait
         let session = generation
-        DispatchQueue.main.asyncAfter(deadline: .now() + routeRestartDelay) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (heard.isEmpty && !commandOpened ? firstOpenDelay : routeRestartDelay)) { [weak self] in
             guard let self, self.generation == session, self.listenMode == nil, !self.isSpeaking else { return }
             self.resumeCommand(heard: heard, wait: self.commandWait, attempt: attempt)
         }
@@ -1055,6 +1059,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private var bargeRestarts = 0
     private let maxRouteRestarts = 4
     private let routeRestartDelay: TimeInterval = 0.4
+    /// Siri or the Claude app still has the sound: tried again soon, so that listening begins the moment it is free
+    private let firstOpenDelay: TimeInterval = 0.1
 
     private func handleTranscript(_ text: String, isFinal: Bool) {
         switch listenMode {
@@ -1270,7 +1276,7 @@ final class SpeechManager: NSObject, ObservableObject {
         silenceTimer?.invalidate()
         let session = generation
         var interval = listenMode == .meeting ? meetingPause : pauseThreshold
-        if listenMode == .command, let quick = awaited?.pause(after: transcribedText), quick < interval {
+        if listenMode == .command, let quick = awaited?.pause(after: transcribedText) ?? quickPause?(transcribedText), quick < interval {
             // The same words reported again do not make it longer
             interval = max(Self.shortestPause, quick - spokenCommand.quiet())
         }
@@ -1506,6 +1512,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private var mayHearEnding: Bool?
     /// A yes or no is awaited: a clear yes is passed on at once
     var awaited: FreshQuestion.Awaited?
+    /// Commands that are complete as they are; nil: the usual pause
+    var quickPause: ((String) -> TimeInterval?)?
     /// When the last new word of the command came
     private(set) var lastWordAt = Date()
 

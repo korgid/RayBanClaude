@@ -51,6 +51,23 @@ for (heard, command) in [("동구야 집으로 가자", "집으로 가자"), ("�
     check(place.withoutOwn(heard) == command, "동구: \(heard) → \(command)")
 }
 check(CallNames(own: "은별").withoutOwn("은별아 집으로 가자") == "집으로 가자" && CallNames(own: "A+").withoutOwn("a+ 집으로 가자") == "집으로 가자", "은별아, and signs in a name")
+// Quickly there and back: no mistake of a shortcut that has worked before
+var worked = ShortcutTrust()
+worked.ledToClaude("동구")
+(0..<3).forEach { _ in worked.bounced("동구", way: .listening); worked.bounced("동구", way: .front) }
+check(worked.usable("동구"), "quick returns do not count against a shortcut that works")
+worked.bounced("동구", way: .error)
+check(!worked.usable("동구") && worked.proven.isEmpty, "an error counts, also when it worked before")
+var been = TalkHandoff(startedAt: Date(timeIntervalSince1970: 0))
+check(!been.ledToClaude(at: Date(timeIntervalSince1970: 20)), "never left the screen: nothing is known")
+been.leftScreen = true
+check(been.ledToClaude(at: Date(timeIntervalSince1970: 20)) && !been.ledToClaude(at: Date(timeIntervalSince1970: 3)), "over there long enough")
+
+// The way there without the usual pause
+["동구 불러 줘", "동구랑 대화할래", "클로드 열어 줘", "클로드 불러 주세요."].forEach { check(TalkHandoff.pause(after: $0) == TalkHandoff.afterCall, "at once: \($0)") }
+["동구", "동구야"].forEach { check(TalkHandoff.pause(after: $0) == TalkHandoff.afterName, "soon, more may come: \($0)") }
+["동구 날씨", "동구로 가자", "클로드랑 대화", "클로드 앱이 뭐야", "오늘 일정 알려 줘", ""].forEach { check(TalkHandoff.pause(after: $0) == nil, "the usual pause: \($0)") }
+
 for yes in ["은별", "은별아", "은별이 불러 줘", "은별이랑 대화할래", "클로드 불러 줘", "듣기시작"] { check(TalkHandoff.asksToTalk(yes, names: place), "yes: \(yes)") }
 for no in ["동구 불러 줘", "동구", "은별빛 카페 열어"] { check(!TalkHandoff.asksToTalk(no, names: place), "no: \(no)") }
 check(CallNames(own: " ", claude: "") == CallNames(), "empty: the standard names")

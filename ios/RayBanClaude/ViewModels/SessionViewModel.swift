@@ -130,7 +130,9 @@ final class SessionViewModel: ObservableObject {
     /// The question that waits while the app asks whether the monthly limit may be raised
     private var heldQuestion: String?
     /// "동구에게 물어볼까요?" was asked about this question
-    private var offer: FreshQuestion.Offer?
+    private var offer: FreshQuestion.Offer? {
+        didSet { speechManager.awaited = offer.map { FreshQuestion.Awaited(offer: $0, line: FreshQuestion.line($0.way, korean: usesKorean)) } }
+    }
     /// The question this app may search the web for, because the user said so
     private var searchApproved: String?
     /// The question on its way to the API, for the tool `ask_claude`; nil when the user already wanted the search here
@@ -1910,7 +1912,8 @@ final class SessionViewModel: ObservableObject {
 
     /// Let go of microphone, sound and glasses, then open the conversation in the Claude app. Without a touch that is
     /// the voice shortcut; `question` is only written into the Claude app when the shortcut does not work.
-    private func handOverToClaude(announce: Bool = true, saying line: String? = nil, question: String? = nil) async {
+    /// - Parameter saidYesAt: the user has just agreed: no pause, and the time it took is written down
+    private func handOverToClaude(announce: Bool = true, saying line: String? = nil, question: String? = nil, saidYesAt: Date? = nil) async {
         guard !callWatch.inProgress else {
             notice = tr("Not during a phone call", "통화 중에는 열지 않아요")
             if callPause == nil { goIdle() }
@@ -1941,7 +1944,12 @@ final class SessionViewModel: ObservableObject {
         // Called again in the meantime: the new command counts
         guard !speechManager.isListening, !speechManager.isTakingCommand, !isProcessing || turnDropped, !meeting.isActive else { return }
         releaseEverything()
-        try? await Task.sleep(nanoseconds: Self.handoffPause)
+        // The way through the shortcut takes longer than this pause anyway
+        if saidYesAt == nil { try? await Task.sleep(nanoseconds: Self.handoffPause) }
+        if let saidYesAt {
+            let taken = String(format: "%.1f", Date().timeIntervalSince(saidYesAt))
+            transcript.append(TranscriptMessage(role: .system, text: tr("⏱ \(taken) s from your yes to opening Claude", "⏱ 대답하신 뒤 클로드를 열기까지 \(taken)초")))
+        }
         await openTalk(question: question)
     }
 
@@ -2526,7 +2534,9 @@ final class SessionViewModel: ObservableObject {
             return
         }
         dropTurn()
-        await handOverToClaude(saying: FreshQuestion.opening(korean: usesKorean), question: question)
+        // Nothing is said and nothing waited for: what counts is how soon Claude speaks (user, 2026-12-26)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        await handOverToClaude(announce: false, question: question, saidYesAt: speechManager.lastWordAt)
     }
 
     /// The sentence to say; nil = Claude has to help

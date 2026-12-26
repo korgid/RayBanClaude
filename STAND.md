@@ -130,6 +130,12 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - With the search the instruction `searchHere` applies: exact words with year and month, a second search only when the first does not answer, one or two recommendations with the reason, no unrelated lists.
 - Compiled on a Mac (run 51871526954, build 202612260947). Not tested with a real model answer or on the iPhone yet.
 
+### From "네" to Claude as fast as possible (2026-12-26)
+- The user's wish: what counts is how soon 동구 speaks after a yes. The question is only "동구에게 물어볼까요?"; a clear yes is passed on 0.6 s after it (long enough to tell "네" from "네가 찾아 줘"), "물어봐" and "네가 찾아 줘" after 1 s, everything else after the usual pause (`FreshQuestion.Awaited`, set by `SessionViewModel.offer`). Before the shortcut nothing is said, and the 0.4 s pause for the glasses is left out on this way only.
+- On glasses or earphones "네" also counts while the question is still being spoken. The question heard back, whole or in pieces, is never the answer (`withoutQuestion`).
+- The conversation shows "⏱ 대답하신 뒤 클로드를 열기까지 … 초". The time after that belongs to Shortcuts and the Claude app. No way to hand the question over was found: "Start Voice Conversation" takes no input.
+- Checks: `ios/Checks/Fresh/main.swift`. Not compiled on a Mac (no install file before the user asks) and not tested on the iPhone. To look at there: whether the glasses change from call to music sound without the 0.4 s.
+
 ## One tone: every sentence ends in ~요 (branch `claude/own-app-first`, 2026-12-26)
 - The user's wish: everything the app says ends in "~요", never in "~니다" - answers, notices, meeting tips, interpretation, summaries, Siri.
 - Fixed sentences are written that way; the instructions to the model ask for it; `PoliteStyle.swift` turns formal endings of a generated text round just before it is spoken or shown. Text in quotation marks stays as it is, and so does what the app reads out itself (entries, notes, reminders) and the text of a KakaoTalk message. A word whose stem is not certain stays formal.

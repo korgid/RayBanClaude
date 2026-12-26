@@ -69,13 +69,9 @@ enum FreshQuestion {
 
     static func line(_ way: Way, korean: Bool, names: CallNames = .current) -> String {
         switch way {
-        case .claude: return korean ? "최신 정보를 찾아야 하는 질문이에요. \(names.claude)에게 물어볼까요?" : "That needs a fresh search. Shall I open \(names.claude) for it?"
-        case .here: return korean ? "지금은 \(names.claude)\(object(names.claude)) 열 수 없어요. 제가 한 번 찾아볼까요?" : "\(names.claude) cannot be opened right now. Shall I search once myself?"
+        case .claude: return korean ? "\(names.claude)에게 물어볼까요?" : "Shall I ask \(names.claude)?"
+        case .here: return korean ? "지금은 \(names.claude)\(object(names.claude)) 열 수 없어요. 제가 찾아볼까요?" : "\(names.claude) cannot be opened right now. Shall I search myself?"
         }
-    }
-
-    static func opening(korean: Bool, names: CallNames = .current) -> String {
-        korean ? "\(names.claude)\(object(names.claude)) 열게요. 질문을 한 번 더 말해 주세요." : "Opening \(names.claude). Please ask once more there."
     }
 
     private static func object(_ name: String) -> String { CallNames.endsInConsonant(name) ? "을" : "를" }
@@ -83,7 +79,8 @@ enum FreshQuestion {
     enum Reply: Equatable { case openClaude, searchHere, no }
 
     private static let yes: Set<String> = [
-        "네", "넵", "넹", "예", "응", "어", "음", "그래", "그래요", "그래줘", "좋아", "좋아요", "그럼", "물론", "당연하지", "맞아", "물어봐", "물어봐줘", "물어봐주세요", "물어",
+        "네", "넵", "넹", "예", "옙", "응", "어", "음", "네네", "응응", "엉", "내", "4", // the last two: how the recognition may write a lone "네"
+        "그래", "그래요", "그래줘", "좋아", "좋아요", "그럼", "물론", "당연하지", "맞아", "물어봐", "물어봐줘", "물어봐주세요",
         "봐", "봐줘", "줘", "주세요", "그렇게", "해", "해줘", "해주세요", "부탁해", "부탁해요", "열어", "열어줘", "오케이", "ok", "okay", "yes", "yeah", "sure", "please",
     ]
     private static let noStart: Set<String> = ["아니", "아니야", "아니요", "아니오", "아뇨", "아냐", "싫어", "됐어", "됐어요", "괜찮아", "괜찮아요", "취소", "취소해", "필요", "필요없어", "안", "하지마", "물어보지", "나중에", "no", "nope"]
@@ -94,9 +91,10 @@ enum FreshQuestion {
 
     /// nil: something else was said, and the offer is over
     static func reply(_ spoken: String, to way: Way, names: CallNames = .current) -> Reply? {
-        let words = spoken.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        let words = words(spoken)
         let text = words.joined(separator: " ")
-        guard !words.isEmpty, text.count <= maxLetters else { return nil }
+        // The question itself, heard back, is no answer to it
+        guard !words.isEmpty, text.count <= maxLetters, !has("까요", in: text) else { return nil }
         if wantsHere(text, names: names) || has(search, in: text) { return .searchHere }
         let refused = has("말고|지 ?마", in: text)
         let compact = words.joined()
@@ -108,4 +106,69 @@ enum FreshQuestion {
     }
 
     private static let maxCalledLetters = 16
+
+    // MARK: - As fast as possible after "네"
+
+    /// While the answer to the question is awaited. After "네" every second of silence is too long, so it is passed on
+    /// at once instead of after the usual pause (2.5 s); and the end of the question itself, still in the microphone,
+    /// is no answer.
+    struct Awaited {
+        let offer: Offer
+        let line: String
+        var names = CallNames.current
+
+        /// Long enough to tell "네" from "네가 찾아 줘", which is spoken in one breath
+        static let afterYes: TimeInterval = 0.6
+        /// "동구에게 물어봐": "… 말고" may follow
+        static let afterReply: TimeInterval = 1
+
+        /// "어" is left out here: it is also how one begins to think
+        private static let clearYes: Set<String> = ["네", "넵", "넹", "예", "옙", "네네", "응", "응응", "엉", "내", "4", "그래", "그래요", "좋아", "좋아요", "오케이", "ok", "okay", "yes", "yeah", "sure"]
+        /// Said into the question, while the app's own voice is still in the air: only what cannot be a piece of it
+        private static let unmistakable: Set<String> = ["네", "넵", "네네", "응", "응응", "그래", "좋아"]
+
+        func isClearYes(_ heard: String) -> Bool {
+            let words = FreshQuestion.words(heard)
+            return words.first.map(Self.clearYes.contains) == true && words.allSatisfy(FreshQuestion.yes.contains)
+        }
+
+        /// nil: the usual pause, there may be more to come ("아니" … "네가 찾아 줘")
+        func pause(after heard: String, at now: Date = Date()) -> TimeInterval? {
+            guard offer.isOpen(at: now) else { return nil }
+            if isClearYes(heard) { return Self.afterYes }
+            switch FreshQuestion.reply(heard, to: offer.way, names: names) {
+            case .openClaude, .searchHere: return Self.afterReply
+            case .no, nil: return nil
+            }
+        }
+
+        /// The yes that was said while the question was still being spoken
+        func yesInside(_ heard: String, at now: Date = Date()) -> String? {
+            guard offer.isOpen(at: now), let last = FreshQuestion.words(heard).last, Self.unmistakable.contains(last) else { return nil }
+            return last
+        }
+
+        /// Takes the question off the beginning: "물어볼까요 네" → "네", "볼까요" → ""
+        func withoutQuestion(_ heard: String) -> String {
+            let words = heard.split(whereSeparator: \.isWhitespace).map(String.init)
+            let own = OwnVoice.letters(line)
+            let echoed = stride(from: words.count, to: 0, by: -1).first { count in
+                let start = OwnVoice.compact(words.prefix(count).joined())
+                guard start.count >= Self.echoLetters, start != CallNames.compact(names.claude) else { return start == "요" }
+                // More words follow: then only the end of the question can be in front of them ("동구에게 물어봐" is the user)
+                guard count == words.count || start.hasSuffix("까요") || start.hasSuffix("까") else { return false }
+                let letters = OwnVoice.letters(start)
+                // The end of the question may be misheard by a letter; anything else has to be exactly a piece of it:
+                // "물어봐" is one letter away from "물어볼" and is an answer
+                return String(own).contains(String(letters)) || start.hasSuffix("까요") && OwnVoice.occurs(letters, in: own)
+            }
+            return words.dropFirst(echoed ?? 0).joined(separator: " ")
+        }
+
+        private static let echoLetters = 2
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+    }
 }

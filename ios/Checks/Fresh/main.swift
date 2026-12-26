@@ -41,14 +41,51 @@ let names = CallNames()
 
 // The names from Settings
 let others = CallNames(own: "은별", claude: "가온")
-check(FreshQuestion.line(.claude, korean: true, names: others) == "최신 정보를 찾아야 하는 질문이에요. 가온에게 물어볼까요?", "the name from Settings is said")
+check(FreshQuestion.line(.claude, korean: true, names: others) == "가온에게 물어볼까요?", "the name from Settings is said")
 check(FreshQuestion.line(.here, korean: true, names: others).hasPrefix("지금은 가온을 열 수 없어요."), "object ending after a consonant")
-check(FreshQuestion.opening(korean: true, names: names).hasPrefix("동구를 열게요."), "object ending after a vowel")
+check(FreshQuestion.line(.here, korean: true, names: names).hasPrefix("지금은 동구를 열 수 없어요."), "object ending after a vowel")
 check(FreshQuestion.reply("가온한테 물어봐", to: .claude, names: others) == .openClaude, "another name is understood")
 check(FreshQuestion.wantsHere("은별이가 찾아 줘", names: others), "another name for this app is understood")
 check([FreshQuestion.Way.claude, .here].allSatisfy { FreshQuestion.line($0, korean: true, names: names).hasSuffix("?") }, "ends as a question, so the app listens")
 let offer = FreshQuestion.Offer(question: "q", way: .claude, at: Date(timeIntervalSince1970: 0), byApp: true)
 check(offer.isOpen(at: Date(timeIntervalSince1970: 30)) && !offer.isOpen(at: Date(timeIntervalSince1970: 300)), "a late yes belongs to something else")
+
+// As fast as possible after "네"
+let now = Date(timeIntervalSince1970: 10)
+func awaited(_ way: FreshQuestion.Way, _ names: CallNames = names) -> FreshQuestion.Awaited {
+    FreshQuestion.Awaited(offer: .init(question: "q", way: way, at: Date(timeIntervalSince1970: 0), byApp: true), line: FreshQuestion.line(way, korean: true, names: names), names: names)
+}
+let quick = FreshQuestion.Awaited.afterYes, soon = FreshQuestion.Awaited.afterReply
+["네", "응", "네.", "그래", "좋아요", "응 그래", "네 물어봐 줘", "내", "4", "네네", "예"].forEach {
+    check(awaited(.claude).pause(after: $0, at: now) == quick, "passed on at once: \($0)")
+    check(FreshQuestion.reply($0, to: .claude, names: names) == .openClaude, "and opens Claude: \($0)")
+}
+["네가 찾아 줘", "아니 네가 찾아 줘", "동구에게 물어봐", "물어봐", "어", "동구"].forEach { check(awaited(.claude).pause(after: $0, at: now) == soon, "passed on soon: \($0)") }
+["아니", "네가", "아니 네가", "네 시에", "오늘 날씨", "아니요", ""].forEach { check(awaited(.claude).pause(after: $0, at: now) == nil, "the usual pause, more may come: \($0)") }
+check(awaited(.claude).pause(after: "네", at: Date(timeIntervalSince1970: 500)) == nil, "the question is long over: the usual pause")
+
+// The question itself, heard back
+[FreshQuestion.Way.claude, .here].forEach { way in
+    let line = FreshQuestion.line(way, korean: true, names: names)
+    let words = line.split(separator: " ").map(String.init)
+    words.indices.forEach { start in
+        let tail = words[start...].joined(separator: " ")
+        check(awaited(way).withoutQuestion(tail).isEmpty, "own question: \(tail)")
+        check(awaited(way).withoutQuestion(tail + " 네") == "네", "own question, then the answer: \(tail) 네")
+        check(FreshQuestion.reply(tail, to: way, names: names) == nil, "no answer: \(tail)")
+        check(awaited(way).yesInside(tail, at: now) == nil, "no yes inside: \(tail)")
+        // Every shorter piece the recognition may write down on the way
+        (1...tail.count).forEach { length in
+            let piece = awaited(way).withoutQuestion(String(tail.prefix(length)))
+            check(!awaited(way).isClearYes(piece), "a piece of the question is no yes: \(tail.prefix(length))")
+        }
+    }
+}
+["물어볼까요", "볼까요", "까요", "요", "동구에개 물어볼까요", "물어볼까"].forEach { check(awaited(.claude).withoutQuestion($0).isEmpty, "own question, misheard or cut: \($0)") }
+["네", "응", "어", "동구", "물어봐", "물어봐 줘", "동구에게 물어봐", "네가 찾아 줘", "아니", "그래"].forEach { check(awaited(.claude).withoutQuestion($0) == $0, "the user's words stay: \($0)") }
+check(awaited(.here).withoutQuestion("찾아 줘") == "찾아 줘", "the user's words stay: 찾아 줘")
+check(awaited(.claude).yesInside("동구에게 물어볼 네", at: now) == "네", "yes said into the question")
+check(awaited(.claude).yesInside("동구에게 네가", at: now) == nil, "not yet a yes")
 
 print(failures == 0 ? "all good" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

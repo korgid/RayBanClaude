@@ -1076,9 +1076,11 @@ final class SpeechManager: NSObject, ObservableObject {
                 resetSilenceTimer()
             }
         case .command:
-            let heard = withoutEnding(viaWakeWord ? (WakeWord.command(in: text) ?? text) : text)
+            let command = withoutEnding(viaWakeWord ? (WakeWord.command(in: text) ?? text) : text)
+            let heard = awaited?.withoutQuestion(command) ?? command
+            let onlyOwn = mayHearEnding == true || heard != command
             let hadWords = !transcribedText.isEmpty
-            if heard.isEmpty, !text.isEmpty, mayHearEnding == true, commandPrefix.isEmpty {
+            if heard.isEmpty, !text.isEmpty, onlyOwn, commandPrefix.isEmpty {
                 // Only the app's own last words so far: nobody has said anything yet, the waiting time goes on
                 spokenCommand = SpokenCommand()
                 if hadWords {
@@ -1097,7 +1099,7 @@ final class SpeechManager: NSObject, ObservableObject {
             }
             if isFinal {
                 // The recognition may close a sentence at the first short pause – the user still gets the full one
-                if hadWords || !transcribedText.isEmpty, spokenCommand.quiet() >= pauseThreshold { handlePause() } else { continueCommand() }
+                if hadWords || !transcribedText.isEmpty, spokenCommand.quiet() >= pauseThreshold || awaited?.isClearYes(transcribedText) == true { handlePause() } else { continueCommand() }
                 return
             }
             guard !transcribedText.isEmpty else { return }
@@ -1262,10 +1264,16 @@ final class SpeechManager: NSObject, ObservableObject {
         }
     }
 
+    private static let shortestPause: TimeInterval = 0.05
+
     private func resetSilenceTimer() {
         silenceTimer?.invalidate()
         let session = generation
-        let interval = listenMode == .meeting ? meetingPause : pauseThreshold
+        var interval = listenMode == .meeting ? meetingPause : pauseThreshold
+        if listenMode == .command, let quick = awaited?.pause(after: transcribedText), quick < interval {
+            // The same words reported again do not make it longer
+            interval = max(Self.shortestPause, quick - spokenCommand.quiet())
+        }
         silenceTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.generation == session else { return }
@@ -1280,6 +1288,7 @@ final class SpeechManager: NSObject, ObservableObject {
         let text = transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         pauseHandled = true
+        lastWordAt = Date().addingTimeInterval(-spokenCommand.quiet())
         stopListening()
         onSpeechPause?(text)
     }
@@ -1495,6 +1504,10 @@ final class SpeechManager: NSObject, ObservableObject {
     private var ending: (forms: [String], at: Date)?
     /// The first word of this listening came so soon that it may be the end of the answer
     private var mayHearEnding: Bool?
+    /// A yes or no is awaited: a clear yes is passed on at once
+    var awaited: FreshQuestion.Awaited?
+    /// When the last new word of the command came
+    private(set) var lastWordAt = Date()
 
     private func noteSpoken(_ text: String) {
         ownVoice.say(echoes(of: text))
@@ -1569,6 +1582,11 @@ final class SpeechManager: NSObject, ObservableObject {
         }
         // Out of the iPhone's loudspeaker (or a car's) the microphone hears the whole answer, partly misheard
         let outLoud = !AudioSessionManager.shared.soundIsOnEars
+        // "네" before the question is over: on the glasses the question itself is hardly heard
+        if !outLoud, let yes = awaited?.yesInside(text) {
+            cutIn(heard: yes)
+            return
+        }
         // Both the answer and a short notice before it may be heard
         guard briefVoice.verdict(on: text, outLoud: outLoud) != .ignore else { return }
         switch ownVoice.verdict(on: text, outLoud: outLoud) {

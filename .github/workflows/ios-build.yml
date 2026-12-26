@@ -123,7 +123,7 @@ jobs:
       - name: Checks for asking before a web search
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/FreshQuestion.swift RayBanClaude/Services/CallNames.swift Checks/Fresh/main.swift -o "$RUNNER_TEMP/fresh-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/FreshQuestion.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift Checks/Fresh/main.swift -o "$RUNNER_TEMP/fresh-checks"
           "$RUNNER_TEMP/fresh-checks"
 
       - name: Checks for questions about the latest photo

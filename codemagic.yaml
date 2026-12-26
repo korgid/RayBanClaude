@@ -29,7 +29,7 @@ workflows:
           run listening $S/ListeningPlace.swift $S/SpokenCommand.swift Checks/Listening/main.swift
           run ownvoice $S/OwnVoice.swift Checks/OwnVoice/main.swift
           run handoff $S/TalkHandoff.swift $S/CallNames.swift Checks/Handoff/main.swift
-          run fresh $S/FreshQuestion.swift $S/CallNames.swift Checks/Fresh/main.swift
+          run fresh $S/FreshQuestion.swift $S/OwnVoice.swift $S/CallNames.swift Checks/Fresh/main.swift
           run photo $S/LatestPhoto.swift Checks/LatestPhoto/main.swift
           run rest $S/LockAndRest.swift Checks/Rest/main.swift
           run youtube $S/YouTubePage.swift Checks/YouTube/main.swift

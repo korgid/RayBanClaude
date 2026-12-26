@@ -338,7 +338,9 @@ struct ContentView: View {
             // The other one is running: it is not ended by the wrong button, the notice says what runs
             if viewModel.meetingActive, !viewModel.interpretingOnly { viewModel.stopMeeting() } else { viewModel.notice = viewModel.startMeeting() }
         case .interpret:
-            if viewModel.interpretingOnly { viewModel.stopMeeting() } else { viewModel.notice = viewModel.startMeeting(interpretOnly: true) }
+            if viewModel.interpretingOnly { viewModel.stopMeeting() }
+        case .interpretFrom(let language):
+            viewModel.notice = viewModel.startMeeting(interpretOnly: true, language: language)
         case .photoWithGlasses:
             send(tr("Take a photo and explain what this is.", "사진 찍어서 이게 뭔지 설명해 줘."))
         case .photoFromLibrary:
@@ -374,8 +376,17 @@ struct ContentView: View {
             if AppFeatures.meetingListening {
                 Button { run(.meeting) } label: { roundIcon("waveform.badge.mic", on: viewModel.meetingActive && !viewModel.interpretingOnly) }
                     .accessibilityLabel(viewModel.meetingActive && !viewModel.interpretingOnly ? tr("End meeting listening", "회의듣기 끝내기") : tr("Start meeting listening", "회의듣기 시작"))
-                Button { run(.interpret) } label: { roundIcon("globe", on: viewModel.interpretingOnly) }
-                    .accessibilityLabel(viewModel.interpretingOnly ? tr("End live translation", "실시간 번역 끝내기") : tr("Start live translation", "실시간 번역 시작"))
+                if viewModel.interpretingOnly {
+                    Button { run(.interpret) } label: { roundIcon("globe", on: true) }
+                        .accessibilityLabel(tr("End live translation", "실시간 번역 끝내기"))
+                } else {
+                    Menu {
+                        ForEach(InterpretLanguage.allCases, id: \.self) { language in
+                            Button(tr(language.english, language.korean)) { run(.interpretFrom(language)) }
+                        }
+                    } label: { roundIcon("globe") }
+                        .accessibilityLabel(tr("Start live translation", "실시간 번역 시작"))
+                }
             }
             Menu {
                 Button { run(.photoWithGlasses) } label: { Label(tr("Take one and explain it", "찍어서 설명 듣기"), systemImage: "eyeglasses") }

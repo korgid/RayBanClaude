@@ -555,5 +555,15 @@ do {
     check(!MeetingCommands.isEcho("다음 분기 감사 일정은 3월 둘째 주로 잡았습니다", of: said), "other Korean talk is still talk")
 }
 
+print("22. The live translation knows which language it is started for")
+do {
+    check(InterpretLanguage.named(in: "일본어 번역 시작") == .japanese && InterpretLanguage.named(in: "영어") == .english, "the language is heard in the command or as the answer")
+    check(InterpretLanguage.named(in: "광둥어 통역") == .cantonese && InterpretLanguage.named(in: "중국어로 해 줘") == .chinese, "Cantonese is not taken for Chinese")
+    check(InterpretLanguage.named(in: "실시간 번역 시작") == nil, "no language named: the app asks")
+    check(MeetingCommands.asksToInterpret("일본어 번역") && MeetingCommands.asksToInterpret("영어 통역 시작"), "language and word start it")
+    check(!MeetingCommands.asksToInterpret("이거 일본어로 번역해 줘") && !MeetingCommands.asksToInterpret("일본어"), "a request to translate something, or the bare language, does not")
+    check(InterpretLanguage.japanese.code == "ja" && InterpretLanguage.cantonese.code == "yue", "the engine gets its own name for the language")
+}
+
 print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

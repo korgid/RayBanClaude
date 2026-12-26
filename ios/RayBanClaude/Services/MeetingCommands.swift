@@ -35,6 +35,51 @@ enum AppFeatures {
     }
 }
 
+/// The languages the live translation can be started for (the ones the app's recognition knows besides Korean)
+enum InterpretLanguage: String, CaseIterable {
+    case english = "en"
+    case japanese = "ja"
+    case chinese = "zh"
+    case cantonese = "yue"
+
+    /// For the recognition engine
+    var code: String { rawValue }
+
+    var korean: String {
+        switch self {
+        case .english: return "영어"
+        case .japanese: return "일본어"
+        case .chinese: return "중국어"
+        case .cantonese: return "광둥어"
+        }
+    }
+
+    var english: String {
+        switch self {
+        case .english: return "English"
+        case .japanese: return "Japanese"
+        case .chinese: return "Chinese"
+        case .cantonese: return "Cantonese"
+        }
+    }
+
+    /// How the user names it (without spaces, lower case)
+    var words: [String] {
+        switch self {
+        case .english: return ["영어", "잉글리시", "english"]
+        case .japanese: return ["일본어", "일본말", "일어", "japanese"]
+        case .chinese: return ["중국어", "중국말", "북경어", "chinese", "mandarin"]
+        case .cantonese: return ["광둥어", "광동어", "홍콩말", "cantonese"]
+        }
+    }
+
+    /// The language named in what the user said ("일본어 번역 시작", or just "일본어" as the answer to the question)
+    static func named(in text: String) -> InterpretLanguage? {
+        let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+        return allCases.first { language in language.words.contains { compact.contains($0) } }
+    }
+}
+
 /// During a meeting the iPhone microphone hears the whole room – other people, a video, a loudspeaker. Something that
 /// merely sounds like the wake word must never end the meeting: it ends only when the words say so themselves.
 enum MeetingCommands {
@@ -62,8 +107,14 @@ enum MeetingCommands {
         let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
         guard !compact.isEmpty, compact.count <= maxCommandLetters, !stopWords.contains(where: { compact.contains($0) }) else { return false }
         guard interpretWords.contains(where: { compact.contains($0) }) else { return false }
-        return interpretStartWords.contains { compact.contains($0) } || interpretAlone.contains(compact)
+        if interpretStartWords.contains(where: { compact.contains($0) }) || interpretAlone.contains(compact) { return true }
+        // "일본어 번역", "영어 통역": the language and the word, nothing else
+        guard let language = InterpretLanguage.named(in: text) else { return false }
+        let bare = language.words.reduce(compact) { $0.replacingOccurrences(of: $1, with: "") }
+        return interpretBare.contains(bare)
     }
+
+    private static let interpretBare = ["번역", "통역", "실시간번역", "실시간통역"]
 
     private static let interpretStartWords = ["시작", "켜", "start", "begin"]
     private static let interpretAlone = ["실시간번역", "실시간통역", "통역모드", "번역모드", "동시통역"]

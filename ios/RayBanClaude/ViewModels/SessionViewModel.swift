@@ -192,6 +192,9 @@ final class SessionViewModel: ObservableObject {
     private var meetingCostAtStart = 0.0
     /// The sound that says "the meeting is being heard" was played for this meeting
     private var meetingChimed = false
+    /// The app asked which language to translate and waits for the answer
+    private var interpretAskedAt: Date?
+    private static let interpretAnswerSeconds: TimeInterval = 60
     private static let startChimeStep: UInt64 = 300_000_000
     private static let startChimeChecks = 15
     private var meetingSavedAt = Date.distantPast
@@ -671,7 +674,8 @@ final class SessionViewModel: ObservableObject {
     /// Starts listening to the meeting. Returns a sentence about what happened.
     @discardableResult
     /// - Parameter interpretOnly: live translation - speech in another language is put into Korean and nothing else
-    func startMeeting(interpretOnly: Bool = false) -> String {
+    /// - Parameter language: live translation only - the language that is spoken (the recognition is set for it)
+    func startMeeting(interpretOnly: Bool = false, language: InterpretLanguage = .english) -> String {
         guard AppFeatures.meetingListening else { return tr("Meeting listening is switched off in this version.", "이 버전에서는 회의듣기를 꺼 두었어요.") }
         let korean = usesKorean
         guard config.hasDirectKey else {
@@ -708,11 +712,13 @@ final class SessionViewModel: ObservableObject {
         speechManager.releaseMicrophone()
         AudioSessionManager.shared.beside = false
         AudioSessionManager.shared.meetingMic = true
+        MeetingTranscriber.language = interpretOnly ? language.code : "ko"
+        if interpretOnly { logMeeting(tr("Language to translate: \(language.english).", "번역할 언어: \(language.korean)."), show: false) }
         speechManager.meetingMode = true
         // Live translation: short pieces from the first word on, so that the Korean follows the speaker closely
         if interpretOnly { speechManager.setMeetingQuick(true) }
         // No explanation at the start (user, 2026-12-25): one short sound as soon as the microphone really delivers
-        let text = interpretOnly ? tr("Live translation started.", "실시간 번역을 시작했어요.") : tr("Meeting listening started.", "회의듣기를 시작했어요.")
+        let text = interpretOnly ? tr("Live translation started (\(language.english)).", "실시간 번역을 시작했어요 (\(language.korean)).") : tr("Meeting listening started.", "회의듣기를 시작했어요.")
         meetingChimed = false
         Task { [weak self] in
             for _ in 0..<Self.startChimeChecks {
@@ -2293,10 +2299,20 @@ final class SessionViewModel: ObservableObject {
         }
         // "회의듣기 시작": at once and without words - only the sound that says the microphone is open.
         // Words come only when it could not start
-        let interpret = MeetingCommands.asksToInterpret(spoken)
+        // The answer to "어떤 언어를 번역할까요?"
+        let asked = interpretAskedAt.map { Date().timeIntervalSince($0) < Self.interpretAnswerSeconds } ?? false
+        interpretAskedAt = nil
+        let interpret = MeetingCommands.asksToInterpret(spoken) || (asked && InterpretLanguage.named(in: spoken) != nil)
         if AppFeatures.meetingListening, !meeting.isActive, interpret || MeetingCommands.asksToStart(spoken) {
             transcript.append(TranscriptMessage(role: .user, text: spoken))
-            let result = startMeeting(interpretOnly: interpret)
+            // Live translation needs to know the language: the recognition is set for it (user, 2026-12-26)
+            guard !interpret || InterpretLanguage.named(in: spoken) != nil else {
+                interpretAskedAt = Date()
+                answerHere(tr("Which language shall I translate? English, Japanese, Chinese or Cantonese.",
+                              "어떤 언어를 번역할까요? 영어, 일본어, 중국어, 광둥어 중에서 말해 주세요."))
+                return
+            }
+            let result = startMeeting(interpretOnly: interpret, language: InterpretLanguage.named(in: spoken) ?? .english)
             if meeting.isActive { goIdle() } else { answerHere(result) }
             return
         }

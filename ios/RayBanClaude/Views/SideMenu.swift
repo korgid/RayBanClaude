@@ -15,6 +15,8 @@ enum FunctionTap {
     case meeting
     /// Live translation: speech in another language into Korean, nothing else
     case interpret
+    /// Start the live translation for this language
+    case interpretFrom(InterpretLanguage)
     case photoWithGlasses
     case photoFromLibrary
     case listeningPlace
@@ -91,8 +93,14 @@ struct SideMenu: View {
                 child("doc.text", tr("Records", "회의 기록")) { onTap(.open(.meetings)) }
             }
             group(.interpret, icon: "globe", color: .hudGold, title: tr("Live translation", "실시간 번역")) {
-                child(viewModel.interpretingOnly ? "stop.circle" : "play.circle",
-                      viewModel.interpretingOnly ? tr("End", "끝내기") : tr("Start", "시작")) { onTap(.interpret) }
+                if viewModel.interpretingOnly {
+                    child("stop.circle", tr("End", "끝내기")) { onTap(.interpret) }
+                } else {
+                    // The language is chosen at the start: the recognition is set for it
+                    ForEach(InterpretLanguage.allCases, id: \.self) { language in
+                        child("play.circle", tr(language.english, language.korean)) { onTap(.interpretFrom(language)) }
+                    }
+                }
                 child("doc.text", tr("Records", "번역 기록")) { onTap(.open(.meetings)) }
             }
         }

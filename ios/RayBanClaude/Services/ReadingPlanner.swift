@@ -295,6 +295,31 @@ enum ReadingPlanner {
         return matches(words, "^(민자야)?(이제)?\(speedNoun)(좀|조금|더|좀더|조금더)?(높여|올려)(줘)?(요)?$") ? .faster : nil
     }
 
+    enum GapWish: Equatable {
+        case shorter, longer
+        case set(ReadingGap)
+    }
+
+    /// "마침표에서 짧게 쉬어 줘", "문장 사이 쉬는 시간 줄여 줘", "쉬는 시간 보통으로 해 줘"
+    /// - Parameter reading: outside a reading only when the reading or the full stop is named
+    static func gap(askedBy text: String, reading: Bool) -> GapWish? {
+        let words = compact(text)
+        // (examples: 마침표뒤에짧게쉬어줘 and 문장사이쉬는시간좀줄여줘, https://regex101.com)
+        let place = "((독서|책)?(마침표|문장)(뒤|뒤에|뒤에서|에서|사이|사이에|사이에서|사이를|끝에|끝에서|마다)?(는|의)?|독서|책읽을때)"
+        let rest = "(쉬는|끊어읽는|끊는|멈추는)(시간|길이|간격)(을|를|은|좀)?"
+        let verb = "(쉬어|쉬고|쉬어줘|쉬어주세요|쉬어서읽어줘|끊어|끊어줘|끊어읽어줘|읽어줘|해|해줘|바꿔|바꿔줘|맞춰줘)?(요)?$"
+        let start = "^(민자야)?(이제)?(\(place)\(rest)|\(place)" + (reading ? "|\(rest)" : "") + ")(을|를|은|좀)?"
+        let more = "(아주|제일|가장|좀|조금|조금만|더|좀더|조금더|조금만더)?"
+        if matches(words, start + "(보통|보통으로|원래대로|기본으로)" + verb) { return .set(.medium) }
+        if matches(words, start + more + "(짧게|덜|안|빨리)" + verb) || matches(words, start + more + "(줄여|줄여줘|짧게해줘)(요)?$") {
+            return words.contains("아주") || words.contains("제일") || words.contains("가장") ? .set(.shortest) : .shorter
+        }
+        if matches(words, start + more + "(길게|오래)" + verb) || matches(words, start + more + "(늘려|늘려줘)(요)?$") {
+            return words.contains("아주") || words.contains("제일") || words.contains("가장") ? .set(.long) : .longer
+        }
+        return nil
+    }
+
     // MARK: - When explanations are said (user, 2026-12-31)
 
     private static let does = "(해|해줘|해주세요|할게|하자|바꿔|바꿔줘|부탁해)?(요)?$"
@@ -765,10 +790,10 @@ enum ReadingPiece: Equatable {
 
     /// Silence in front of it, on top of the rest every sentence has: the ear hears that a paragraph is over,
     /// that an explanation begins and that the book goes on
-    func pause(after last: ReadingPiece?, speed: ReadingSpeed) -> TimeInterval {
+    func pause(after last: ReadingPiece?, pace: ReadingPace) -> TimeInterval {
         guard let last, self != .nextPage, last != .nextPage else { return 0 }
-        if case .text(_, opens: true) = self { return speed.longRest }
-        return isNote || last.isNote ? speed.longRest : 0
+        if case .text(_, opens: true) = self { return pace.longRest }
+        return isNote || last.isNote ? pace.longRest : 0
     }
 }
 
@@ -988,11 +1013,6 @@ enum ReadingSpeed: Int, Codable, CaseIterable, Identifiable {
     /// Apple's scale rises more steeply than the speed that is heard: half the step (estimate)
     var appleFactor: Float { 1 + (rate - 1) / 2 }
 
-    /// Between two sentences. The voice itself pauses 0.41 to 0.47 s there, slowed down to 80 up to 1.8 s; too long for the user
-    var rest: TimeInterval { 0.28 / Double(rate) }
-    /// On top of it, before a paragraph and around an explanation
-    var longRest: TimeInterval { 0.35 / Double(rate) }
-
     /// nil: it is already the slowest or the fastest
     func changed(by wish: ReadingPlanner.SpeedWish) -> ReadingSpeed? {
         switch wish {
@@ -1002,6 +1022,65 @@ enum ReadingSpeed: Int, Codable, CaseIterable, Identifiable {
         }
     }
     private static let step = 10
+}
+
+/// The silence between two sentences (user, 2026-12-31: too long, twice)
+enum ReadingGap: String, Codable, CaseIterable, Identifiable {
+    case shortest, short, medium, long
+
+    var id: String { rawValue }
+
+    /// The voice itself pauses 0.41 to 0.47 s, slowed down to 80 up to 1.8 s. 0.28 was still too long for the user
+    var seconds: TimeInterval {
+        switch self {
+        case .shortest: return 0.08
+        case .short: return 0.15
+        case .medium: return 0.28
+        case .long: return 0.45
+        }
+    }
+
+    var korean: String {
+        switch self {
+        case .shortest: return "아주 짧게"
+        case .short: return "짧게"
+        case .medium: return "보통으로"
+        case .long: return "길게"
+        }
+    }
+
+    var english: String {
+        switch self {
+        case .shortest: return "very short"
+        case .short: return "short"
+        case .medium: return "normal"
+        case .long: return "long"
+        }
+    }
+
+    /// nil: it is already the shortest or the longest
+    func changed(by wish: ReadingPlanner.GapWish) -> ReadingGap? {
+        let all = Self.allCases
+        guard let place = all.firstIndex(of: self) else { return nil }
+        switch wish {
+        case .set(let gap): return gap
+        case .shorter: return place > all.startIndex ? all[place - 1] : nil
+        case .longer: return place + 1 < all.endIndex ? all[place + 1] : nil
+        }
+    }
+}
+
+/// How the book is read: the speed of the voice and the pauses
+struct ReadingPace: Hashable {
+    var speed: ReadingSpeed = .normal
+    var gap: ReadingGap = .short
+
+    var rate: Float { speed.rate }
+    var appleFactor: Float { speed.appleFactor }
+    /// Between two sentences; whoever wants it slower wants longer pauses, too
+    var rest: TimeInterval { gap.seconds / Double(rate) }
+    /// On top of it, before a paragraph and around an explanation
+    var longRest: TimeInterval { rest * 1.25 }
 }
 
 /// One reading: when the next pictures are due, what was explained, and when it is over

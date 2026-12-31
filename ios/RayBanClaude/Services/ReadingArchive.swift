@@ -42,7 +42,7 @@ final class ReadingArchive {
     /// Something was said to its end
     /// - Parameter wave: its sound; nil = the iPhone's voice said it, then it is made once more for the file
     /// - Parameter pause: silence that was heard in front of it
-    func add(_ text: String, wave: Data?, voice: AVSpeechSynthesisVoice?, speed: ReadingSpeed, pause: TimeInterval) {
+    func add(_ text: String, wave: Data?, voice: AVSpeechSynthesisVoice?, pace: ReadingPace, pause: TimeInterval) {
         guard let number = openPart(), let running else { return }
         let sound = running.parts[number].sound ?? ReadingRecord.soundName(number + 1, of: running.name)
         self.running?.parts[number].sound = sound
@@ -54,7 +54,7 @@ final class ReadingArchive {
             if let wave {
                 await writer.append(wave: wave, after: pause, to: file)
             } else {
-                await writer.append(await AppleVoiceSound.make(text, voice: voice, factor: speed.appleFactor), after: pause + speed.rest, to: file)
+                await writer.append(await AppleVoiceSound.make(text, voice: voice, factor: pace.appleFactor), after: pause + pace.rest, to: file)
             }
         }
     }

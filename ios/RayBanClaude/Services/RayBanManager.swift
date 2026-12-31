@@ -286,10 +286,11 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     /// 1440×1080 dots for the whole room. Meta's standalone photo is experimental: the stream wakes the camera, the photo
     /// function starts, then the stream has to stop, because both want the camera (as in Meta's BirdSpotter example).
     /// Waking the camera and changing to the photo function takes several seconds: `prepareForPhotos` does it beforehand.
-    /// - Parameter onShot: called at the moment a picture is taken, before it has arrived
+    /// - Parameter onShot: called with its number at the moment a picture is taken, before it has arrived
     /// - Returns: empty when the glasses do not deliver such a picture in time – then `capturePhoto()` is the way
-    func captureSharpPhotos(_ count: Int, pause: UInt64, onShot: () -> Void) async -> [Data] {
+    func captureSharpPhotos(_ count: Int, pause: UInt64, onShot: (Int) -> Void) async -> [Data] {
         guard isArmed else { return [] }
+        sharpArrivedLate = false
         await preparing?.value
         // Tried a moment ago while preparing: not again, the user is holding the book still
         guard !sharpRefused else {
@@ -311,10 +312,18 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             sharpPhoto = nil
             sharpFailed = false
             guard camera === cam else { break }
-            cam.photo.capturePhoto(resolution: .full, quality: .high)
-            onShot()
-            guard await waitForSharp(cam, timeout: sharpTransferTimeout, until: { self.sharpPhoto != nil }), let shot = sharpPhoto,
-                  !Self.isNearlyBlack(shot) else { break }
+            lastProgress = nil
+            let taken = Date()
+            // Compressed more: the print stays as legible (measured on the user's own picture: 84 % of the letters at 2.2 MB,
+            // 85 % at 0.6 MB, 46 % at the size of a stream photo) and it arrives several times sooner
+            cam.photo.capturePhoto(resolution: .full, quality: compressesMore ? .low : .medium)
+            onShot(shots.count)
+            let arrived = await waitForTransfer(cam, since: taken)
+            if Date().timeIntervalSince(taken) > slowTransfer, lastProgress != nil || arrived { compressesMore = true }
+            guard arrived, let shot = sharpPhoto, !Self.isNearlyBlack(shot) else {
+                sharpArrivedLate = lastProgress != nil && !arrived
+                break
+            }
             shots.append(shot)
         }
         sharpPhoto = nil
@@ -389,6 +398,12 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
                 self.sharpPhoto = data
             }
         }.store(in: streamTokens)
+        cam.photo.transferProgressPublisher.listen { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.camera === cam else { return }
+                self.lastProgress = Date()
+            }
+        }.store(in: streamTokens)
         cam.photo.errorPublisher.listen { [weak self] error in
             print("[Glasses] Sharp photo failed: \(error)")
             Task { @MainActor [weak self] in
@@ -434,8 +449,29 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     private var sharpPhoto: Data?
     private var sharpFailed = false
     private let sharpStartTimeout: TimeInterval = 6
-    /// Over Wi-Fi about a second; over a slow Bluetooth link it could take minutes, which nobody holds a book still for
+    /// No part of the picture has come after this long: it will not come
     private let sharpTransferTimeout: TimeInterval = 20
+    /// While parts keep coming the picture is worth waiting for; the book may be moved meanwhile
+    private let sharpStallTimeout: TimeInterval = 8
+    private let sharpLongestTransfer: TimeInterval = 45
+    /// Slower than this: the next pictures are compressed more
+    private let slowTransfer: TimeInterval = 8
+    private var compressesMore = false
+    private var lastProgress: Date?
+    /// The last picture was on its way but too slow: worth another try with the next page
+    private(set) var sharpArrivedLate = false
+
+    private func waitForTransfer(_ cam: Camera, since taken: Date) async -> Bool {
+        while sharpPhoto == nil {
+            guard camera === cam, !sharpFailed else { return false }
+            let now = Date()
+            let limit = lastProgress.map { min($0.addingTimeInterval(sharpStallTimeout), taken.addingTimeInterval(sharpLongestTransfer)) }
+                ?? taken.addingTimeInterval(sharpTransferTimeout)
+            guard now < limit else { return false }
+            try? await Task.sleep(nanoseconds: pollInterval)
+        }
+        return true
+    }
 
     private func waitForSharp(_ cam: Camera, timeout: TimeInterval, until done: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)

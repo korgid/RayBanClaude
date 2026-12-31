@@ -63,14 +63,38 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
     static let shared = AudioDataPlayer()
     private var player: AVAudioPlayer?
     private var completion: (() -> Void)?
+    private var next: (data: Data, player: AVAudioPlayer)?
+
+    /// Seconds until the sound that is being heard is over; nil: nothing is heard
+    var left: TimeInterval? {
+        guard let player, player.isPlaying else { return nil }
+        return max(0, player.duration - player.currentTime)
+    }
+
+    /// This one follows to the moment on the end of the current one. Started only when that has reported its end, every
+    /// sentence of a book would begin a noticeable time later (session, new player, start of the sound)
+    func lineUp(_ data: Data) {
+        guard next == nil, let left, let player, let follower = try? AVAudioPlayer(data: data) else { return }
+        follower.delegate = self
+        guard follower.prepareToPlay(), follower.play(atTime: player.deviceCurrentTime + left) else { return }
+        next = (data, follower)
+    }
 
     /// Plays in the existing voice chat session – no switching to `.playback`
     /// (that broke the Bluetooth route on the glasses).
     func play(data: Data, completion: @escaping () -> Void) {
+        let ready = next?.data == data ? next?.player : nil
+        if ready != nil { next = nil }
         stop()
         do {
+            // Lined up behind the last one: it is sounding already, or begins in the right moment by itself
+            if let ready, ready.isPlaying {
+                player = ready
+                self.completion = completion
+                return
+            }
             try AudioSessionManager.shared.configureForVoiceChat()
-            let player = try AVAudioPlayer(data: data)
+            let player = try ready ?? AVAudioPlayer(data: data)
             player.delegate = self
             self.player = player
             self.completion = completion
@@ -86,6 +110,8 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
         completion = nil
         player?.stop()
         player = nil
+        next?.player.stop()
+        next = nil
     }
 
     private func finish() {
@@ -96,11 +122,19 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in self.finish() }
+        let ended = ObjectIdentifier(player)
+        Task { @MainActor in self.finish(ended) }
     }
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
-        Task { @MainActor in self.finish() }
+        let ended = ObjectIdentifier(player)
+        Task { @MainActor in self.finish(ended) }
+    }
+
+    /// An older or a waiting sound must not end the one that is being heard
+    private func finish(_ ended: ObjectIdentifier) {
+        guard let player, ObjectIdentifier(player) == ended else { return }
+        finish()
     }
 }
 
@@ -1438,12 +1472,12 @@ final class SpeechManager: NSObject, ObservableObject {
     /// The same words sound different at another speed
     private struct AheadKey: Hashable {
         let text: String
-        let pace: ReadingSpeed?
+        let pace: ReadingPace?
     }
     private var ahead: [AheadKey: Ahead] = [:]
 
     /// Another reading speed: what was made ahead for the old one is not used any more
-    func forgetPrepared(except pace: ReadingSpeed) {
+    func forgetPrepared(except pace: ReadingPace) {
         ahead.filter { $0.key.pace != nil && $0.key.pace != pace }.forEach { key, entry in
             entry.job?.cancel()
             ahead[key] = nil
@@ -1452,7 +1486,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Will be said soon: made now, while something else is still being heard, so that there is no hole before it
     /// - Parameter pace: how the book is read; nil = a notice, always at the voice's own speed
-    func prepareToSay(_ text: String, pace: ReadingSpeed? = nil) {
+    func prepareToSay(_ text: String, pace: ReadingPace? = nil) {
         let key = AheadKey(text: text, pace: pace)
         guard speaksNaturally, ahead[key] == nil, !KoreanReading.pieces(text).isEmpty else { return }
         let entry = Ahead()
@@ -1474,7 +1508,7 @@ final class SpeechManager: NSObject, ObservableObject {
     /// A word or two right now on the iPhone voice (countdown) – does not touch the speaking state
     /// - Parameter brisk: a little faster than usual - an interpretation has to keep up with the speaker
     /// - Parameter urgent: has to come this very moment (countdown before a photo) - always the iPhone's voice
-    func sayBriefly(_ text: String, brisk: Bool = false, urgent: Bool = false, patient: Bool = false, pace: ReadingSpeed? = nil) {
+    func sayBriefly(_ text: String, brisk: Bool = false, urgent: Bool = false, patient: Bool = false, pace: ReadingPace? = nil) {
         lastWave = nil
         briefVoice = OwnVoice()
         briefVoice.say(echoes(of: text))
@@ -1505,7 +1539,7 @@ final class SpeechManager: NSObject, ObservableObject {
         }
     }
 
-    private func briefMade(_ id: UUID, wave: Data?, text: String, brisk: Bool, pace: ReadingSpeed?) {
+    private func briefMade(_ id: UUID, wave: Data?, text: String, brisk: Bool, pace: ReadingPace?) {
         guard briefJobs.removeValue(forKey: id) != nil else { return }
         if wave == nil { noteNaturalVoiceFailed() }
         lastWave = wave
@@ -1515,7 +1549,7 @@ final class SpeechManager: NSObject, ObservableObject {
         enqueueBrief(wave.map { .sound($0) } ?? .iPhone(briefUtterance(text, brisk: brisk, pace: pace)))
     }
 
-    private func briefUtterance(_ text: String, brisk: Bool, pace: ReadingSpeed?) -> AVSpeechUtterance {
+    private func briefUtterance(_ text: String, brisk: Bool, pace: ReadingPace?) -> AVSpeechUtterance {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.chosenVoice(id: appleVoiceId, code: languageCode)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * (brisk ? Self.briskRate : pace?.appleFactor ?? 1)
@@ -1547,6 +1581,7 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     private func pumpBriefs() {
+        if briefPlaying, briefUtteranceId == nil, case .sound(let wave)? = briefQueue.first { briefPlayer.lineUp(wave) }
         guard !briefPlaying, !briefQueue.isEmpty else { return }
         briefPlaying = true
         briefToken += 1
@@ -1598,6 +1633,13 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// A short notice ("대화를 종료할게요.") is still being said
     var isBriefSpeaking: Bool { isBriefAudible || !briefJobs.isEmpty }
+
+    /// The words are over, only the silence behind them is still running: the next sentence can be handed over
+    /// - Parameter rest: how long that silence is
+    func briefIsSaid(within rest: TimeInterval) -> Bool {
+        guard briefPlaying, briefQueue.isEmpty, briefJobs.isEmpty, let left = briefPlayer.left else { return false }
+        return left <= rest
+    }
 
     func stopSpeaking() {
         AudioDataPlayer.shared.stop()

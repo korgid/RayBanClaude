@@ -326,12 +326,21 @@ check(ReadingPlanner.reply("빨리") == .yes, "빨리 alone is a yes")
 for text in ["천천히 읽어 줘", "더 빨리", "원래 속도로"] { check(ReadingPlanner.speed(askedBy: text, reading: false) == nil, "outside a reading not: \(text)") }
 check(ReadingPlanner.speed(askedBy: "책 천천히 읽어 줘", reading: false) == .slower, "the book is named")
 check(ReadingSpeed.normal.changed(by: .slower) == .calmer && ReadingSpeed.fastest.changed(by: .faster) == nil && ReadingSpeed.slowest.changed(by: .slower) == nil, "step by step, up to the ends")
-check(ReadingSpeed.fastest.rest < ReadingSpeed.normal.rest && ReadingSpeed.normal.rest < ReadingSpeed.slowest.rest, "the pauses follow the speed")
-let longRest = ReadingSpeed.normal.longRest
-check(ReadingPiece.text(next).pause(after: .text(first), speed: .normal) == 0, "within a paragraph only the sentence's own rest")
-check(ReadingPiece.text(next, opens: true).pause(after: .text(first), speed: .normal) == longRest, "a new paragraph")
-check(ReadingPiece.note(lamp, opens: true).pause(after: .text(first), speed: .normal) == longRest && ReadingPiece.text(next).pause(after: .note(lamp, opens: true), speed: .normal) == longRest, "before an explanation and after it")
-check(ReadingPiece.text(next, opens: true).pause(after: nil, speed: .normal) == 0, "none in front of the first one")
+check(ReadingPace(speed: .fastest).rest < ReadingPace().rest && ReadingPace().rest < ReadingPace(speed: .slowest).rest, "the pauses follow the speed")
+let longRest = ReadingPace().longRest
+check(ReadingGap.allCases.map(\.seconds) == ReadingGap.allCases.map(\.seconds).sorted() && ReadingPace().rest < 0.2, "four pauses, short unless chosen")
+check(ReadingGap.short.changed(by: .shorter) == .shortest && ReadingGap.shortest.changed(by: .shorter) == nil && ReadingGap.long.changed(by: .longer) == nil, "pauses step by step")
+for text in ["마침표 뒤에 짧게 쉬어 줘", "마침표에서 더 짧게 쉬어 줘", "문장 사이 쉬는 시간 줄여 줘", "문장 사이를 짧게 해 줘", "쉬는 시간 좀 줄여 줘", "끊어 읽는 시간 짧게 해 줘"] {
+    check(ReadingPlanner.gap(askedBy: text, reading: true) == .shorter && ReadingPlanner.speed(askedBy: text, reading: true) == nil && ReadingPlanner.reply(text) == nil, text)
+}
+for text in ["문장 사이 좀 더 길게 쉬어 줘", "쉬는 시간 늘려 줘"] { check(ReadingPlanner.gap(askedBy: text, reading: true) == .longer, text) }
+check(ReadingPlanner.gap(askedBy: "마침표에서 아주 짧게 쉬어 줘", reading: false) == .set(.shortest) && ReadingPlanner.gap(askedBy: "문장 사이 쉬는 시간 보통으로 해 줘", reading: false) == .set(.medium), "named outright")
+for text in ["쉬는 시간 줄여 줘", "잠깐 쉬어", "쉬는 시간이 언제야", "문장 짧게 줄여 줘", "책 읽어 줘", "빨리 읽어 줘"] { check(ReadingPlanner.gap(askedBy: text, reading: false) == nil, "not: \(text)") }
+for text in ["잠깐 쉬어", "네", "다시 읽어 줘", "조금 천천히 읽어 줘"] { check(ReadingPlanner.gap(askedBy: text, reading: true) == nil, "not while reading: \(text)") }
+check(ReadingPiece.text(next).pause(after: .text(first), pace: ReadingPace()) == 0, "within a paragraph only the sentence's own rest")
+check(ReadingPiece.text(next, opens: true).pause(after: .text(first), pace: ReadingPace()) == longRest, "a new paragraph")
+check(ReadingPiece.note(lamp, opens: true).pause(after: .text(first), pace: ReadingPace()) == longRest && ReadingPiece.text(next).pause(after: .note(lamp, opens: true), pace: ReadingPace()) == longRest, "before an explanation and after it")
+check(ReadingPiece.text(next, opens: true).pause(after: nil, pace: ReadingPace()) == 0, "none in front of the first one")
 check(read("BT|\(first)\nT|\(next)").said == [.text(first, opens: true), .text(next)], "Claude marks a new paragraph")
 
 print("Pause and end")

@@ -301,6 +301,9 @@ struct SettingsView: View {
             Picker(tr("Reading speed", "읽는 속도"), selection: $viewModel.config.readingSpeed) {
                 ForEach(ReadingSpeed.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
             }
+            Picker(tr("Pause between sentences", "문장 사이 쉬기"), selection: $viewModel.config.readingGap) {
+                ForEach(ReadingGap.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
+            }
             if viewModel.config.readingMode == .explain {
                 Picker(tr("Take pictures every", "사진 찍는 간격"), selection: $viewModel.config.readingMinutes) {
                     ForEach(ReadingPlanner.minuteChoices, id: \.self) { Text(tr("\($0) min", "\($0)분")).tag($0) }

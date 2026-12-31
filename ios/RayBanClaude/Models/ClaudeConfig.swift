@@ -99,6 +99,8 @@ struct ClaudeConfig: Codable, Equatable {
     var readingLevel: ReadingLevel = .standard
     /// Only the voice that reads the book and its explanations, not notices and not the interpretation
     var readingSpeed: ReadingSpeed = .normal
+    var readingGap: ReadingGap = .short
+    var readingPace: ReadingPace { ReadingPace(speed: readingSpeed, gap: readingGap) }
     /// Reading aloud: when the explanations come
     var readingNotes: ReadingNotes = .between
     var readingStyle: ReadingStyle {
@@ -177,7 +179,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingSpeed, readingNotes, readingMinutes, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful
+        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -364,6 +366,7 @@ extension ClaudeConfig {
         readingMode = (try? c.decodeIfPresent(ReadingMode.self, forKey: .readingMode)) ?? defaults.readingMode
         readingLevel = (try? c.decodeIfPresent(ReadingLevel.self, forKey: .readingLevel)) ?? defaults.readingLevel
         readingSpeed = (try? c.decodeIfPresent(ReadingSpeed.self, forKey: .readingSpeed)) ?? defaults.readingSpeed
+        readingGap = (try? c.decodeIfPresent(ReadingGap.self, forKey: .readingGap)) ?? defaults.readingGap
         readingNotes = (try? c.decodeIfPresent(ReadingNotes.self, forKey: .readingNotes)) ?? defaults.readingNotes
         readingMinutes = ReadingPlanner.offeredMinutes(try c.decodeIfPresent(Int.self, forKey: .readingMinutes))
         readingPhotos = ReadingPlanner.offeredPhotos(try c.decodeIfPresent(Int.self, forKey: .readingPhotos))

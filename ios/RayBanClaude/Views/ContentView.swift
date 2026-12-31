@@ -491,7 +491,7 @@ struct ContentView: View {
     private var pairingMessage: String {
         let host = viewModel.pendingPairing?.host ?? ""
         let port = viewModel.pendingPairing.map { String($0.port) } ?? ""
-        return tr("Meta Adventurer Claude will connect to \(host):\(port). Only confirm if you just scanned the QR code in your own dashboard.", "Meta Adventurer Claude가 \(host):\(port)에 연결해요. 본인 대시보드의 QR 코드를 방금 스캔한 경우에만 확인하세요.")
+        return tr("Minja will connect to \(host):\(port). Only confirm if you just scanned the QR code in your own dashboard.", "민자가 \(host):\(port)에 연결해요. 본인 대시보드의 QR 코드를 방금 스캔한 경우에만 확인하세요.")
     }
 
     private func hideNoticeLater(_ notice: String?) {

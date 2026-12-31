@@ -115,7 +115,7 @@ struct MemoryImportView: View {
                 } header: {
                     HUDLabel(tr("How it works", "사용 방법"))
                 } footer: {
-                    Text(tr("Even easier on the PC: the Claude desktop app is linked with Meta Adventurer Claude. Just say \"Transfer what you know about me to the glasses\" there – Claude writes it straight here.", "PC에서는 더 쉬워요. Claude 데스크톱 앱이 Meta Adventurer Claude와 연결되어 있으면 “나에 대해 아는 내용을 안경으로 옮겨 줘”라고 말하면 돼요."))
+                    Text(tr("Even easier on the PC: the Claude desktop app is linked with Minja. Just say \"Transfer what you know about me to the glasses\" there – Claude writes it straight here.", "PC에서는 더 쉬워요. Claude 데스크톱 앱이 민자와 연결되어 있으면 “나에 대해 아는 내용을 안경으로 옮겨 줘”라고 말하면 돼요."))
                 }
                 .hudSection()
 

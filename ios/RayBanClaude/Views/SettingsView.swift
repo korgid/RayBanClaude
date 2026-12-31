@@ -515,6 +515,13 @@ struct SettingsView: View {
                     Label(tr("Connect glasses via Meta AI", "Meta AI로 안경 연결"), systemImage: "link.circle.fill")
                 }
             }
+            Toggle(isOn: $viewModel.config.metaLaunch) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tr("Call through Meta (test)", "메타로 부르기 (시험)"))
+                    Text(tr("“Hey Meta, open the Minja app”. Works best with Meta AI set to English.", "“Hey Meta, open the Minja app”이라고 말해요. 메타 AI 언어가 영어일 때 될 가능성이 커요."))
+                        .font(.caption).foregroundStyle(Color.hudMuted)
+                }
+            }
             Button {
                 showRayBanInstructions = true
             } label: {
@@ -671,7 +678,7 @@ struct SettingsView: View {
             }
             NavigationLink(tr("License of the new voice (Supertonic 3)", "새 목소리(Supertonic 3) 라이선스")) { VoiceLicenseView() }
         } header: {
-            HUDLabel(tr("About Meta Adventurer Claude", "Meta Adventurer Claude 정보"))
+            HUDLabel(tr("About Minja", "민자 정보"))
         } footer: {
             Text(tr("Open source (MIT), fork of visionclaude. Unofficial project – not affiliated with Meta, Ray-Ban/EssilorLuxottica or Anthropic.", "오픈 소스(MIT)이며 visionclaude에서 갈라져 나온 비공식 프로젝트예요. Meta, Ray-Ban/EssilorLuxottica, Anthropic과 관계가 없어요."))
         }
@@ -838,7 +845,7 @@ struct RayBanInstructionsView: View {
                         Text(tr("Developer mode can switch itself off after firmware updates – if so, turn it on again.", "펌웨어 업데이트 뒤에는 개발자 모드가 꺼질 수 있어요. 그러면 다시 켜 주세요."))
                             .font(.caption).foregroundStyle(Color.hudMuted)
                     }
-                    Section(hud: tr("2 · Connect in Meta Adventurer Claude", "2 · Meta Adventurer Claude에서 연결")) {
+                    Section(hud: tr("2 · Connect in Minja", "2 · 민자에서 연결")) {
                         step(3, tr("Settings → \"Connect glasses via Meta AI\"", "설정 → “Meta AI로 안경 연결”"))
                         step(4, tr("In the Meta AI app tap \"Allow\" – you will land back here", "Meta AI 앱에서 “허용”을 누르면 이 앱으로 돌아와요"))
                         step(5, tr("Tap ··· at the top right, choose the glasses camera and confirm the camera permission", "오른쪽 위 ··· 버튼에서 카메라를 “Meta 안경”으로 바꾸고 카메라 권한을 확인해요"))

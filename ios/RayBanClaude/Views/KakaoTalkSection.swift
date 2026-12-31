@@ -9,7 +9,7 @@ struct KakaoTalkSection: View {
         Section {
             if sender.isLoggedIn {
                 button(tr("Send a test message", "시험 메시지 보내기"), "paperplane") {
-                    result = await sender.send(tr("Test from Meta Adventurer Claude", "Meta Adventurer Claude에서 보낸 시험 메시지예요."))
+                    result = await sender.send(tr("Test from Minja", "민자에서 보낸 시험 메시지예요."))
                 }
                 button(tr("Log out of Kakao", "카카오 로그아웃"), "rectangle.portrait.and.arrow.right") {
                     await sender.logOut()

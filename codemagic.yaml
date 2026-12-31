@@ -1,8 +1,8 @@
 # Second place to build the iPhone app, for when GitHub has no free Mac (.github/workflows/ios-build.yml does the same).
-# Result: MetaAdventurerClaude_<time>.ipa (unsigned) → install on Windows with Sideloadly. No secrets needed.
+# Result: Minja_<time>.ipa (unsigned) → install on Windows with Sideloadly. No secrets needed.
 workflows:
   ios-ipa:
-    name: Meta Adventurer Claude (IPA)
+    name: Minja (IPA)
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
@@ -58,6 +58,6 @@ workflows:
             || { grep -E -B2 -A6 "error:" build.log | head -300; exit 1; }
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/RayBanClaude.app Payload/
-          zip -qry "MetaAdventurerClaude_$STAMP.ipa" Payload
+          zip -qry "Minja_$STAMP.ipa" Payload
     artifacts:
-      - ios/MetaAdventurerClaude_*.ipa
+      - ios/Minja_*.ipa

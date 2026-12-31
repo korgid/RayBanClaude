@@ -184,6 +184,14 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Not covered: the moment before the recognition has written both words, and the Claude app holding the microphone.
 - Checks: `ios/Checks/MetaCall/main.swift`. Not tested on the iPhone.
 
+## The app is called 민자, and Meta AI may open it (branch `claude/app-name-minja`, 2026-12-31)
+- The user's decision: the app's name is "민자" instead of "Meta Adventurer Claude"; they will call it in English through Meta. `ko.lproj/InfoPlist.strings` = "민자" (iPhone, Siri), `Info.plist` = "Minja": Meta's SDK takes the name from the plain Info.plist (seen in the binary of 1.2.0: `infoDictionary`, no localized lookup). Bundle identifier, URL scheme and product name are unchanged, so settings, key and records stay. The file is called `Minja_<time>.ipa`.
+- "민자" is no longer an `INAlternativeAppName`, because it is the name itself; "안경 클로드" and "기능" stay. Not known: whether "시리야, 민자" still runs the user's shortcut of that name instead of only opening the app.
+- The app icon still says "Meta Adventurer" (the picture is the user's).
+- `MetaLaunch.swift`: "Hey Meta, open the Minja app" through Meta's experimental `VoiceInvocationsStream`; answered at once, listening starts when the app is in front (iOS allows no microphone before). Switch in Settings, on. No glasses session, microphone or camera is held. Reports of others: works sometimes, Meta advises English and "open the … app"; no report of success in Korean was found; "Minja" may be heard as "ninja".
+- Meta AI may keep the old name until the app is registered again. Do not unregister lightly: since 2026-12-09 Meta wants a verified developer account for Developer Mode, and whether a new registration still works then is not known – without it there are no pictures from the glasses.
+- Not tested on the iPhone.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request – no continuous filming; a photo only when the question needs one.

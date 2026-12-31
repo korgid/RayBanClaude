@@ -82,7 +82,7 @@ enum ReinstallReminder {
         let fireDate = expiry.addingTimeInterval(-notificationLead)
         guard fireDate > Date(), (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
         let content = UNMutableNotificationContent()
-        content.title = korean ? "Meta Adventurer Claude 재설치 알림" : "Reinstall Meta Adventurer Claude"
+        content.title = korean ? "민자 재설치 알림" : "Reinstall Minja"
         content.body = korean
             ? "내일 앱 사용 기한이 끝나요. PC의 Sideloadly로 다시 설치해 주세요."
             : "The app expires tomorrow. Reinstall it with Sideloadly on the PC."

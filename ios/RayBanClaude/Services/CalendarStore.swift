@@ -123,7 +123,7 @@ final class CalendarStore {
         }
     }
 
-    private static let deniedMessage = "No full access to the calendar. Tell the user to allow it once in the iPhone settings: 설정 → 개인정보 보호 및 보안 → 캘린더 → Meta Adventurer Claude → 전체 접근."
+    private static let deniedMessage = "No full access to the calendar. Tell the user to allow it once in the iPhone settings: 설정 → 개인정보 보호 및 보안 → 캘린더 → 민자 → 전체 접근."
 
     /// Asks the iPhone to fetch new entries from Google; it decides itself when it really does
     func refresh() {

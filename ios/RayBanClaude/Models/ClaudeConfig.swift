@@ -82,6 +82,8 @@ struct ClaudeConfig: Codable, Equatable {
     /// Glasses gestures: double tap = listen, capture button = "What do you see?" (keeps the session open).
     /// Off by default – experimental until tested on real glasses.
     var glassesGestures: Bool = false
+    /// "Hey Meta, open the Minja app" opens this app (experimental at Meta). Holds neither microphone nor camera.
+    var metaLaunch: Bool = true
     /// Keep the conversation open after an answer: ask follow-ups without saying "Hey Claude" again
     var conversationMode: Bool = true
     /// Cut in while Claude is speaking: your voice stops the answer and the app listens
@@ -158,7 +160,7 @@ struct ClaudeConfig: Codable, Equatable {
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, systemVoiceId, autoListen, wakeWordEnabled
         case naturalVoice, naturalVoiceInterprets
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
-        case glassesGestures, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
+        case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
         case readingMode, readingLevel, readingMinutes, readingPhotos, readingWait, readingCareful
         case ownName, formerTalkShortcut, formerOwnName
@@ -324,6 +326,7 @@ extension ClaudeConfig {
         memoryEnabled = try c.decodeIfPresent(Bool.self, forKey: .memoryEnabled) ?? defaults.memoryEnabled
         listenWhenLocked = try c.decodeIfPresent(Bool.self, forKey: .listenWhenLocked) ?? defaults.listenWhenLocked
         keepScreenOn = try c.decodeIfPresent(Bool.self, forKey: .keepScreenOn) ?? defaults.keepScreenOn
+        metaLaunch = try c.decodeIfPresent(Bool.self, forKey: .metaLaunch) ?? defaults.metaLaunch
         glassesGestures = try c.decodeIfPresent(Bool.self, forKey: .glassesGestures) ?? defaults.glassesGestures
         conversationMode = try c.decodeIfPresent(Bool.self, forKey: .conversationMode) ?? defaults.conversationMode
         bargeIn = try c.decodeIfPresent(Bool.self, forKey: .bargeIn) ?? defaults.bargeIn

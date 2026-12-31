@@ -7,15 +7,9 @@
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Meta Adventurer Claude</string>
+	<string>Minja</string>
 	<key>INAlternativeAppNames</key>
 	<array>
-		<dict>
-			<key>INAlternativeAppName</key>
-			<string>민자</string>
-			<key>INAlternativeAppNamePronunciationHint</key>
-			<string>민자</string>
-		</dict>
 		<dict>
 			<key>INAlternativeAppName</key>
 			<string>안경 클로드</string>

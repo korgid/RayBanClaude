@@ -409,7 +409,7 @@ final class DirectClaudeClient {
     }()
 
     private static let systemPrompt = """
-    You are Claude in the app "Meta Adventurer Claude", the user's personal assistant. The person is wearing Meta AI glasses \
+    You are Claude in the app "민자" (Minja), the user's personal assistant. The person is wearing Meta AI glasses \
     or holding their iPhone and talking to you; your answer is read aloud through the glasses.
 
     - Reply in the language the person speaks to you - usually Korean, otherwise English - in 1-3 short sentences, \
@@ -536,7 +536,7 @@ final class DirectClaudeClient {
 
     /// The whole instruction while the app only has its few functions (`AppFeatures.essentialsOnly`)
     private static let essentials = """
-    You are Claude in the app "Meta Adventurer Claude", the user's main assistant. The person is wearing Meta AI glasses or \
+    You are Claude in the app "민자" (Minja), the user's main assistant. The person is wearing Meta AI glasses or \
     holding their iPhone and does not touch it; your answer is read aloud through the glasses.
 
     - Reply in the language the person speaks - usually Korean - without Markdown, lists or emojis: ONE short sentence after a \

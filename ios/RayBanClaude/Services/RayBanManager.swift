@@ -1171,7 +1171,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         apply(DeviceState(linkState: device.linkState, batteryLevel: device.batteryLevel, hingeState: device.hingeState))
         switch device.compatibility() {
         case .deviceUpdateRequired: updateHint = tr("Glasses update required: open the Meta AI app and update the firmware.", "안경 업데이트가 필요해요: Meta AI 앱을 열어 펌웨어를 업데이트하세요.")
-        case .sdkUpdateRequired: updateHint = tr("This app version is too old for the glasses firmware – please update Meta Adventurer Claude.", "이 앱 버전이 안경 펌웨어보다 오래됐어요 – Meta Adventurer Claude를 새로 설치해 주세요.")
+        case .sdkUpdateRequired: updateHint = tr("This app version is too old for the glasses firmware – please update Minja.", "이 앱 버전이 안경 펌웨어보다 오래됐어요 – 민자를 새로 설치해 주세요.")
         default: updateHint = nil
         }
         device.addDeviceStateListener { [weak self] state in
@@ -1221,7 +1221,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         case .batteryCritical: return tr("Glasses battery almost empty – please charge.", "안경 배터리가 거의 없어요 – 충전해 주세요.")
         case .peakPowerShutdown: return tr("Glasses shut down due to a power spike – wait a moment.", "전력 급증으로 안경이 꺼졌어요 – 잠시 기다려 주세요.")
         case .datAppOnTheGlassesUpdateRequired: return tr("Update needed on the glasses – the Meta AI app will open.", "안경에 업데이트가 필요해요 – Meta AI 앱이 열려요.")
-        case .insufficientSDKVersion: return tr("This app version is too old for the glasses – please update Meta Adventurer Claude.", "이 앱 버전이 안경보다 오래됐어요 – Meta Adventurer Claude를 새로 설치해 주세요.")
+        case .insufficientSDKVersion: return tr("This app version is too old for the glasses – please update Minja.", "이 앱 버전이 안경보다 오래됐어요 – 민자를 새로 설치해 주세요.")
         case .dwaUnavailable, .dwaOutOfStuRange: return tr("Glasses software reports a problem – open the Meta AI app and update the glasses.", "안경 소프트웨어에 문제가 있어요 – Meta AI 앱을 열어 안경을 업데이트하세요.")
         default: return tr("Glasses session failed: \(error.localizedDescription)", "안경 연결에 실패했어요: \(error.localizedDescription)")
         }

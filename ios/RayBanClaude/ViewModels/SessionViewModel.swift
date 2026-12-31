@@ -64,6 +64,7 @@ final class SessionViewModel: ObservableObject {
             if !DemoMode.isActive { config.save() }
             if config.wakeWordEnabled != oldValue.wakeWordEnabled, state == .idle || state == .standby { goIdle() }
             if config.memoryEnabled != oldValue.memoryEnabled { syncMemory() }
+            if config.metaLaunch != oldValue.metaLaunch, !DemoMode.isActive { metaLaunch.follow(enabled: config.metaLaunch) }
             if config.speechLanguage != oldValue.speechLanguage, !DemoMode.isActive { refreshReinstallReminder() }
         }
     }
@@ -88,6 +89,7 @@ final class SessionViewModel: ObservableObject {
     let modeManager = ModeManager()
     let bridge: ClaudeBridge
     let speechManager = SpeechManager()
+    private let metaLaunch = MetaLaunch()
     let cameraManager = CameraManager()
     let rayBanManager = RayBanManager()
     let phoneActions = PhoneActionHandler()
@@ -275,6 +277,11 @@ final class SessionViewModel: ObservableObject {
             loadDemo()
         } else {
             rayBanManager.startMonitoringRegistration()
+            metaLaunch.onLaunch = { [weak self] in self?.calledByMeta() }
+            metaLaunch.onNote = { [weak self] reason in
+                self?.transcript.append(TranscriptMessage(role: .system, text: tr("👓 “Hey Meta” channel: \(reason)", "👓 메타 호출 연결: \(reason)")))
+            }
+            metaLaunch.follow(enabled: config.metaLaunch)
             startMusicWatch()
             // The glasses take priority: if paired, they are the camera (iPhone only as a fallback)
             if rayBanManager.isRegistered { activeFrameSource = .rayBan }
@@ -2163,6 +2170,35 @@ final class SessionViewModel: ObservableObject {
     // MARK: - Shortcut ("듣기 시작": Action button, Back Tap, Siri)
 
     /// Start listening right away, without the wake word – for noisy places where "AI 클로드" is not heard.
+    /// "Hey Meta, open the Minja app". Meta AI brings the app to the front around the same moment; until then iOS lets no
+    /// app switch the microphone on, so a call with a locked iPhone waits for the unlocking, but not for long.
+    private func calledByMeta() {
+        transcript.append(TranscriptMessage(role: .system, text: tr("👓 Called through Meta.", "👓 메타를 통해 부르셨어요.")))
+        metaCallTask?.cancel()
+        metaCallTask = Task { [weak self] in
+            let deadline = Date().addingTimeInterval(Self.metaCallPatience)
+            while UIApplication.shared.applicationState != .active, Date() < deadline, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: Self.metaCallStep)
+            }
+            guard !Task.isCancelled, let self else { return }
+            guard UIApplication.shared.applicationState == .active else {
+                self.transcript.append(TranscriptMessage(role: .system, text: tr("👓 The iPhone was locked or another app was in front, so I could not listen.",
+                                                                                 "👓 아이폰이 잠겨 있거나 다른 앱이 앞에 있어서 듣지 못했어요.")))
+                return
+            }
+            // Meta AI finishes its own turn first and gives the glasses' microphone back
+            try? await Task.sleep(nanoseconds: Self.metaCallSettle)
+            // In a call, or already listening: nothing to start
+            guard !Task.isCancelled, !self.callWatch.inProgress, !self.speechManager.isTakingCommand else { return }
+            self.listenFromShortcut()
+        }
+    }
+
+    private var metaCallTask: Task<Void, Never>?
+    private static let metaCallPatience: TimeInterval = 30
+    private static let metaCallStep: UInt64 = 200_000_000
+    private static let metaCallSettle: UInt64 = 600_000_000
+
     func listenFromShortcut() {
         // The shortcut that should open Claude was made for this app: do not run in a circle
         if handoffCameBack(.listening) { return }

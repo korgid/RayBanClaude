@@ -100,6 +100,8 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl ui "$UDID" appearance light
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
+          app=ios/build/Build/Products/Debug-iphonesimulator/RayBanClaude.app
+          echo "Name for Meta: $(plutil -extract CFBundleDisplayName raw "$app/Info.plist"), on the iPhone: $(plutil -extract CFBundleDisplayName raw "$app/ko.lproj/InfoPlist.strings")"
           xcrun simctl install "$UDID" ios/build/Build/Products/Debug-iphonesimulator/RayBanClaude.app
 
       - name: Take screenshots

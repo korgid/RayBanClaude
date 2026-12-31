@@ -43,7 +43,7 @@ struct SideMenu: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(verbatim: "Adventurer")
+            Text(verbatim: "민자")
                 .font(.system(size: 28, weight: .bold, design: .serif))
                 .foregroundStyle(Color.hudInk)
                 .frame(maxWidth: .infinity, alignment: .leading)

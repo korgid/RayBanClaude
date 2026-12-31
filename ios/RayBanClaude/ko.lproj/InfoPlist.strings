@@ -1,0 +1,2 @@
+/* The name on the iPhone. Info.plist keeps "Minja": Meta's SDK reads that one, and it is what is said to Meta AI in English. */
+"CFBundleDisplayName" = "민자";

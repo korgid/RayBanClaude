@@ -124,7 +124,7 @@ final class InboxStore: ObservableObject {
 
     func listing() -> String {
         guard isAllowed else {
-            return "No access to Reminders, so nothing from the Claude app can be read. Tell the user to allow it once: 설정 → 개인정보 보호 및 보안 → 미리 알림 → Meta Adventurer Claude."
+            return "No access to Reminders, so nothing from the Claude app can be read. Tell the user to allow it once: 설정 → 개인정보 보호 및 보안 → 미리 알림 → 민자."
         }
         listed = places
         return InboxPlanner.listing(items, places: listed)

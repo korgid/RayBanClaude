@@ -37,10 +37,8 @@ enum ReadingRecord {
         guard let first = pages.first, let last = pages.last else { return "" }
         return first == last ? "\(first)쪽" : "\(first)~\(last)쪽"
     }
-    /// - Parameter picture: the glasses deliver HEIC in full resolution and JPEG out of the stream; under the wrong name nothing opens it
-    static func pictureName(_ number: Int, of reading: String, picture: Data = Data()) -> String {
-        "\(reading) 사진 \(number < 10 ? "0" : "")\(number).\(picture.dropFirst(4).starts(with: Array("ftyp".utf8)) ? "heic" : "jpg")"
-    }
+    /// Pictures of the book are not kept any more (user, 2027-01-01). Those kept earlier stay on the iPhone and are not sent anywhere
+    static func isPicture(_ file: String) -> Bool { [".jpg", ".heic"].contains { file.lowercased().hasSuffix($0) } }
     static func noteName(of reading: String) -> String { "\(reading) 노트.txt" }
 
     /// Written anew after every round, so that an app that was ended loses nothing

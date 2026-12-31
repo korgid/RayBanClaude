@@ -3,6 +3,9 @@ import SwiftUI
 /// Opened by the button "촬영", closed by the shutter: the only place where the iPhone's camera is seen
 struct BookCameraView: View {
     let onPicture: (Data) -> Void
+    /// Closed without a picture; true = by itself, because the camera is what empties the battery fastest
+    let onClose: (Bool) -> Void
+    private static let patience: UInt64 = 60_000_000_000
     @StateObject private var camera = BookCamera()
     @Environment(\.dismiss) private var dismiss
     @State private var hasFailed = false
@@ -14,7 +17,7 @@ struct BookCameraView: View {
             VStack(spacing: 16) {
                 HStack {
                     Spacer()
-                    Button { dismiss() } label: {
+                    Button { onClose(false) } label: {
                         Image(systemName: "xmark").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 44, height: 44).background(.black.opacity(0.5), in: Circle())
                     }
@@ -44,6 +47,12 @@ struct BookCameraView: View {
             .padding(20)
         }
         .task { await camera.start() }
+        .task {
+            repeat {
+                do { try await Task.sleep(nanoseconds: Self.patience) } catch { return }
+            } while camera.state == .shooting
+            onClose(true)
+        }
         .onDisappear { camera.stop() }
     }
 

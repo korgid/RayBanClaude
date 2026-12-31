@@ -27,7 +27,7 @@ struct ContentView: View {
                     .ignoresSafeArea()
             }
             .sheet(item: $page) { pageView($0) }
-            .fullScreenCover(isPresented: $viewModel.wantsBookCamera) { BookCameraView { viewModel.bookPhotographed($0) } }
+            .fullScreenCover(isPresented: $viewModel.wantsBookCamera) { BookCameraView(onPicture: { viewModel.bookPhotographed($0) }, onClose: { viewModel.bookCameraClosed(byItself: $0) }) }
             .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
                           maxSelectionCount: SessionViewModel.maxAttachedPhotos, matching: .images)
             .onChange(of: pickedPhotos) { _, items in attach(items) }
@@ -312,7 +312,7 @@ struct ContentView: View {
         case .playlists:
             sheetPage { YouTubePlaylistsView(playlists: .shared) }
         case .readings:
-            sheetPage { ReadingRecordsView(isReading: viewModel.reading != nil) }
+            sheetPage { ReadingRecordsView(viewModel: viewModel) }
         }
     }
 
@@ -636,6 +636,7 @@ struct ContentView: View {
                      ? tr("Reading paused", "독서 잠시 멈춤")
                      : viewModel.config.readingMode != .explain
                         ? tr(viewModel.config.readingStyle.english, viewModel.config.readingStyle.korean)
+                        : viewModel.config.readingDelay == ReadingPlanner.onRequest ? tr("Reading · say “explain” · \(reading.explanations) explained", "독서 중 · “설명해 줘”라고 할 때 설명 · 설명 \(reading.explanations)개")
                         : reading.isByHand ? tr("Reading · iPhone camera · \(reading.explanations) explained", "독서 중 · 아이폰으로 촬영 · 설명 \(reading.explanations)개")
                         : tr("Reading · \(photos) picture(s) every \(minutes) min · \(reading.explanations) explained",
                           "독서 중 · \(minutes)분마다 \(photos)장 · 설명 \(reading.explanations)개"))
@@ -653,6 +654,12 @@ struct ContentView: View {
                     Spacer()
                 }
             }
+            if let waits = viewModel.readingWaits {
+                Text(waits)
+                    .font(.hudMono(11))
+                    .foregroundStyle(Color.hudInk)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let share = viewModel.readingLegibility {
                 Text(tr("Legible (estimate): \(share)", "인식률(추정) · \(share)"))
                     .font(.hudMono(11))
@@ -664,8 +671,7 @@ struct ContentView: View {
                 readingButton(reading.isByHand ? "camera" : "doc.text.viewfinder", reading.isByHand ? tr("Take picture", "촬영") : tr("Analyze page", "페이지 분석")) { viewModel.analyzePage() }
                     .disabled(viewModel.takesPictures)
                 readingButton("lightbulb", tr("Explain", "설명 시작")) { viewModel.explainNow() }
-                readingButton("arrow.counterclockwise", tr("Read again", "다시 읽기")) { viewModel.movePage(to: 0) }
-                    .disabled(viewModel.takesPictures || (viewModel.pagePlace?.step ?? 0) == 0)
+                readingButton("arrow.counterclockwise", tr("Read again", "다시 읽기")) { viewModel.readAgain() }
             }
         }
         .padding(.horizontal, 14)

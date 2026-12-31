@@ -34,6 +34,11 @@ final class RecordPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var file: URL?
     @Published private(set) var isPlaying = false
     @Published private(set) var time: TimeInterval = 0
+    /// The file that could not be opened
+    @Published private(set) var failed: URL?
+    /// A book is being read: it is told when a record plays, and the sound stays the way the reading needs it
+    var isReading: () -> Bool = { false }
+    var onPlays: (Bool) -> Void = { _ in }
     private var player: AVAudioPlayer?
     private var clock: Timer?
 
@@ -50,7 +55,11 @@ final class RecordPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             return
         }
         stop()
-        guard let made = try? AVAudioPlayer(contentsOf: url) else { return }
+        failed = nil
+        guard let made = try? AVAudioPlayer(contentsOf: url), made.duration > 0 else {
+            failed = url
+            return
+        }
         made.delegate = self
         player = made
         file = url
@@ -75,8 +84,12 @@ final class RecordPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     private func start(_ player: AVAudioPlayer) {
         // Playback only: full sound on the glasses, no microphone, Meta stays free
-        if !AudioSessionManager.shared.quiet { AudioSessionManager.shared.enterQuiet() }
-        guard player.play() else { return rest() }
+        onPlays(true)
+        if !isReading(), !AudioSessionManager.shared.quiet { AudioSessionManager.shared.enterQuiet() }
+        guard player.play() else {
+            failed = player.url
+            return rest()
+        }
         isPlaying = true
         clock = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -92,7 +105,9 @@ final class RecordPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         clock?.invalidate()
         clock = nil
         isPlaying = false
-        AudioSessionManager.shared.deactivate()
+        let goesOn = isReading()
+        onPlays(false)
+        if !goesOn { AudioSessionManager.shared.deactivate() }
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
@@ -108,8 +123,6 @@ final class RecordPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
 struct RecordRow: View {
     let file: URL
     let title: String
-    /// A book is being read right now and has the sound
-    let isBlocked: Bool
     @ObservedObject var player: RecordPlayer
     @State private var held: TimeInterval?
 
@@ -123,9 +136,12 @@ struct RecordRow: View {
                 Button { player.toggle(file) } label: {
                     Label(title, systemImage: isOpen && player.isPlaying ? "pause.circle.fill" : "play.circle")
                 }
-                .disabled(isBlocked)
                 Spacer()
                 ShareLink(item: file) { Image(systemName: "square.and.arrow.up") }.labelStyle(.iconOnly)
+            }
+            if player.failed == file {
+                Text(tr("This sound cannot be played. It may still be being written.", "이 소리는 지금 열 수 없어요. 아직 저장하는 중일 수 있으니 잠시 뒤에 다시 눌러 주세요."))
+                    .font(.footnote).foregroundStyle(Color.hudBad)
             }
             if isOpen {
                 Slider(value: Binding(get: { min(shown, player.length) }, set: { held = $0 }), in: 0...max(player.length, 1)) { isMoving in

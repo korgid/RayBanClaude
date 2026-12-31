@@ -156,7 +156,7 @@ final class GoogleDriveStore: NSObject, ObservableObject, ASWebAuthenticationPre
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
         return folders.sorted { $0.path < $1.path }.flatMap { folder -> [(String, URL, String)] in
             let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)) ?? []
-            return files.sorted { $0.path < $1.path }.map { file in
+            return files.filter { !ReadingRecord.isPicture($0.lastPathComponent) }.sorted { $0.path < $1.path }.map { file in
                 let values = try? file.resourceValues(forKeys: keys)
                 return ("\(folder.lastPathComponent)/\(file.lastPathComponent)", file, "\(values?.fileSize ?? 0) \(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)")
             }

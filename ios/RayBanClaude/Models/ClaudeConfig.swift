@@ -136,8 +136,6 @@ struct ClaudeConfig: Codable, Equatable {
     var readingCompresses: Bool = false
     /// Shadows are taken off the page before it is read
     var readingEvensLight: Bool = true
-    /// The pictures are kept with sound and notes
-    var readingKeepsPictures: Bool = true
     /// The iPhone's microphone hears on while a book is read or explained, and what is said is done
     var readingHears: Bool = true
     /// Sound and notes of a reading are kept as files
@@ -205,7 +203,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingKeepsPictures, readingHears, readingPlaceRest, readingNoteSpeed, readingFields, readingGist
+        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingPlaceRest, readingNoteSpeed, readingFields, readingGist
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -288,6 +286,18 @@ struct ClaudeConfig: Codable, Equatable {
         KeychainStore.set(elevenLabsAPIKey, for: .elevenLabsAPIKey)
         KeychainStore.set(anthropicAPIKey, for: .anthropicAPIKey)
         KeychainStore.set(kakaoNativeKey, for: .kakaoNativeKey)
+    }
+
+    /// Changed in Settings on a copy: only what was changed there replaces the running values
+    func taking(changesFrom base: ClaudeConfig, to draft: ClaudeConfig) -> ClaudeConfig {
+        guard var merged = ThreeWay.merged(draft: draft, base: base, live: self) else { return draft }
+        // Secrets are not part of what is written as JSON
+        func secret(_ path: KeyPath<ClaudeConfig, String>) -> String { draft[keyPath: path] == base[keyPath: path] ? self[keyPath: path] : draft[keyPath: path] }
+        merged.channelToken = secret(\.channelToken)
+        merged.elevenLabsAPIKey = secret(\.elevenLabsAPIKey)
+        merged.anthropicAPIKey = secret(\.anthropicAPIKey)
+        merged.kakaoNativeKey = secret(\.kakaoNativeKey)
+        return merged
     }
 
     private static let sonnetDefaultKey = "sonnetDefaultApplied"
@@ -411,7 +421,6 @@ extension ClaudeConfig {
         readingCompresses = try c.decodeIfPresent(Bool.self, forKey: .readingCompresses) ?? defaults.readingCompresses
         readingEvensLight = try c.decodeIfPresent(Bool.self, forKey: .readingEvensLight) ?? defaults.readingEvensLight
         readingHears = try c.decodeIfPresent(Bool.self, forKey: .readingHears) ?? defaults.readingHears
-        readingKeepsPictures = try c.decodeIfPresent(Bool.self, forKey: .readingKeepsPictures) ?? defaults.readingKeepsPictures
         lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes
         darkFromMinutes = try c.decodeIfPresent(Int.self, forKey: .darkFromMinutes) ?? defaults.darkFromMinutes
     }

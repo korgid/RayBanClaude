@@ -162,32 +162,67 @@ enum ReadingStyle: String, CaseIterable, Identifiable {
     }
 }
 
-/// Where an explained word stands, counted on its page
+/// Where an explained word stands: the printed line, counted from the nearer end of the page (user, 2027-01-01: "문장을 단락으로
+/// 설명하지말고 위에서 몇번째 줄 아래에서 몇번째 줄로"). What counts is the running text with the headings between the paragraphs;
+/// page number, running title, footnotes and headings in the margin do not
 struct ReadingPlace: Equatable {
     enum Page: Equatable { case left, right }
     var page: Page?
     /// As it is printed in the book
     var number: Int?
-    /// 0 = a heading
-    var paragraph = 1
-    /// nil: the paragraph is known, the sentence is not
-    var sentence: Int?
+    /// Counted from the top, 1 = the first line of text; nil = not known
+    var line: Int?
+    /// Lines of text on this page; nil until the page is read to its end
+    var lines: Int?
+    /// The top of the page is not on the picture: only the lines below can be counted
+    var misses: Set<ReadingEdge> = []
+    /// How the sentences before and after it begin
+    var before: String?
+    var after: String?
 
-    private static let ordinals = ["첫", "둘째", "셋째", "넷째", "다섯째", "여섯째", "일곱째", "여덟째", "아홉째", "열째"]
-    private static func ordinal(_ number: Int) -> String { ordinals.indices.contains(number - 1) ? ordinals[number - 1] : "\(number)번째" }
-
-    var spoken: String {
-        guard paragraph > 0 else { return "제목" }
-        return "\(Self.ordinal(paragraph)) 문단" + (sentence.map { " \(Self.ordinal($0)) 문장" } ?? "")
+    /// What comes to light only later (the end of the page, the next sentence) does not make it another place
+    static func == (one: ReadingPlace, other: ReadingPlace) -> Bool {
+        one.page == other.page && one.number == other.number && one.line == other.line
     }
 
-    /// A comma, so that paragraph and sentence are heard apart
-    var spokenSlowly: String { spoken.replacingOccurrences(of: "문단 ", with: "문단, ") }
+    private static let ordinals = ["첫", "두", "세", "네", "다섯", "여섯", "일곱", "여덟", "아홉", "열", "열한", "열두", "열세", "열네", "열다섯", "열여섯", "열일곱", "열여덟", "열아홉", "스무"]
+    private static func ordinal(_ number: Int) -> String { (ordinals.indices.contains(number - 1) ? ordinals[number - 1] : "\(number)") + " 번째" }
+
+    /// "위에서 다섯 번째 줄", "아래에서 세 번째 줄"; the last one is "맨 아래 줄"
+    var counted: String? {
+        guard let line, line > 0 else { return nil }
+        let lines = misses.contains(.bottom) ? nil : self.lines
+        if misses.contains(.top) || misses.contains(.covered) {
+            guard !misses.contains(.covered), let lines, lines >= line else { return nil }
+            return line == lines ? "맨 아래 줄" : "아래에서 \(Self.ordinal(lines - line + 1)) 줄"
+        }
+        guard let lines, lines >= line, lines - line + 1 < line else { return line == 1 ? "맨 위 줄" : "위에서 \(Self.ordinal(line)) 줄" }
+        return line == lines ? "맨 아래 줄" : "아래에서 \(Self.ordinal(lines - line + 1)) 줄"
+    }
+
+    /// "167쪽 위에서 다섯 번째 줄"
+    var spoken: String? {
+        counted.map { (Self.name(page, number).map { $0 + " " } ?? "") + $0 }
+    }
+
+    /// "앞 문장은 ‘그는 이미’, 뒤 문장은 ‘그러나 만일’로 시작해요."
+    var neighbours: String? {
+        let parts = [before.map { "앞 문장은 ‘\($0)’" }, after.map { "뒤 문장은 ‘\($0)’" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ") + "로 시작해요."
+    }
 
     /// "160쪽" (user, 2027-01-01: always the number in the book); only without one the side
     static func name(_ page: Page?, _ number: Int?) -> String? { number.map { "\($0)쪽" } ?? page.map { $0 == .left ? "왼쪽" : "오른쪽" } }
 
-    var written: String { (Self.name(page, number).map { $0 + " " } ?? "") + spoken }
+    var written: String? {
+        spoken.map { $0 + (before.map { " · 앞 ‘\($0) …’" } ?? "") + (after.map { " · 뒤 ‘\($0) …’" } ?? "") }
+    }
+
+    /// The first two words are enough to find a sentence with the eyes
+    static func start(of sentence: String) -> String? {
+        let words = sentence.split(separator: " ").prefix(2).joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: " \"'“”‘’.,…"))
+        return words.isEmpty ? nil : words
+    }
 }
 
 /// What reading is to improve (user, 2026-12-31: "문해력 독해력 문법 맞춤법 지식등을 두루 향상"). Each can be switched off in Settings
@@ -270,12 +305,13 @@ struct ReadingNote: Equatable {
     /// - Parameter last: the place named before; the same sentence is not described twice
     /// - Returns: nil when the place is not known. What follows after the pause is the explanation alone
     func lead(after last: ReadingPlace?) -> String? {
-        guard let place, kind != .gist, kind != .question else { return nil }
-        let there = place == last && place.sentence != nil ? "같은 문장" : place.spokenSlowly
+        guard let place, let counted = place.spoken, kind != .gist, kind != .question else { return nil }
+        let there = place == last ? "같은 줄" : counted
+        let around = place == last ? "" : place.neighbours.map { " " + $0 } ?? ""
         switch kind {
-        case .word, .language, .knowledge: return "\(there), \(term)."
-        case .correction: return "\(there), “\(term)”로 시작하는 문장은 고쳐 읽었어요."
-        default: return "\(there), “\(term)”로 시작하는 문장이에요."
+        case .word, .language, .knowledge: return "\(there), \(term)." + around
+        case .correction: return "\(there), “\(term)”로 시작하는 문장은 고쳐 읽었어요." + around
+        default: return "\(there), “\(term)”로 시작하는 문장이에요." + around
         }
     }
 
@@ -289,14 +325,14 @@ struct ReadingNote: Equatable {
     }
 
     /// For the note that is kept
-    var kept: String { place.map { "(\($0.written)) " + shown } ?? shown }
+    var kept: String { place?.written.map { "(\($0)) " + shown } ?? shown }
 
     var spoken: String {
         switch kind {
         case .word, .knowledge: return "\(term). \(explanation)"
         case .language: return "‘\(term)’, 우리말 규칙이에요. \(explanation)"
         case .sentence: return "“\(term)” 이 문장은요, \(explanation)"
-        case .correction: return (place.map { "\($0.spokenSlowly)은 고쳐 읽었어요." } ?? "“\(term)”로 시작하는 문장은 고치면 더 잘 읽혀요.") + " \(change) \(explanation)"
+        case .correction: return (place?.spoken.map { "\($0)에서 시작하는 문장은 고쳐 읽었어요." } ?? "“\(term)”로 시작하는 문장은 고치면 더 잘 읽혀요.") + " \(change) \(explanation)"
         case .gist: return (term == Self.chapter ? "이 장을 정리할게요. " : "\(pageName)을 정리할게요. ") + explanation
         case .question: return "생각해 볼 물음이에요. " + explanation
         }
@@ -445,6 +481,16 @@ enum ReadingPlanner {
         matches(compact(text), "^(민자야)?(이제|지금|여기|여기까지)?(이쪽|이페이지|[0-9]+쪽)?설명(을|좀)?(시작|시작해|시작해줘|시작해주세요|시작하자|읽어|읽어줘|들려줘)(요)?$")
     }
 
+    /// "설명해 줘" while a book is read: the same (user, 2027-01-01: "설명해줘라고 말하면 아이폰이 듣고 해주는 거").
+    /// Without a book it is an ordinary question to Claude, so it is asked for only during a reading
+    /// - Parameter silent: "설명만": nothing is read aloud that "이 문장" could mean, so that is the page, too
+    /// (examples: 설명해줘 and 이쪽설명좀해주세요, https://regex101.com)
+    static func asksToExplain(_ text: String, silent: Bool) -> Bool {
+        let words = compact(text)
+        let what = silent ? "(이쪽|이페이지|여기|이거|이것|이부분|이문장|이단어|이말|[0-9]+쪽)?(도|를|을|좀)?" : "(이쪽|이페이지|여기|[0-9]+쪽)?(도|를|을|좀)?"
+        return asksToExplainNow(text) || matches(words, "^(민자야)?(이제|지금|그럼)?\(what)설명(을|좀)?(해|해줘|해줘봐|해주세요|해주실래|해줄래|해봐|부탁해|부탁해요|부탁합니다)(요)?$")
+    }
+
     /// For "설명 시작": explanations that wait for what was read or is being read; there are none = those of this page once more
     /// - Parameters:
     ///   - read: said already on this page
@@ -459,7 +505,7 @@ enum ReadingPlanner {
 
     /// One of the reading's own commands, said into the reading
     static func isCommand(_ text: String) -> Bool {
-        asksToExplainNow(text) || asksToGoOn(text) || asksToPhotograph(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil || noteSpeed(askedBy: text, reading: true) != nil
+        asksToExplain(text, silent: false) || delay(askedBy: text) != nil || asksToGoOn(text) || asksToPhotograph(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil || noteSpeed(askedBy: text, reading: true) != nil
             || gap(askedBy: text, reading: true) != nil || style(askedBy: text, reading: true) != nil || level(askedBy: text) != nil
             || wait(askedBy: text, reading: true) != nil
     }
@@ -610,14 +656,21 @@ enum ReadingPlanner {
 
     /// "설명만": so many minutes to read before what was photographed is explained (user, 2027-01-01); 0 = at once
     static let delayChoices = [0, 1, 2, 3, 5, 7, 10, 15, 20]
-    /// Never longer than the time to the next picture
-    static func delayChoices(within minutes: Int) -> [Int] { delayChoices.filter { $0 <= minutes } }
-    static func offeredDelay(_ stored: Int?) -> Int { stored.flatMap { delayChoices.contains($0) ? $0 : nil } ?? 0 }
+    /// "내가 원할 때" (user, 2027-01-01): nothing is explained before "설명해 줘"
+    static let onRequest = -1
+    static let offeredDelays = delayChoices + [onRequest]
+    static func offeredDelay(_ stored: Int?) -> Int { stored.flatMap { offeredDelays.contains($0) ? $0 : nil } ?? 0 }
+    /// When a page that was photographed at this moment is explained; nil = when the user asks for it
+    static func due(photographedAt: Date, delay: Int) -> Date? { delay == onRequest ? nil : photographedAt.addingTimeInterval(TimeInterval(delay * 60)) }
+    /// Minutes between two pictures: when only what was asked for is explained, the glasses take none by themselves
+    static let never = 60 * 24 * 365
 
     /// "3분 뒤에 설명해 줘", "바로 설명해 줘" (examples: 3분뒤에설명해줘 and 바로설명해줘, https://regex101.com)
-    /// - Returns: minutes, brought to the nearest one that is offered
+    /// "내가 원할 때 설명해 줘", "말할 때만 설명해 줘" (example: 내가원할때만설명해줘, https://regex101.com)
+    /// - Returns: minutes, brought to the nearest one that is offered, or `onRequest`
     static func delay(askedBy text: String) -> Int? {
         let words = compact(text)
+        if matches(words, "^(민자야)?(이제|앞으로)?(내가|제가)?(원할때|필요할때|말할때|부를때|부탁할때|물어볼때|설명해줘라고할때|말하면|부르면)(만)?(설명)(해|해줘|해주세요|하게해줘|으로바꿔줘)?(요)?$") { return onRequest }
         if matches(words, "^(민자야)?(이제)?(독서|책)?(바로|곧바로|지금|즉시|찍고바로|찍자마자)설명(해|해줘|해주세요|시작)?(요)?$") { return 0 }
         guard matches(words, "^(민자야)?(이제)?(독서|책)?(찍고)?([0-9]+|[일이삼사오육칠팔구십]+)분(뒤|뒤에|후|후에|있다가|지나서)(에)?설명(해|해줘|해주세요|하게해줘|으로바꿔줘)?(요)?$"),
               let end = words.firstIndex(of: "분") else { return nil }
@@ -683,7 +736,7 @@ enum ReadingPlanner {
 
     /// Reads small print well / costs about a twentieth of it
     static func model(careful: Bool) -> String { careful ? "claude-sonnet-5-6" : "claude-haiku-5-5" }
-    static let maxTokens = 4000
+    static let maxTokens = 6000
     /// Two or four full pages, word for word
     static let maxTokensAloud = 8000
 
@@ -719,6 +772,19 @@ enum ReadingPlanner {
         """
     }
 
+    private static let lineList = """
+        Z|left|1|the first two or three words of the first printed line of the left page
+        Z|left|2|those of the second line, and so on for every line, then Z|right|1| and so on for the right page; with only one page open, left
+        """
+    private static let placeLine = "@|left|7|the first words of line 7|the first two words of the sentence before|the first two words of the sentence after: directly behind every W, S, L, K and E line"
+    private static let placeRules = """
+        - Count only the lines of the running text and the headings between the paragraphs. Not counted, and without a Z line: page number, running title, \
+        footnotes, headings in the margin beside the text, lines that are not on the photo.
+        - Every printed line has its own Z line, also a short last line of a paragraph and one that is hard to read; then ? instead of the words. Go down \
+        the page line by line and leave none out: the number is what the reader counts to.
+        - @ names the page and the number of the Z line in which the explained word stands, or in which the sentence begins. ? for a sentence before or after that is not on the photo.
+        """
+
     private static let correctionLine = "E|the sentence as it is printed|the corrected sentence|one short sentence: what is wrong with it"
 
     private static let correctionRules = """
@@ -750,8 +816,15 @@ enum ReadingPlanner {
 
         Answer with one line for each, nothing else, no numbering and no Markdown:
         N|118|119: always the very first line, the page numbers printed on the left and the right page, ? for one that you cannot see; N|118 when only one page is open
+        C|left|bottom: only when running text of a page is missing on every photo. First the page (left, right or both), then where it is missing: \
+        bottom, top, left, right (it goes on beyond that edge of the photo) or covered (a hand or an object lies on the text); several with commas
+        \(lineList)
         \(explanationLines(fields))
         \(correctionLine)\(gist ? "\nG|page|what the author says on these pages\nQ|chapter|a question to think about" : "")
+        \(placeLine)
+
+        Where it stands (Z and @), so that the reader finds the place with their own eyes:
+        \(placeRules)
 
         Broken sentences (E):
         \(correctionRules)
@@ -793,6 +866,9 @@ enum ReadingPlanner {
         - Word for word as printed: no summary, no modernizing, no comment. The only exception is a broken sentence, see E: there the T line has \
         the corrected sentence and the E line behind it the printed one. Printed lines are joined; a word divided \
         at the end of a line is written as one word. A sentence that goes on across the two pages is written as one, on the left page.
+        - Mark every printed line end inside of a T, BT or HT line with \(lineEnd), at exactly the place where the line ends in the book, also inside of a word \
+        (떨\(lineEnd)어졌다) and behind the last letter of a line with which the T line ends. As many \(lineEnd) as there are printed lines: they are counted, so that the \
+        listener can be told in which line something stands. They are not read out.
         - Before you begin, go around both pages: are the first and the last line of the running text there, and the beginning and the end of \
         the lines? If not, a C line. No C line for a missing margin, a heading in it, page number, running title or footnote, and none for the fold.
         - A page that is cut off (C line): write what can be seen, also the beginning of its last sentence, and never join \
@@ -893,12 +969,27 @@ enum ReadingPlanner {
     }
 
     static let unreadMark = "[?]"
+    /// In front of a page that begins in the middle of a word
+    static let wordGoesOn = "~"
+
+    /// The sentence that was cut off by the end of a page, as a whole
+    static func joined(_ end: String, _ text: String, completesWord: Bool) -> String {
+        // Written out from its beginning already
+        compact(text).hasPrefix(compact(end)) ? text : end + (completesWord ? "" : " ") + text
+    }
+
+    /// Where a printed line ends
+    static let lineEnd = "⏎"
 
     /// - Parameter last: the last sentences that were read aloud
-    static func aloudQuestion(photos: Int, folds: Int = 0, coarse: Bool, explained: [String], last: [String], balance: String = "") -> String {
+    static func aloudQuestion(photos: Int, folds: Int = 0, coarse: Bool, explained: [String], last: [String], openEnd: String? = nil, balance: String = "") -> String {
         var text = question(photos: photos, folds: folds, coarse: coarse, explained: explained, balance: balance)
         text += last.isEmpty ? "" : "\n" + earlier(last)
         if !last.isEmpty { text += "The reading aloud stopped after: \(String(last.joined(separator: " ").suffix(placeLetters)))" }
+        if let openEnd {
+            text += "\nIts last sentence was cut off by the end of the page: «\(openEnd)». When the text goes on from there, the first line is a T line, not BT, and holds only what stands on the new page; "
+                + "write \(wordGoesOn) directly in front of it when its first letters complete the last word of that sentence."
+        }
         return text
     }
 
@@ -939,9 +1030,30 @@ enum ReadingPlanner {
     static func answer(_ text: String, explained: [String]) -> Answer {
         var known = Set(explained.map(compact))
         var repeated = false
-        let notes: [ReadingNote] = text.split(whereSeparator: \.isNewline).compactMap { line in
-            guard let note = note(String(line)) else { return nil }
-            guard known.insert(compact(note.key)).inserted else { repeated = true; return nil }
+        var lines = PrintedLines()
+        var isKnown = false
+        var notes: [ReadingNote] = []
+        for line in text.split(whereSeparator: \.isNewline).map(String.init) {
+            if lines.take(line) { continue }
+            if let place = lines.place(line) {
+                // Belongs to the line in front of it
+                if !isKnown, let last = notes.indices.last, notes[last].place == nil { notes[last].place = place }
+                continue
+            }
+            guard let note = note(line) else { continue }
+            isKnown = !known.insert(compact(note.key)).inserted
+            if isKnown { repeated = true } else { notes.append(note) }
+        }
+        let numbers = ReadingPages.numbers(inAnswer: text)
+        notes = notes.map { note in
+            var note = note
+            guard var place = note.place else { return note }
+            place.number = numbers.count == 2 ? numbers[place.page == .right ? 1 : 0] : numbers.first
+            place.lines = lines.count(place.page)
+            place.misses = lines.cut[place.page ?? .left] ?? []
+            // One open page is neither the left nor the right one
+            if numbers.count < 2, lines.count(.right) == nil { place.page = nil }
+            note.place = place
             return note
         }
         if !notes.isEmpty { return .notes(notes) }
@@ -1109,6 +1221,7 @@ enum ReadingPlanner {
     private static let wordsToFind = 3
 
     fileprivate static func note(_ line: String) -> ReadingNote? {
+        let line = line.replacingOccurrences(of: lineEnd, with: "")
         if let correction = correction(line) { return correction }
         let parts = line.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: trimmed) }
         guard parts.count == 3, !parts[1].isEmpty else { return nil }
@@ -1219,6 +1332,50 @@ struct ReadingStep: Equatable {
     static func announcement(page: Int?) -> String { "이제 \(page.map { "\($0)쪽" } ?? "이 쪽")에 나온 말을 설명할게요." }
 }
 
+/// "설명만": the beginnings of all printed lines, so that a place is counted by the app and not guessed
+struct PrintedLines {
+    private var starts: [(page: ReadingPlace.Page, start: String)] = []
+
+    func count(_ page: ReadingPlace.Page?) -> Int? {
+        let count = starts.filter { $0.page == page }.count
+        return count > 0 ? count : nil
+    }
+
+    private static func page(_ word: String) -> ReadingPlace.Page? {
+        word.lowercased().hasPrefix("left") ? .left : word.lowercased().hasPrefix("right") ? .right : nil
+    }
+
+    /// Where text of a page is missing on the picture
+    private(set) var cut: [ReadingPlace.Page: Set<ReadingEdge>] = [:]
+
+    /// "Z|left|7|정도로 타락한", "C|left|top"
+    mutating func take(_ line: String) -> Bool {
+        let parts = line.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        if parts.count == 3, parts[0].uppercased() == "C" {
+            let edges = Set(ReadingEdge.allCases.filter { parts[2].lowercased().contains($0.rawValue) })
+            (Self.page(parts[1]).map { [$0] } ?? [.left, .right]).forEach { cut[$0, default: []].formUnion(edges) }
+            return true
+        }
+        guard parts.count >= 4, parts[0].uppercased() == "Z", let page = Self.page(parts[1]) else { return false }
+        starts.append((page, ReadingPlanner.compact(parts[3])))
+        return true
+    }
+
+    /// "@|left|7|정도로 타락한|그는 이미|그러나 만일". The words count more than the number: whoever counts wrong still copies right
+    func place(_ line: String) -> ReadingPlace? {
+        let parts = line.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.count >= 4, parts[0] == "@", let page = Self.page(parts[1]) else { return nil }
+        let own = starts.filter { $0.page == page }.map(\.start)
+        let start = ReadingPlanner.compact(parts[3])
+        let named = Int(parts[2]).flatMap { own.indices.contains($0 - 1) ? $0 : nil }
+        let same = own.indices.filter { !own[$0].isEmpty && !start.isEmpty && (own[$0].hasPrefix(start) || start.hasPrefix(own[$0])) }.map { $0 + 1 }
+        let line = same.min { abs($0 - (named ?? $0)) < abs($1 - (named ?? $1)) } ?? named
+        guard let line else { return nil }
+        func words(_ index: Int) -> String? { parts.indices.contains(index) && !ReadingPlanner.compact(parts[index]).isEmpty ? ReadingPlace.start(of: parts[index]) : nil }
+        return ReadingPlace(page: page, line: line, before: words(4), after: words(5))
+    }
+}
+
 /// Takes Claude's answer while it is still being written, so that the voice begins with the first sentences
 struct PageReader {
     enum Outcome: Equatable { case pages, nothingNew, unreadable, broken }
@@ -1296,32 +1453,88 @@ struct PageReader {
     /// The last words of the pages when the sentence goes on overleaf: it is heard once more as a whole there
     var openEnd: String? {
         // Cut off by the picture, it does not go on overleaf but below the edge
-        guard !isBroken, cutPages.allSatisfy({ $0 == .left }), let last = ReadingPlanner.sentences(lastLine).last, !last.contains("…"), last.count <= Self.longestEnd,
-              let end = last.last(where: { !"\"'”’)]」』".contains($0) }), !".!?。:".contains(end) else { return nil }
-        return last
+        isBroken || !cutPages.allSatisfy { $0 == .left } ? nil : unfinished
+    }
+    /// Of a long sentence the last part is enough to follow it (user, 2027-01-01: before, a long one was not taken up again)
+    private var unfinished: String? {
+        guard let last = ReadingPlanner.sentences(lastLine).last, let end = last.last(where: { !"\"'”’)]」』".contains($0) }), !".!?。:…".contains(end) else { return nil }
+        guard last.count > Self.longestEnd else { return last }
+        let words = last.suffix(Self.longestEnd).split(separator: " ").dropFirst()
+        // Best from the last comma on, when enough stands behind it
+        let clause = words.lastIndex { $0.hasSuffix(",") }.map { words[($0 + 1)...] }
+        return (clause.map { $0.count >= Self.fewWords ? $0 : words } ?? words).joined(separator: " ")
     }
     private static let longestEnd = 70
+    private static let fewWords = 3
+    /// The first letters of the page complete the last word of the page before
+    private(set) var completesWord = false
     private(set) var notes: [ReadingNote] = []
-    /// Where the last sentence stood; nil = the answer began in the middle of the page, nothing can be counted
-    private var place: ReadingPlace? = ReadingPlace()
-    private var sentencePlaces: [(text: String, place: ReadingPlace)] = []
+    /// Printed line ends so far on this page; nil = the answer began in the middle of the page, nothing can be counted
+    private var lineEnds: Int? = 0
+    private var side: ReadingPlace.Page?
+    /// Every sentence with the line it begins in and the letters behind which a line ends
+    private struct Printed {
+        let text: String
+        let page: ReadingPlace.Page?
+        let line: Int?
+        let ends: [Int]
+        let isHeading: Bool
+    }
+    private var printed: [Printed] = []
+    /// Lines of the pages that are read to their end
+    private var totals: [(page: ReadingPlace.Page?, lines: Int)] = []
     private var lastLine = ""
 
     /// The place of a word or of the beginning of a sentence in a passage that was read
     func place(of term: String, in passage: String) -> ReadingPlace? {
-        let inside = sentencePlaces.filter { passage.contains($0.text) }
-        guard let first = inside.first else { return nil }
+        let inside = printed.indices.filter { !printed[$0].text.isEmpty && passage.contains(printed[$0].text) }
+        guard !inside.isEmpty else { return nil }
         let word = ReadingPlanner.compact(term)
         // The word stands there in its dictionary form: the beginning has to do ("기만하다" for "기만했다")
         let shortest = min(word.count, Self.sureStem)
-        let found = stride(from: word.count, through: max(shortest, 1), by: -1).lazy.compactMap { length in
-            inside.first { ReadingPlanner.compact($0.text).contains(word.prefix(length)) }?.place
+        let found = stride(from: word.count, through: max(shortest, 1), by: -1).lazy.compactMap { length -> (index: Int, letters: Int)? in
+            let start = word.prefix(length)
+            return inside.lazy.compactMap { index -> (index: Int, letters: Int)? in
+                let text = ReadingPlanner.compact(printed[index].text)
+                return text.range(of: start).map { (index, text.distance(from: text.startIndex, to: $0.lowerBound)) }
+            }.first
         }.first
-        if let found { return found }
-        guard inside.count > 1 else { return first.place }
-        return ReadingPlace(page: first.place.page, number: first.place.number, paragraph: first.place.paragraph)
+        // Not found: with only one sentence it can be no other
+        guard let hit = found ?? (inside.count == 1 ? (inside[0], 0) : nil), let line = printed[hit.index].line else { return nil }
+        let sentence = printed[hit.index]
+        // Not one line end was marked so far: whether they are marked at all is not known
+        guard (sentence.page == side && (lineEnds ?? 0) > 0) || totals.contains(where: { $0.page == sentence.page }) else { return nil }
+        return finished(ReadingPlace(page: sentence.page, number: number(of: sentence.page), line: line + sentence.ends.filter { $0 <= hit.letters }.count), sentence: hit.index)
     }
     private static let sureStem = 2
+
+    private func finished(_ place: ReadingPlace, sentence index: Int) -> ReadingPlace {
+        var place = place
+        place.lines = totals.last { $0.page == place.page }?.lines
+        // Without a page both are open or only one: then it is that one
+        if place.page.map(cutPages.contains) ?? !cutPages.isEmpty { place.misses = cutEdges }
+        func neighbour(_ step: Int) -> String? {
+            let other = index + step
+            guard printed.indices.contains(other), printed[other].page == place.page, !printed[other].isHeading else { return nil }
+            return ReadingPlace.start(of: printed[other].text)
+        }
+        (place.before, place.after) = (neighbour(-1), neighbour(1))
+        return place
+    }
+
+    /// The end of the page and the sentence behind it are known by now
+    func completed(_ pieces: [ReadingPiece]) -> [ReadingPiece] {
+        pieces.map { piece in
+            guard case .note(var note, let opens) = piece, let place = note.place, place.lines == nil || place.after == nil,
+                  let index = printed.lastIndex(where: { $0.page == place.page && ($0.line ?? .max) <= (place.line ?? 0) && holds($0, note) }) else { return piece }
+            note.place = finished(place, sentence: index)
+            return .note(note, opens: opens)
+        }
+    }
+    private func holds(_ sentence: Printed, _ note: ReadingNote) -> Bool {
+        let text = ReadingPlanner.compact(sentence.text), word = ReadingPlanner.compact(note.kind == .correction ? note.corrected : note.term)
+        return text.contains(word) || text.contains(word.prefix(max(Self.sureStem, word.count - 2)))
+    }
 
     /// - Parameters:
     ///   - last: sentences read aloud before; the same page once more is not read twice
@@ -1365,7 +1578,10 @@ struct PageReader {
     mutating func finish(whole: Bool) -> [ReadingPiece] {
         defer { line = "" }
         isBroken = !whole
-        return released(whole ? read(line) : [], atEnd: true)
+        let last = whole ? read(line) : []
+        // Cut off below, the lines cannot be counted from there
+        if whole { closeLines() }
+        return released(last, atEnd: true)
     }
 
     var outcome: Outcome {
@@ -1419,18 +1635,23 @@ struct PageReader {
             let isRight = parts[1].lowercased().hasPrefix("right")
             turnsPage = isRight && pieces > 0
             let page: ReadingPlace.Page = isRight ? .right : .left
-            place = ReadingPlace(page: page, number: number(of: page))
+            closeLines()
+            side = page
+            lineEnds = 0
             marks.append((page, letters, gaps))
             return []
         }
         if parts.count == 2, parts[0].uppercased() == "R" {
-            place = nil
+            lineEnds = nil
             return []
         }
         guard parts.count == 2, parts[0].uppercased().hasSuffix("T"), parts[0].count <= Self.longestMark else { return [] }
         let opens = parts[0].uppercased().hasSuffix("BT") || parts[0].uppercased().hasSuffix("HT")
-        let sentences = ReadingPlanner.sentences(parts[1])
-        let places = counted(sentences, opens: opens, heading: parts[0].uppercased().hasSuffix("HT"))
+        let completes = parts[1].hasPrefix(ReadingPlanner.wordGoesOn)
+        if pieces == 0 { completesWord = completes }
+        // The right page takes up the sentence that the left one did not finish; mostly Claude has joined it on the left page already
+        let end = turnsPage && !opens && !cutPages.contains(.left) ? unfinished : nil
+        let sentences = counted(completes ? String(parts[1].dropFirst(ReadingPlanner.wordGoesOn.count)) : parts[1], heading: parts[0].uppercased().hasSuffix("HT"))
         let fresh = sentences.filter { !known.contains(ReadingPlanner.compact($0)) }
         if fresh.count < sentences.count { repeated = true }
         let clear = fresh.filter { sentence in
@@ -1444,24 +1665,43 @@ struct PageReader {
         guard !skipped else { return [] }
         afterText = true
         lastLine = clear.map(Self.withoutMarks).joined(separator: " ")
-        sentencePlaces += zip(sentences, places).filter { clear.contains($0.0) }.compactMap { sentence, place in place.map { (Self.withoutMarks(sentence), $0) } }
-        let found = Self.joined(clear.map(Self.withoutMarks)).enumerated().map { ReadingPiece.text($0.element, opens: $0.offset == 0 && opens) }
+        let first = clear.first == sentences.first ? end.map { ReadingPlanner.joined($0, Self.withoutMarks(clear[0]), completesWord: completes) } : nil
+        let said = (first.map { [$0] } ?? []) + clear.map(Self.withoutMarks).dropFirst(first == nil ? 0 : 1)
+        let found = Self.joined(said).enumerated().map { ReadingPiece.text($0.element, opens: $0.offset == 0 && opens) }
         pieces += found.count
         defer { turnsPage = false }
         return turnsPage ? [.nextPage] + found : found
     }
 
-    /// Every printed sentence counts, also one that is not read out
-    private mutating func counted(_ sentences: [String], opens: Bool, heading: Bool) -> [ReadingPlace?] {
-        guard var now = place else { return sentences.map { _ in nil } }
-        now.number = number(of: now.page)
-        if heading { return sentences.map { _ in ReadingPlace(page: now.page, number: now.number, paragraph: 0) } }
-        if opens, now.sentence != nil { now = ReadingPlace(page: now.page, number: now.number, paragraph: now.paragraph + 1) }
-        return sentences.map { _ in
-            now.sentence = (now.sentence ?? 0) + 1
-            place = now
-            return now
+    /// Takes the line ends out of the text and remembers where they were. Every printed sentence counts, also one that is not read out
+    private mutating func counted(_ marked: String, heading: Bool) -> [String] {
+        let mark = Character(ReadingPlanner.lineEnd)
+        var letters = 0
+        let ends = marked.reduce(into: [Int]()) { found, letter in
+            if letter == mark { found.append(letters) } else if letter.isLetter || letter.isNumber { letters += 1 }
         }
+        let text = marked.filter { $0 != mark }.split(separator: " ").joined(separator: " ")
+        let sentences = ReadingPlanner.sentences(text)
+        var before = 0
+        for sentence in sentences {
+            let count = ReadingPlanner.compact(sentence).count
+            let start = before
+            let inside = ends.filter { $0 > start && $0 < start + count }.map { $0 - start }
+            let line = lineEnds.map { $0 + ends.filter { $0 <= start }.count + 1 }
+            printed.append(Printed(text: Self.withoutMarks(sentence), page: side, line: ends.isEmpty && printed.isEmpty && letters > Self.oneLine ? nil : line, ends: inside, isHeading: heading))
+            before += count
+        }
+        lineEnds = lineEnds.map { $0 + ends.count }
+        // Without a single mark the lines were not counted at all
+        if ends.isEmpty, letters > Self.oneLine { lineEnds = nil }
+        return sentences
+    }
+    /// No printed line of a book is longer
+    private static let oneLine = 60
+
+    private mutating func closeLines() {
+        guard let ends = lineEnds, ends > 0 else { return }
+        totals.append((side, ends))
     }
 
     /// The text line before was left out
@@ -1813,6 +2053,7 @@ struct ReadingSession: Equatable {
     private var lastStart: Date?
     private var lastEnd: Date?
     private var lastFailed = false
+    private var isHurried = false
     private var failures: (kind: Ending, count: Int)?
 
     /// Pages of this reading, for the last words of it
@@ -1863,12 +2104,13 @@ struct ReadingSession: Equatable {
             let longer = Double(wait) * pow(Self.patience, Double(max(quietRounds, failures?.count ?? 0)))
             return now.timeIntervalSince(lastEnd) >= min(longer, max(Double(wait), Self.longestWait))
         }
-        guard let lastStart else { return true }
+        guard let lastStart else { return isHurried || minutes < ReadingPlanner.never || mode == .own }
         if mode == .own {
             // One picture for two open pages: at the start, when the page was turned, and again after one that could not be used
             guard let lastEnd else { return false }
             return lastEnd == .distantPast || (failures != nil && now.timeIntervalSince(lastEnd) >= Self.ownRetry)
         }
+        if isHurried { return true }
         let interval = lastFailed ? min(Self.retry, TimeInterval(minutes * 60)) : TimeInterval(minutes * 60)
         return now.timeIntervalSince(lastStart) >= interval && now.timeIntervalSince(lastEnd ?? lastStart) >= Self.breath
     }
@@ -1881,6 +2123,7 @@ struct ReadingSession: Equatable {
     mutating func beginRound(at now: Date) {
         rounds += 1
         hasPicture = false
+        isHurried = false
         lastStart = now
         lastEnd = nil
     }
@@ -1955,12 +2198,13 @@ struct ReadingSession: Equatable {
     }
 
     var bookmark: ReadingBookmark {
-        ReadingBookmark(sentences: Array(lastSpoken.suffix(Self.rememberedSentences)), terms: terms, read: pages.read, last: pages.last, recap: recap)
+        ReadingBookmark(sentences: Array(lastSpoken.suffix(Self.rememberedSentences)), terms: terms, read: pages.read, last: pages.last, recap: recap, openEnd: openEnd)
     }
     mutating func goOn(from mark: ReadingBookmark) {
         lastSpoken = mark.sentences
         terms = mark.terms
         recap = mark.recap
+        openEnd = mark.openEnd
         pages = ReadingPages(read: mark.read, last: mark.last)
     }
 
@@ -2010,7 +2254,7 @@ struct ReadingSession: Equatable {
     mutating func finishedSpeaking(at now: Date) { lastEnd = now }
 
     /// "넘겼어요": the next pictures at once
-    mutating func hurry() { lastEnd = .distantPast }
+    mutating func hurry() { lastEnd = .distantPast; isHurried = true }
 
     /// About four pages
     private static let rememberedSentences = 80

@@ -17,7 +17,97 @@ struct SettingsView: View {
 
     private let accent = Color.hudCyan
 
+    // Changed here, and counted only after "저장" (user, 2027-01-01), so that the user sees whether the app has taken it over
+    @State private var draft: ClaudeConfig
+    @State private var base: ClaudeConfig
+    @State private var draftSource: FrameSourceType
+    @State private var baseSource: FrameSourceType
+    @State private var asksToSave = false
+    @State private var saved: String?
+
+    init(viewModel: SessionViewModel, costTracker: CostTracker, rayBanManager: RayBanManager, modeManager: ModeManager) {
+        self.viewModel = viewModel
+        self.costTracker = costTracker
+        self.rayBanManager = rayBanManager
+        self.modeManager = modeManager
+        _draft = State(initialValue: viewModel.config)
+        _base = State(initialValue: viewModel.config)
+        _draftSource = State(initialValue: viewModel.activeFrameSource)
+        _baseSource = State(initialValue: viewModel.activeFrameSource)
+    }
+
+    private var hasChanges: Bool { draft != base || draftSource != baseSource }
+
+    private func saveChanges() {
+        guard hasChanges else { return }
+        let isReading = viewModel.reading != nil
+        viewModel.save(draft, source: draftSource)
+        takeOver()
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        let line = isReading ? tr("Saved. It counts for this reading already.", "저장했어요. 지금 하는 독서에 바로 적용했어요.") : tr("Saved. The app works this way from now on.", "저장했어요. 이제부터 이대로 작동해요.")
+        saved = line
+        Task {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if saved == line { saved = nil }
+        }
+    }
+
+    /// The copy is what the app really works with
+    private func takeOver() {
+        (draft, base) = (viewModel.config, viewModel.config)
+        (draftSource, baseSource) = (viewModel.activeFrameSource, viewModel.activeFrameSource)
+    }
+
+    private func close() {
+        if hasChanges { asksToSave = true } else { dismiss() }
+    }
+
+    /// Below every page of the settings, so that it cannot be overlooked
+    @ViewBuilder
+    private var saveBar: some View {
+        if hasChanges {
+            HStack(spacing: 10) {
+                Text(tr("Not saved yet", "바꾼 것이 아직 저장되지 않았어요")).font(.footnote).foregroundStyle(Color.hudInk).frame(maxWidth: .infinity, alignment: .leading)
+                Button(tr("Undo", "되돌리기"), action: takeOver).buttonStyle(.bordered)
+                Button(tr("Save", "저장"), action: saveChanges).buttonStyle(.borderedProminent).fontWeight(.semibold)
+            }
+            .tint(.hudCyan)
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(Color.hudPanel)
+        } else if let saved {
+            Label(saved, systemImage: "checkmark.circle.fill")
+                .font(.footnote.weight(.medium)).foregroundStyle(Color.hudOK)
+                .frame(maxWidth: .infinity).padding(.vertical, 14)
+                .background(Color.hudPanel)
+        }
+    }
+
     var body: some View {
+        VStack(spacing: 0) {
+            pages
+            saveBar
+        }
+        .background(HUDBackdrop().ignoresSafeArea())
+        .interactiveDismissDisabled(hasChanges)
+        .confirmationDialog(tr("Save the changes?", "바꾼 설정을 저장할까요?"), isPresented: $asksToSave, titleVisibility: .visible) {
+            Button(tr("Save and close", "저장하고 닫기")) { saveChanges(); dismiss() }
+            Button(tr("Close without saving", "저장하지 않고 닫기"), role: .destructive) { takeOver(); dismiss() }
+            Button(tr("Go on changing", "계속 바꾸기"), role: .cancel) {}
+        }
+        // Changed by voice or by the app itself meanwhile: both count
+        .onChange(of: viewModel.config) { _, live in
+            draft = draft == base ? live : live.taking(changesFrom: base, to: draft)
+            base = live
+        }
+        .onChange(of: viewModel.activeFrameSource) { _, live in
+            if draftSource == baseSource { draftSource = live }
+            baseSource = live
+        }
+        // Closed by something else (a route that opens, the camera page)
+        .onDisappear { if hasChanges { viewModel.notice = tr("The settings were closed without saving.", "설정을 저장하지 않고 닫아서 바뀐 것이 없어요.") } }
+    }
+
+    private var pages: some View {
         NavigationStack {
             List {
                 Group {
@@ -49,17 +139,13 @@ struct SettingsView: View {
             .sheet(isPresented: $showAddCustomMode) { AddCustomModeView(modeManager: modeManager) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(tr("Done", "완료")) { dismiss() }.fontWeight(.semibold)
+                    Button(tr("Close", "닫기"), action: close)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(viewModel.isConnected ? tr("Reconnect", "다시 연결") : tr("Connect", "연결")) {
-                        Task { await viewModel.connect() }
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
+                    Button(tr("Save", "저장"), action: saveChanges).fontWeight(.semibold).disabled(!hasChanges)
                 }
             }
-            .onAppear { portText = String(viewModel.config.gatewayPort) }
+            .onAppear { portText = String(draft.gatewayPort) }
         }
     }
 
@@ -68,9 +154,9 @@ struct SettingsView: View {
     private var talkSection: some View {
         Section {
             if !AppFeatures.essentialsOnly {
-                Toggle(tr("Talk in the Claude app", "대화는 클로드 앱에서"), isOn: $viewModel.config.talkInClaude)
+                Toggle(tr("Talk in the Claude app", "대화는 클로드 앱에서"), isOn: $draft.talkInClaude)
             }
-            if viewModel.config.talkInClaude {
+            if draft.talkInClaude {
                 Button {
                     dismiss()
                     viewModel.retryTalkShortcut()
@@ -82,7 +168,7 @@ struct SettingsView: View {
             HUDLabel(tr("Conversation", "대화"))
         } footer: {
             Text(tr("This app answers questions itself and opens the Claude app only when you call it (“call Claude”, the Claude button, or “Hey Siri” and the name of the shortcut). Weather, routes, calendar, playlists and saved places cost nothing; other questions use the Claude API. Weather data by Open-Meteo.com (CC BY 4.0). If the shortcut does not lead to Claude, the Claude app is opened with the question written into it. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “민자 질문”.",
-                    "질문에는 이 앱이 직접 답하고, 클로드 앱은 부를 때만 열어요(“\(viewModel.config.callNames.claude) 불러 줘”나 “클로드 불러 줘”, 화면의 클로드 버튼, 또는 “시리야”와 단축어 이름). 날씨, 길 안내, 일정 듣기, 재생목록, 저장한 주소는 요금이 없고, 그 밖의 질문은 클로드 API 요금이 들어요. 날씨 자료: Open-Meteo.com (CC BY 4.0). 단축어가 클로드로 이어지지 않으면 질문을 글로 적어 클로드 앱을 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “민자 질문”이라고 해도 돼요."))
+                    "질문에는 이 앱이 직접 답하고, 클로드 앱은 부를 때만 열어요(“\(draft.callNames.claude) 불러 줘”나 “클로드 불러 줘”, 화면의 클로드 버튼, 또는 “시리야”와 단축어 이름). 날씨, 길 안내, 일정 듣기, 재생목록, 저장한 주소는 요금이 없고, 그 밖의 질문은 클로드 API 요금이 들어요. 날씨 자료: Open-Meteo.com (CC BY 4.0). 단축어가 클로드로 이어지지 않으면 질문을 글로 적어 클로드 앱을 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “민자 질문”이라고 해도 돼요."))
         }
     }
 
@@ -106,20 +192,20 @@ struct SettingsView: View {
             }
             .padding(.vertical, 4)
 
-            Picker(tr("Connection type", "연결 방식"), selection: $viewModel.config.connectionMode) {
+            Picker(tr("Connection type", "연결 방식"), selection: $draft.connectionMode) {
                 ForEach(ConnectionMode.allCases) { Text($0.label).tag($0) }
             }
 
-            if viewModel.config.connectionMode.usesPC {
+            if draft.connectionMode.usesPC {
                 LabeledContent(tr("PC address", "PC 주소")) {
-                    TextField("192.168.178.20", text: $viewModel.config.gatewayHost)
+                    TextField("192.168.178.20", text: $draft.gatewayHost)
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                 }
                 LabeledContent(tr("Away (Tailscale)", "외부 (Tailscale)")) {
-                    TextField(tr("100.x.y.z – optional", "100.x.y.z – 선택"), text: $viewModel.config.remoteHost)
+                    TextField(tr("100.x.y.z – optional", "100.x.y.z – 선택"), text: $draft.remoteHost)
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -131,11 +217,11 @@ struct SettingsView: View {
                         .multilineTextAlignment(.trailing)
                         .keyboardType(.numberPad)
                         .onChange(of: portText) { _, text in
-                            if let port = Int(text), (1024...65535).contains(port) { viewModel.config.gatewayPort = port }
+                            if let port = Int(text), (1024...65535).contains(port) { draft.gatewayPort = port }
                         }
                 }
                 LabeledContent(tr("Token", "토큰")) {
-                    SecureField(tr("from the dashboard", "대시보드에서 확인"), text: $viewModel.config.channelToken)
+                    SecureField(tr("from the dashboard", "대시보드에서 확인"), text: $draft.channelToken)
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -168,7 +254,7 @@ struct SettingsView: View {
     }
 
     private var connectionFooter: String {
-        switch viewModel.config.connectionMode {
+        switch draft.connectionMode {
         case .channel:
             return tr("Easiest way: double-click start.cmd on the PC and scan the QR code in the dashboard with the iPhone camera. Free with your Claude subscription, all PC tools available. Away from home: install Tailscale (free) on the PC and iPhone and pair again – then the app reaches your PC at home over mobile data too, still on your subscription.", "가장 쉬운 방법: PC에서 start.cmd를 실행하고 대시보드의 QR 코드를 아이폰 카메라로 스캔하세요. Claude 구독으로 무료이고 PC 도구를 모두 쓸 수 있어요. 외부에서는 PC와 아이폰에 Tailscale(무료)을 설치하고 다시 연결하면 모바일 데이터로도 집 PC에 닿아요.")
         case .gateway:
@@ -183,16 +269,16 @@ struct SettingsView: View {
     private var directSection: some View {
         Section {
             LabeledContent(tr("API key", "API 키")) {
-                SecureField("sk-ant-…", text: $viewModel.config.anthropicAPIKey)
+                SecureField("sk-ant-…", text: $draft.anthropicAPIKey)
                     .multilineTextAlignment(.trailing)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
-            if !viewModel.config.anthropicAPIKey.isEmpty && !viewModel.config.hasDirectKey {
+            if !draft.anthropicAPIKey.isEmpty && !draft.hasDirectKey {
                 Label(tr("This does not look like an Anthropic API key (starts with sk-ant-)", "Anthropic API 키 형식이 아니에요 (sk-ant-로 시작해요)"), systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(Color.hudWarn)
             }
-            Picker(tr("Model", "모델"), selection: $viewModel.config.directModel) {
+            Picker(tr("Model", "모델"), selection: $draft.directModel) {
                 ForEach(DirectClaudeClient.models) { model in
                     VStack(alignment: .leading) {
                         Text(model.name)
@@ -201,11 +287,12 @@ struct SettingsView: View {
                     .tag(model.id)
                 }
             }
-            if viewModel.config.connectionMode.usesPC {
-                Toggle(tr("Automatic when the PC is unreachable", "PC에 연결되지 않으면 자동 전환"), isOn: $viewModel.config.directFallback)
+            if draft.connectionMode.usesPC {
+                Toggle(tr("Automatic when the PC is unreachable", "PC에 연결되지 않으면 자동 전환"), isOn: $draft.directFallback)
             }
-            Toggle(tr("Web search (weather, opening hours …)", "웹 검색 (날씨, 영업시간 등)"), isOn: $viewModel.config.webSearchEnabled)
+            Toggle(tr("Web search (weather, opening hours …)", "웹 검색 (날씨, 영업시간 등)"), isOn: $draft.webSearchEnabled)
             costGuardRows
+            Button(viewModel.isConnected ? tr("Reconnect", "다시 연결") : tr("Connect", "연결")) { Task { await viewModel.connect() } }
             if let url = URL(string: "https://console.anthropic.com/settings/keys") {
                 Link(destination: url) { Label(tr("Create an API key at Anthropic", "Anthropic에서 API 키 만들기"), systemImage: "key") }
             }
@@ -220,10 +307,10 @@ struct SettingsView: View {
 
     private var appearanceSection: some View {
         Section {
-            Picker(tr("Appearance", "화면 모드"), selection: $viewModel.config.appearanceMode) {
+            Picker(tr("Appearance", "화면 모드"), selection: $draft.appearanceMode) {
                 ForEach(AppearanceMode.allCases) { Text($0.label).tag($0) }
             }
-            if viewModel.config.appearanceMode == .schedule {
+            if draft.appearanceMode == .schedule {
                 DatePicker(tr("Light from", "밝은 화면 시작"), selection: minuteOfDay(\.lightFromMinutes), displayedComponents: .hourAndMinute)
                 DatePicker(tr("Dark from", "어두운 화면 시작"), selection: minuteOfDay(\.darkFromMinutes), displayedComponents: .hourAndMinute)
             }
@@ -238,12 +325,12 @@ struct SettingsView: View {
     private func minuteOfDay(_ keyPath: WritableKeyPath<ClaudeConfig, Int>) -> Binding<Date> {
         Binding(
             get: {
-                let minutes = viewModel.config[keyPath: keyPath]
+                let minutes = draft[keyPath: keyPath]
                 return Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
             },
             set: { date in
                 let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-                viewModel.config[keyPath: keyPath] = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+                draft[keyPath: keyPath] = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
             }
         )
     }
@@ -292,72 +379,71 @@ struct SettingsView: View {
 
     private var readingSection: some View {
         Section {
-            Picker(tr("Way of reading", "독서 방식"), selection: $viewModel.config.readingStyle) {
+            Picker(tr("Way of reading", "독서 방식"), selection: $draft.readingStyle) {
                 ForEach(ReadingStyle.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
             }
             .pickerStyle(.inline)
-            Picker(tr("Explain for", "설명 수준"), selection: $viewModel.config.readingLevel) {
+            Picker(tr("Explain for", "설명 수준"), selection: $draft.readingLevel) {
                 ForEach(ReadingLevel.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
             }
-            Picker(tr("Reading speed", "읽는 속도"), selection: $viewModel.config.readingSpeed) {
+            Picker(tr("Reading speed", "읽는 속도"), selection: $draft.readingSpeed) {
                 ForEach(ReadingSpeed.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
             }
-            if viewModel.config.readingMode != .aloud || viewModel.config.readingNotes != .none {
-                Picker(tr("Explanations", "설명하는 속도"), selection: $viewModel.config.readingNoteSpeed) {
+            if draft.readingMode != .aloud || draft.readingNotes != .none {
+                Picker(tr("Explanations", "설명하는 속도"), selection: $draft.readingNoteSpeed) {
                     ForEach(ReadingNoteSpeed.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
                 }
-                if viewModel.config.readingMode != .own { DisclosureGroup(tr("What is explained", "무엇을 설명할지")) {
+                if draft.readingMode != .own { DisclosureGroup(tr("What is explained", "무엇을 설명할지")) {
                     ForEach(ReadingField.allCases) { field in
                         Toggle(tr(field.english, field.korean), isOn: Binding(
-                            get: { viewModel.config.readingFields.contains(field) },
-                            set: { on in if on { viewModel.config.readingFields.insert(field) } else { viewModel.config.readingFields.remove(field) } }))
+                            get: { draft.readingFields.contains(field) },
+                            set: { on in if on { draft.readingFields.insert(field) } else { draft.readingFields.remove(field) } }))
                     }
-                    Toggle(tr("What the author says, at the end of a page", "쪽 끝에 저자의 말 정리"), isOn: $viewModel.config.readingGist)
+                    Toggle(tr("What the author says, at the end of a page", "쪽 끝에 저자의 말 정리"), isOn: $draft.readingGist)
                 } }
             }
-            if viewModel.config.readingStyle == .aloudAfterPage {
-                Picker(tr("Pause after naming the place", "위치를 말한 뒤 쉬기"), selection: $viewModel.config.readingPlaceRest) {
+            if draft.readingStyle != .aloudBetween, draft.readingStyle != .aloudOnly {
+                Picker(tr("Pause after naming the place", "위치를 말한 뒤 쉬기"), selection: $draft.readingPlaceRest) {
                     ForEach(ReadingPlaceRest.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
                 }
             }
-            Picker(tr("Pause between sentences", "문장 사이 쉬기"), selection: $viewModel.config.readingGap) {
+            Picker(tr("Pause between sentences", "문장 사이 쉬기"), selection: $draft.readingGap) {
                 ForEach(ReadingGap.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
             }
-            if viewModel.config.readingMode == .explain {
-                Picker(tr("Take pictures every", "사진 찍는 간격"), selection: $viewModel.config.readingMinutes) {
-                    ForEach(ReadingPlanner.minuteChoices, id: \.self) { Text(tr("\($0) min", "\($0)분")).tag($0) }
+            if draft.readingMode == .explain {
+                Picker(tr("Explain after the picture", "찍고 나서 설명까지"), selection: $draft.readingDelay) {
+                    ForEach(ReadingPlanner.offeredDelays, id: \.self) { delay in
+                        Text(delay == ReadingPlanner.onRequest ? tr("when I ask", "내가 원할 때") : delay == 0 ? tr("at once", "바로") : tr("\(delay) min", "\(delay)분 뒤")).tag(delay)
+                    }
                 }
-            }
-            if viewModel.config.readingMode == .explain {
-                Picker(tr("Explain after", "찍고 나서 설명까지"), selection: Binding(
-                    get: { min(viewModel.config.readingDelay, viewModel.config.readingMinutes) },
-                    set: { viewModel.config.readingDelay = $0 })) {
-                    ForEach(Set(ReadingPlanner.delayChoices(within: viewModel.config.readingMinutes) + [min(viewModel.config.readingDelay, viewModel.config.readingMinutes)]).sorted(), id: \.self) {
-                        Text($0 == 0 ? tr("at once", "바로") : tr("\($0) min", "\($0)분 뒤")).tag($0)
+                // When asked for, and with the iPhone as the camera, no picture is taken by itself
+                if draft.readingDelay != ReadingPlanner.onRequest, draftSource != .iPhone {
+                    Picker(tr("Take pictures every", "사진 찍는 간격"), selection: $draft.readingMinutes) {
+                        ForEach(ReadingPlanner.minuteChoices, id: \.self) { Text(tr("\($0) min", "\($0)분")).tag($0) }
                     }
                 }
             }
-            if viewModel.config.readingMode == .aloud {
-                Picker(tr("Picture after", "촬영까지 기다리는 시간"), selection: $viewModel.config.readingWait) {
-                    ForEach(ReadingPlanner.waitChoices(with: viewModel.config.readingWait), id: \.self) { Text(tr("\($0) s", "\($0)초")).tag($0) }
+            if draft.readingMode == .aloud {
+                Picker(tr("Picture after", "촬영까지 기다리는 시간"), selection: $draft.readingWait) {
+                    ForEach(ReadingPlanner.waitChoices(with: draft.readingWait), id: \.self) { Text(tr("\($0) s", "\($0)초")).tag($0) }
                 }
             }
             // Reading aloud takes one sharp picture: every further one would mean 15 seconds of waiting
-            if viewModel.config.readingMode == .explain {
-                Picker(tr("Pictures each time", "한 번에 찍는 장수"), selection: $viewModel.config.readingPhotos) {
+            if draft.readingMode == .explain {
+                Picker(tr("Pictures each time", "한 번에 찍는 장수"), selection: $draft.readingPhotos) {
                     ForEach(ReadingPlanner.photoChoices, id: \.self) { Text(tr("\($0)", "\($0)장")).tag($0) }
                 }
             }
             NavigationLink(tr("Pictures and light", "사진과 그림자 세부 설정")) { readingPictureSettings }
-            if viewModel.config.readingMode != .own { Toggle(tr("Hear me while reading", "읽는 중에 내 말 듣기"), isOn: $viewModel.config.readingHears) }
-            Toggle(tr("Read carefully", "정확한 모델로 읽기"), isOn: $viewModel.config.readingCareful)
-            Toggle(tr("Keep sound and notes", "소리와 노트 저장"), isOn: $viewModel.config.readingKeeps)
-            NavigationLink(tr("Listen again and notes", "다시 듣기와 노트")) { ReadingRecordsView(isReading: viewModel.reading != nil) }
+            if draft.readingMode != .own, !(draft.readingMode == .explain && draft.readingDelay == ReadingPlanner.onRequest) { Toggle(tr("Hear me while reading", "읽는 중에 내 말 듣기"), isOn: $draft.readingHears) }
+            Toggle(tr("Read carefully", "정확한 모델로 읽기"), isOn: $draft.readingCareful)
+            Toggle(tr("Keep sound and notes", "소리와 노트 저장"), isOn: $draft.readingKeeps)
+            NavigationLink(tr("Listen again and notes", "다시 듣기와 노트")) { ReadingRecordsView(viewModel: viewModel) }
         } header: {
             HUDLabel(tr("Reading aide", "독서"))
         } footer: {
             Text(tr("“Read myself”: you read with your own eyes, the app photographs the open pages once and keeps quiet. Say a word or the beginning of a sentence and “what does it mean?”, and you get one short answer. Say “turned” after turning the page. “Explanations only”: you read, the glasses take pictures of the book every few minutes, and difficult words and sentences are explained. “Read all”: a few seconds after the start a picture is taken and the left page is read to you, with explanations in between, after the page or without. After every page you are asked: say “yes” to go on, “no” to end, “wait” or “read it again”. Meanwhile the iPhone's own microphone is on, also behind a locked screen; the glasses' microphone stays free for Meta. By voice: “start reading”, “read to me”, “stop reading”. The reading speed counts for the book and its explanations only. The pictures go to the Claude API; estimated cost an hour: explaining every 5 minutes about 0.4 dollars, reading aloud without a break about 0.5 to 0.8, with “Read carefully” off about a twentieth. Letters that are too small or blurred are left out, not guessed. Sound takes about 30 MB an hour.",
-                    "‘직접 읽기’는 눈으로 직접 읽는 방식이에요. 앱은 펼친 쪽을 한 번 찍어 기억하고 조용히 있어요. 막힌 말이나 문장 앞부분을 읽고 “무슨 뜻이야?”, “문장이 어색해”라고 하면 한두 문장으로 답해요. 쪽을 넘기면 “넘겼어”라고 해 주세요. 카메라를 아이폰으로 고르면 돋보기를 쓰고 읽다가 막힌 쪽만 찍으면 돼요. 끝낼 때는 막혔던 곳을 알려 드려요. ‘설명만’은 직접 읽으시는 동안 정한 간격으로 책을 찍어 어려운 단어와 문장을 설명해요. 카메라를 아이폰으로 고르면 촬영 버튼으로 직접 찍고, 소리는 연결한 이어폰으로 들려요. 찍고 나서 몇 분 뒤에 설명할지도 정할 수 있고, 그동안에는 조용히 있어요. “3분 뒤에 설명해 줘”라고 말해도 돼요. ‘전체 읽기’는 시작하고 정한 시간 뒤에 찍어 왼쪽부터 모두 읽어 줘요. 어려운 말은 읽는 중간에 바로 설명하거나, 한 쪽을 다 읽고 “둘째 문단 첫 문장의 …”처럼 위치를 말하며 모아서 설명하거나, 설명하지 않게 고를 수 있어요. 한 쪽을 읽을 때마다 물어보니 “네”라고 하면 이어 가고, “아니”라고 하면 끝나요. “잠깐만”, “다시 읽어 줘”도 돼요. 읽어 주는 동안에는 화면이 잠겨도 아이폰 마이크가 켜져 있고, 안경 마이크는 메타가 쓸 수 있게 비워 둬요. 말로는 “독서시작”, “책 읽어 줘”, “독서종료”, “설명 수준 고1로 바꿔 줘”, “조금 천천히 읽어 줘”, “설명은 한 쪽 다 읽고 해 줘”라고 하면 돼요. 사진은 클로드 API로 보내요. 1시간 추정 요금은 ‘설명만’이 5분 간격일 때 약 0.4달러, 전체 읽기를 쉬지 않고 쓰면 약 0.5~0.8달러예요. ‘정확한 모델로 읽기’를 끄면 약 20분의 1이에요. 너무 작거나 흐린 글자는 추측하지 않고 빼요. 인식률은 읽지 못한 곳이 얼마나 되는지로 어림한 값이에요. 잘못 읽은 글자는 앱이 알 수 없어서 들어 있지 않아요. 소리 파일은 1시간에 약 30MB예요."))
+                    "‘직접 읽기’는 눈으로 직접 읽는 방식이에요. 앱은 펼친 쪽을 한 번 찍어 기억하고 조용히 있어요. 막힌 말이나 문장 앞부분을 읽고 “무슨 뜻이야?”, “문장이 어색해”라고 하면 한두 문장으로 답해요. 쪽을 넘기면 “넘겼어”라고 해 주세요. 카메라를 아이폰으로 고르면 돋보기를 쓰고 읽다가 막힌 쪽만 찍으면 돼요. 끝낼 때는 막혔던 곳을 알려 드려요. ‘설명만’은 직접 읽으시는 동안 정한 간격으로 책을 찍어 어려운 단어와 문장을 설명해요. 카메라를 아이폰으로 고르면 촬영 버튼으로 직접 찍고, 소리는 연결한 이어폰으로 들려요. 찍고 나서 몇 분 뒤에 설명할지도 20분까지 정할 수 있고, 그동안에는 조용히 있어요. “3분 뒤에 설명해 줘”라고 말해도 돼요. ‘내가 원할 때’로 두면 아이폰 마이크로 듣고 있다가 “설명해 줘”라고 할 때만 펼친 쪽을 찍어 설명해요. ‘전체 읽기’는 시작하고 정한 시간 뒤에 찍어 왼쪽부터 모두 읽어 줘요. 어려운 말은 읽는 중간에 바로 설명하거나, 한 쪽을 다 읽고 “167쪽 아래에서 세 번째 줄”처럼 가까운 쪽에서 센 줄과 앞뒤 문장을 말하며 모아서 설명하거나, 설명하지 않게 고를 수 있어요. 한 쪽을 읽을 때마다 물어보니 “네”라고 하면 이어 가고, “아니”라고 하면 끝나요. “잠깐만”, “다시 읽어 줘”도 돼요. 읽어 주는 동안에는 화면이 잠겨도 아이폰 마이크가 켜져 있고, 안경 마이크는 메타가 쓸 수 있게 비워 둬요. 말로는 “독서시작”, “책 읽어 줘”, “독서종료”, “설명 수준 고1로 바꿔 줘”, “조금 천천히 읽어 줘”, “설명은 한 쪽 다 읽고 해 줘”라고 하면 돼요. 사진은 클로드 API로 보내요. 1시간 추정 요금은 ‘설명만’이 5분 간격일 때 약 0.4달러, 전체 읽기를 쉬지 않고 쓰면 약 0.5~0.8달러예요. ‘정확한 모델로 읽기’를 끄면 약 20분의 1이에요. 너무 작거나 흐린 글자는 추측하지 않고 빼요. 줄은 본문과 문단 사이 제목만 세고, 쪽 번호와 각주, 여백에 있는 제목은 세지 않아요. 인식률은 읽지 못한 곳이 얼마나 되는지로 어림한 값이에요. 잘못 읽은 글자는 앱이 알 수 없어서 들어 있지 않아요. 소리 파일은 1시간에 약 30MB예요."))
         }
     }
 
@@ -365,14 +451,14 @@ struct SettingsView: View {
     private var readingPictureSettings: some View {
         Form {
             Section {
-                Picker(tr("Pictures", "사진 방식"), selection: $viewModel.config.readingPictures) {
+                Picker(tr("Pictures", "사진 방식"), selection: $draft.readingPictures) {
                     ForEach(ReadingPictures.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
                 }
-                Picker(tr("Wait for the sharp picture", "선명한 사진 기다리기"), selection: $viewModel.config.readingTransfer) {
+                Picker(tr("Wait for the sharp picture", "선명한 사진 기다리기"), selection: $draft.readingTransfer) {
                     ForEach(ReadingPlanner.transferChoices, id: \.self) { Text(tr("\($0) s", "\($0)초까지")).tag($0) }
                 }
-                Toggle(tr("Compress the sharp picture more", "선명한 사진 더 압축하기"), isOn: $viewModel.config.readingCompresses)
-                Picker(tr("Small pictures", "작은 사진 장수"), selection: $viewModel.config.readingSmallPhotos) {
+                Toggle(tr("Compress the sharp picture more", "선명한 사진 더 압축하기"), isOn: $draft.readingCompresses)
+                Picker(tr("Small pictures", "작은 사진 장수"), selection: $draft.readingSmallPhotos) {
                     ForEach(ReadingPlanner.smallPhotoChoices, id: \.self) { Text(tr("\($0)", "\($0)장")).tag($0) }
                 }
                 if viewModel.readingCameraHasGivenUp {
@@ -383,12 +469,10 @@ struct SettingsView: View {
                         "선명한 사진(3024×4032)은 작은 글자가 훨씬 잘 보이지만 넘어오는 데 시간이 걸려요. ‘자동’은 정한 시간 안에 안 오면 작은 사진 여러 장을 찍어 함께 읽고, 두 번의 독서에서 이어서 안 오면 다음부터 바로 작은 사진을 찍어요."))
             }
             Section {
-                Toggle(tr("Take shadows off", "그림자 없애고 읽기"), isOn: $viewModel.config.readingEvensLight)
-                Toggle(tr("Keep the pictures", "찍은 사진도 저장"), isOn: $viewModel.config.readingKeepsPictures)
-                    .disabled(!viewModel.config.readingKeeps)
+                Toggle(tr("Take shadows off", "그림자 없애고 읽기"), isOn: $draft.readingEvensLight)
             } footer: {
-                Text(tr("The pictures are kept with sound and notes, also in your Google Drive when it is connected.",
-                        "찍은 사진은 소리, 노트와 같은 폴더에 남고, 구글 드라이브를 연결했으면 거기에도 올라가요."))
+                Text(tr("Pictures of the book are not kept. The last one stays in memory until the reading ends.",
+                        "찍은 책 사진은 아이폰에도 구글 드라이브에도 저장하지 않아요. 독서를 하는 동안에만 잠깐 가지고 있다가, 독서가 끝나면 지워요."))
             }
         }
         .hudList()
@@ -430,11 +514,11 @@ struct SettingsView: View {
     // MARK: - KakaoNavi
 
     private var routeSection: some View {
-        let key = viewModel.config.kakaoNativeKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = draft.kakaoNativeKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let bundleId = Bundle.main.bundleIdentifier ?? ""
         return Section {
             LabeledContent(tr("Kakao native app key", "카카오 네이티브 앱 키")) {
-                SecureField(tr("optional", "선택"), text: $viewModel.config.kakaoNativeKey)
+                SecureField(tr("optional", "선택"), text: $draft.kakaoNativeKey)
                     .multilineTextAlignment(.trailing)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -481,10 +565,10 @@ struct SettingsView: View {
     private var memorySection: some View {
         Section {
             NavigationLink {
-                MemoryView(memory: viewModel.memory, enabled: $viewModel.config.memoryEnabled)
+                MemoryView(memory: viewModel.memory, enabled: $draft.memoryEnabled)
             } label: {
                 LabeledContent {
-                    Text(viewModel.config.memoryEnabled ? tr("\(viewModel.memory.items.count) entries", "\(viewModel.memory.items.count)개") : tr("off", "꺼짐"))
+                    Text(draft.memoryEnabled ? tr("\(viewModel.memory.items.count) entries", "\(viewModel.memory.items.count)개") : tr("off", "꺼짐"))
                 } label: {
                     Label(tr("What Claude knows about you", "Claude가 나에 대해 아는 것"), systemImage: "brain.head.profile")
                 }
@@ -532,7 +616,7 @@ struct SettingsView: View {
 
     private var cameraSection: some View {
         Section {
-            Picker(tr("Camera", "카메라"), selection: $viewModel.activeFrameSource) {
+            Picker(tr("Camera", "카메라"), selection: $draftSource) {
                 ForEach(FrameSourceType.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
             }
             .pickerStyle(.segmented)
@@ -540,12 +624,12 @@ struct SettingsView: View {
             LabeledContent(tr("Status", "상태"), value: viewModel.frameSourceStatus.label)
 
             VStack(alignment: .leading) {
-                LabeledContent(tr("Send image to Claude every", "Claude에 영상을 보내는 간격"), value: String(format: "%.1f s", viewModel.config.videoFrameInterval))
-                Slider(value: $viewModel.config.videoFrameInterval, in: 0.5...5.0, step: 0.5)
+                LabeledContent(tr("Send image to Claude every", "Claude에 영상을 보내는 간격"), value: String(format: "%.1f s", draft.videoFrameInterval))
+                Slider(value: $draft.videoFrameInterval, in: 0.5...5.0, step: 0.5)
             }
             VStack(alignment: .leading) {
-                LabeledContent(tr("JPEG quality", "JPEG 화질"), value: "\(Int(viewModel.config.videoJPEGQuality * 100)) %")
-                Slider(value: $viewModel.config.videoJPEGQuality, in: 0.3...1.0, step: 0.05)
+                LabeledContent(tr("JPEG quality", "JPEG 화질"), value: "\(Int(draft.videoJPEGQuality * 100)) %")
+                Slider(value: $draft.videoJPEGQuality, in: 0.3...1.0, step: 0.05)
             }
         } header: {
             HUDLabel(tr("Camera", "카메라"))
@@ -590,7 +674,7 @@ struct SettingsView: View {
                     Label(tr("Connect glasses via Meta AI", "Meta AI로 안경 연결"), systemImage: "link.circle.fill")
                 }
             }
-            Toggle(isOn: $viewModel.config.metaLaunch) {
+            Toggle(isOn: $draft.metaLaunch) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(tr("Call through Meta (test)", "메타로 부르기 (시험)"))
                     Text(tr("“Hey Meta, open the Minja app”. Works best with Meta AI set to English.", "“Hey Meta, open the Minja app”이라고 말해요. 메타 AI 언어가 영어일 때 될 가능성이 커요."))
@@ -625,8 +709,8 @@ struct SettingsView: View {
     @ViewBuilder
     private var voicePickerRow: some View {
         let korean = viewModel.usesKorean
-        let voices = SpeechManager.installedVoices(for: viewModel.config.speechLanguage)
-        Picker(korean ? "목소리" : tr("Voice", "목소리"), selection: $viewModel.config.systemVoiceId) {
+        let voices = SpeechManager.installedVoices(for: draft.speechLanguage)
+        Picker(korean ? "목소리" : tr("Voice", "목소리"), selection: $draft.systemVoiceId) {
             Text(korean ? "자동 (가장 좋은 음성)" : "Automatic (best voice)").tag("")
             ForEach(voices, id: \.identifier) { voice in
                 Text("\(voice.name) · \(Self.qualityLabel(voice.quality, korean: korean))").tag(voice.identifier)
@@ -634,7 +718,7 @@ struct SettingsView: View {
         }
         Button {
             viewModel.speechManager.previewVoice(
-                id: viewModel.config.systemVoiceId,
+                id: draft.systemVoiceId,
                 text: korean ? "안녕하세요. 저는 당신의 비서 클로드예요." : "Hello, this is your assistant Claude.")
         } label: {
             Label(korean ? "선택한 목소리 들어보기" : "Preview this voice", systemImage: "play.circle")
@@ -650,15 +734,11 @@ struct SettingsView: View {
     /// The app's own voice, and the way back to the iPhone's
     @ViewBuilder
     private var naturalVoiceRows: some View {
-        Toggle("자연스러운 새 목소리로 말하기", isOn: Binding(
-            get: { viewModel.config.naturalVoice },
-            set: { on in
-                if on { viewModel.speechManager.retryNaturalVoice() }
-                viewModel.config.naturalVoice = on
-            }))
-        if viewModel.config.naturalVoice {
-            Toggle("회의 통역도 새 목소리로 (조금 늦게 나와요)", isOn: $viewModel.config.naturalVoiceInterprets)
+        Toggle("자연스러운 새 목소리로 말하기", isOn: $draft.naturalVoice)
+        if draft.naturalVoice {
+            Toggle("회의 통역도 새 목소리로 (조금 늦게 나와요)", isOn: $draft.naturalVoiceInterprets)
             Button {
+                if !viewModel.speechManager.naturalVoiceIsUsable { viewModel.speechManager.retryNaturalVoice() }
                 viewModel.speechManager.previewNaturalVoice(text: "안녕하세요. 회사까지 12.5km, 24분 걸려요.")
             } label: {
                 Label("새 목소리 들어보기", systemImage: "play.circle")
@@ -670,7 +750,7 @@ struct SettingsView: View {
     private var naturalVoiceStatus: String {
         if let status = viewModel.engineStatus, !viewModel.engines.isReady(.voice) { return status.line }
         guard viewModel.speechManager.naturalVoiceIsUsable else {
-            return "지금은 새 목소리를 쓸 수 없어 아이폰 목소리로 말해요. 스위치를 껐다 켜면 다시 시도해요."
+            return "지금은 새 목소리를 쓸 수 없어 아이폰 목소리로 말해요. ‘새 목소리 들어보기’를 누르면 다시 시도해요."
         }
         let speed = viewModel.speechManager.naturalVoiceReport.map {
             String(format: " 마지막 문장: %.1f초 길이를 %.1f초에 만들었어요.", $0.sound, $0.work)
@@ -688,46 +768,46 @@ struct SettingsView: View {
 
     private var voiceSection: some View {
         Section {
-            Picker(viewModel.usesKorean ? "언어" : "Language", selection: $viewModel.config.speechLanguage) {
+            Picker(viewModel.usesKorean ? "언어" : "Language", selection: $draft.speechLanguage) {
                 ForEach(ClaudeConfig.supportedLanguages, id: \.code) { Text($0.name).tag($0.code) }
             }
             if viewModel.usesKorean { naturalVoiceRows }
             voicePickerRow
             VStack(alignment: .leading) {
-                LabeledContent(tr("Send after speech pause", "말을 멈춘 뒤 보내기까지"), value: String(format: "%.1f s", viewModel.config.speechPauseThreshold))
-                Slider(value: $viewModel.config.speechPauseThreshold, in: 0.5...4.0, step: 0.25)
+                LabeledContent(tr("Send after speech pause", "말을 멈춘 뒤 보내기까지"), value: String(format: "%.1f s", draft.speechPauseThreshold))
+                Slider(value: $draft.speechPauseThreshold, in: 0.5...4.0, step: 0.25)
             }
-            Picker(tr("Wait for your first word", "말씀을 기다리는 시간"), selection: $viewModel.config.listenWait) {
+            Picker(tr("Wait for your first word", "말씀을 기다리는 시간"), selection: $draft.listenWait) {
                 ForEach(ListeningWait.choices, id: \.self) { seconds in
                     Text(tr("\(Int(seconds)) seconds", "\(Int(seconds))초")).tag(seconds)
                 }
             }
-            Toggle(viewModel.usesKorean ? "답변 후에도 잠깐 더 듣기" : "Keep listening briefly after the answer", isOn: $viewModel.config.autoListen)
-            Toggle(tr("Also after a route or YouTube (iPhone microphone)", "길 안내·유튜브를 켠 뒤에도 듣기 (아이폰 마이크)"), isOn: $viewModel.config.listenBeside)
-                .disabled(!viewModel.config.autoListen)
+            Toggle(viewModel.usesKorean ? "답변 후에도 잠깐 더 듣기" : "Keep listening briefly after the answer", isOn: $draft.autoListen)
+            Toggle(tr("Also after a route or YouTube (iPhone microphone)", "길 안내·유튜브를 켠 뒤에도 듣기 (아이폰 마이크)"), isOn: $draft.listenBeside)
+                .disabled(!draft.autoListen)
             Toggle(viewModel.usesKorean ? "말하는 중에 끼어들기 (말을 걸면 멈추고 듣기)" : "Cut in while Claude speaks (your voice stops the answer)",
-                   isOn: $viewModel.config.bargeIn)
+                   isOn: $draft.bargeIn)
             Text(tr("Through a loudspeaker the microphone also hears the answer. Then only “그만”, “잠깐” or “\(CallNames.current.own)야” stops it.",
                     "스피커로 들을 때는 마이크에 답변 소리도 들어와요. 그때는 “그만”, “잠깐”, “\(CallNames.current.own)야”라고 하면 멈춰요."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if viewModel.config.autoListen {
+            if draft.autoListen {
                 Toggle(viewModel.usesKorean ? "연속 대화 (한 번 부르면 이어서 질문 가능)" : "Conversation mode (ask follow-ups without the wake word)",
-                       isOn: $viewModel.config.conversationMode)
+                       isOn: $draft.conversationMode)
             }
-            Toggle(viewModel.usesKorean ? "앱이 열려 있는 동안 화면 끄지 않기" : "Keep display on while the app is open", isOn: $viewModel.config.keepScreenOn)
+            Toggle(viewModel.usesKorean ? "앱이 열려 있는 동안 화면 끄지 않기" : "Keep display on while the app is open", isOn: $draft.keepScreenOn)
             Toggle(viewModel.usesKorean ? "절전 모드 (깨울 때까지 마이크·카메라 끔)" : "Power save (mic & camera off until you wake it)",
                    isOn: Binding(get: { viewModel.config.powerSave }, set: { _ in viewModel.togglePowerSave() }))
 
-            if viewModel.config.connectionMode != .channel {
+            if draft.connectionMode != .channel {
                 LabeledContent(tr("ElevenLabs key", "ElevenLabs 키")) {
-                    SecureField(tr("optional", "선택"), text: $viewModel.config.elevenLabsAPIKey)
+                    SecureField(tr("optional", "선택"), text: $draft.elevenLabsAPIKey)
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
-                if !viewModel.config.elevenLabsAPIKey.isEmpty {
-                    Picker(tr("Voice", "목소리"), selection: $viewModel.config.elevenLabsVoiceId) {
+                if !draft.elevenLabsAPIKey.isEmpty {
+                    Picker(tr("Voice", "목소리"), selection: $draft.elevenLabsVoiceId) {
                         ForEach(ElevenLabsVoice.allVoices) { Text("\($0.name) – \($0.description)").tag($0.id) }
                     }
                 }
@@ -735,8 +815,8 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Language & Voice", "언어·목소리"))
         } footer: {
-            Text(tr("Two ways to call: Back Tap with the “\(viewModel.config.callNames.own)” shortcut, or Siri (“시리야, \(viewModel.config.callNames.own)”). Until then the app holds nothing – music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "부르는 방법은 두 가지예요. 뒷면 탭에 연결한 “\(viewModel.config.callNames.own)” 단축어, 또는 시리(“시리야, \(viewModel.config.callNames.own)”). 부를 때까지 앱은 안경을 전혀 잡지 않아서 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. ")
-                 + (viewModel.config.connectionMode == .channel
+            Text(tr("Two ways to call: Back Tap with the “\(draft.callNames.own)” shortcut, or Siri (“시리야, \(draft.callNames.own)”). Until then the app holds nothing – music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "부르는 방법은 두 가지예요. 뒷면 탭에 연결한 “\(draft.callNames.own)” 단축어, 또는 시리(“시리야, \(draft.callNames.own)”). 부를 때까지 앱은 안경을 전혀 잡지 않아서 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. ")
+                 + (draft.connectionMode == .channel
                  ? tr("The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural.", "기본은 무료 아이폰 음성이에요. ElevenLabs 음성은 PC 대시보드에서 설정해요. iOS 설정 → 손쉬운 사용 → 음성 콘텐츠 → 음성에서 “프리미엄” 음성을 받으면 훨씬 자연스러워요.")
                  : tr("Without an ElevenLabs key the free iPhone voice is used.", "ElevenLabs 키가 없으면 무료 아이폰 음성을 써요.")))
         }

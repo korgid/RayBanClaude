@@ -3,8 +3,8 @@ import SwiftUI
 
 /// What the reading aide has kept: listen again, read the notes, share or delete them, and the way to Google Drive
 struct ReadingRecordsView: View {
-    /// A book is being read: its sound goes first
-    let isReading: Bool
+    /// A book may be being read: it waits while a record is played, and goes on afterwards
+    let viewModel: SessionViewModel
     @StateObject private var player = RecordPlayer()
     @ObservedObject private var drive = GoogleDriveStore.shared
     @State private var readings: [Reading] = []
@@ -23,7 +23,7 @@ struct ReadingRecordsView: View {
             ForEach(readings) { reading in
                 Section(reading.folder.lastPathComponent) {
                     ForEach(reading.files.filter { $0.pathExtension == "m4a" }, id: \.self) { file in
-                        RecordRow(file: file, title: Self.title(file, in: reading.folder), isBlocked: isReading, player: player)
+                        RecordRow(file: file, title: Self.title(file, in: reading.folder), player: player)
                     }
                     ForEach(reading.files.filter { $0.pathExtension != "m4a" }, id: \.self) { file in
                         HStack {
@@ -59,7 +59,12 @@ struct ReadingRecordsView: View {
         }
         .navigationTitle(tr("Listen again", "다시 듣기"))
         .quickLookPreview($shown)
-        .onAppear(perform: load)
+        .onAppear {
+            player.isReading = { [weak viewModel] in viewModel?.reading != nil }
+            player.onPlays = { [weak viewModel] in viewModel?.recordPlays($0) }
+            load()
+        }
+        .refreshable { load() }
         .onDisappear { player.stop() }
     }
 

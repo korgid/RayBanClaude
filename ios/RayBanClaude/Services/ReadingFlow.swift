@@ -161,6 +161,8 @@ struct ReadingBookmark: Codable, Equatable {
     var last: [Int]
     /// One thing learned, said when the reading goes on another day
     var recap: String?
+    /// A sentence that goes on overleaf, also when that page is read on another day
+    var openEnd: String?
 
     var isEmpty: Bool { sentences.isEmpty && last.isEmpty }
 }

@@ -2676,6 +2676,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.stopListening()
         let session = ReadingSession(startedAt: Date())
         reading = session
+        firstShotSince = session.startedAt
         sharpPictures = nil
         toldPartly = false
         toldToAnswer = false
@@ -2694,9 +2695,11 @@ final class SessionViewModel: ObservableObject {
         if config.readingMode == .explain || TimeInterval(config.readingWait) <= ReadingSession.cameraLead { rayBanManager.prepareForPhotos(sharp: triesSharp) }
         speechManager.readsBook = true
         if config.readingMode == .aloud { speechManager.prepareAnswers() }
+        let told = Date()
         await sayAndWait(line)
         guard reading?.id == session.id else { return }
-        reading?.finishedSpeaking(at: Date()) // the seconds before the first page count from here
+        // The seconds before the first page run while the line is being said (user, 2026-12-31: it took far too long)
+        reading?.finishedSpeaking(at: told)
         // Called again while the line was spoken: the pictures wait until that is over
         if !speechManager.isTakingCommand, !isProcessing { restForReading() }
         // Never cancelled: it ends by itself as soon as this reading is over (a cancelled task could not wait for the last words)
@@ -3319,6 +3322,8 @@ final class SessionViewModel: ObservableObject {
         return nil
     }
 
+    /// Until the first picture of a reading: how long that took is noted in the conversation
+    private var firstShotSince: Date?
     /// What the glasses did with sharp pictures before; `forgetCamera` in Settings starts anew
     private static let cameraKey = "RayBanClaudeReadingCamera"
     private var readingCamera: ReadingCamera {
@@ -3344,6 +3349,8 @@ final class SessionViewModel: ObservableObject {
         func shutter(_ number: Int) {
             guard number == 0 else { return }
             firstShot = Date()
+            if let firstShotSince { noteTime(tr("⏱ From the start to the first picture:", "⏱ 독서시작부터 첫 촬영까지"), since: firstShotSince) }
+            firstShotSince = nil
             Chime.shared.playShutter()
         }
         var photos: [Data] = []

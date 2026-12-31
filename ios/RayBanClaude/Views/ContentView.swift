@@ -615,8 +615,8 @@ struct ContentView: View {
                      ? tr("Reading paused", "독서 잠시 멈춤")
                      : viewModel.config.readingMode == .aloud
                         ? tr(viewModel.config.readingStyle.english, viewModel.config.readingStyle.korean)
-                        : tr("Reading · \(photos) picture(s) every \(minutes) min · \(reading.words + reading.sentences) explained",
-                          "독서 중 · \(minutes)분마다 \(photos)장 · 설명 \(reading.words + reading.sentences)개"))
+                        : tr("Reading · \(photos) picture(s) every \(minutes) min · \(reading.explanations) explained",
+                          "독서 중 · \(minutes)분마다 \(photos)장 · 설명 \(reading.explanations)개"))
                     .font(.hudMono(11, weight: .medium))
                     .foregroundStyle(Color.hudInk)
                 Spacer()

@@ -67,7 +67,7 @@ final class SessionViewModel: ObservableObject {
             if config.wakeWordEnabled != oldValue.wakeWordEnabled, state == .idle || state == .standby { goIdle() }
             if config.memoryEnabled != oldValue.memoryEnabled { syncMemory() }
             if config.readingLevel != oldValue.readingLevel { readingLevelChanged() }
-            if config.readingPace != oldValue.readingPace { readingSpeedChanged() }
+            if config.readingPace != oldValue.readingPace || config.readingNoteSpeed != oldValue.readingNoteSpeed { readingSpeedChanged() }
             if config.readingNotes != oldValue.readingNotes { readingNotesChanged() }
             if config.metaLaunch != oldValue.metaLaunch, !DemoMode.isActive { metaLaunch.follow(enabled: config.metaLaunch) }
             if config.speechLanguage != oldValue.speechLanguage, !DemoMode.isActive { refreshReinstallReminder() }
@@ -1229,6 +1229,8 @@ final class SessionViewModel: ObservableObject {
             guard let self else { return nil }
             if self.awaitsReader { return ReadingPlanner.reply(heard) == nil ? nil : Self.answerPause }
             if self.awaitsGoingOn { return ReadingPlanner.goesOn(heard) == nil ? nil : Self.answerPause }
+            // The command is complete: the camera can wake up almost two seconds sooner
+            if self.reading == nil, !self.meeting.isActive, ReadingPlanner.asksToStart(CallNames.current.withoutOwn(heard)) { return Self.answerPause }
             guard self.config.talkInClaude, !self.meeting.isActive else { return nil }
             // After a question of this app "동구" may be the district
             let pause = TalkHandoff.pause(after: CallNames.current.withoutOwn(heard))
@@ -2483,6 +2485,12 @@ final class SessionViewModel: ObservableObject {
             await confirmReading(line)
             return true
         }
+        if !stallAnswerPending, let wish = ReadingPlanner.noteSpeed(askedBy: text, reading: reading != nil) {
+            heldQuestion = nil
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            await changeNoteSpeed(wish)
+            return true
+        }
         if !stallAnswerPending, let wish = ReadingPlanner.speed(askedBy: text, reading: reading != nil) {
             heldQuestion = nil
             transcript.append(TranscriptMessage(role: .user, text: text))
@@ -2556,6 +2564,18 @@ final class SessionViewModel: ObservableObject {
         await confirmReading(tr("Reading speed: \(speed.english).", "이제 읽는 속도는 ‘\(speed.korean)’예요."))
     }
 
+    /// "설명은 더 천천히 해 줘": only the explanations
+    private func changeNoteSpeed(_ wish: ReadingPlanner.SpeedWish) async {
+        guard let speed = config.readingNoteSpeed.changed(by: wish), speed != config.readingNoteSpeed else {
+            await confirmReading(config.readingNoteSpeed == .slowest
+                ? tr("This is the slowest I explain.", "지금이 가장 천천히 설명하는 거예요.")
+                : tr("The explanations are as fast as the book already.", "지금이 본문과 같은 빠르기예요. 더 빠르게는 읽는 속도를 바꿔 주세요."))
+            return
+        }
+        config.readingNoteSpeed = speed
+        await confirmReading(tr("Explanations: \(speed.english).", "이제 설명은 ‘\(speed.korean)’ 읽을게요."))
+    }
+
     /// "마침표에서 짧게 쉬어 줘": one step; Settings remember it
     private func changeReadingGap(_ wish: ReadingPlanner.GapWish) async {
         guard let gap = config.readingGap.changed(by: wish) else {
@@ -2581,7 +2601,7 @@ final class SessionViewModel: ObservableObject {
     /// Chosen in Settings or by voice: the piece that is being heard is finished, the next one has the new speed
     private func readingSpeedChanged() {
         guard reading != nil else { return }
-        speechManager.forgetPrepared(except: config.readingPace)
+        speechManager.forgetPrepared(except: [config.readingPace, config.readingNotePace, config.readingPlacePace])
         let steps = repeated.isEmpty ? ReadingStep.order(unread, notes: pageNotes, complete: pageRequest == nil) : repeated
         prepare(steps.dropFirst())
     }
@@ -2594,8 +2614,8 @@ final class SessionViewModel: ObservableObject {
     /// The sound of the next pieces, while something else is being heard
     private func prepare(_ steps: ArraySlice<ReadingStep>) {
         steps.prefix(Self.piecesAhead).forEach { step in
-            if let lead = step.lead { speechManager.prepareToSay(lead, pace: config.readingPace.forPlaces) }
-            speechManager.prepareToSay(step.spoken, pace: config.readingPace)
+            if let lead = step.lead { speechManager.prepareToSay(lead, pace: config.readingPlacePace) }
+            speechManager.prepareToSay(step.spoken, pace: config.readingPace(for: step.piece))
         }
     }
 
@@ -2647,6 +2667,7 @@ final class SessionViewModel: ObservableObject {
         guard !passages.isEmpty else { return }
         let level = config.readingLevel
         let known = (reading?.explained ?? []) + notesSaid.map(\.term)
+        let before = reading?.lastSpoken ?? []
         let work = BackgroundWork()
         work.begin()
         let ticket = UUID()
@@ -2657,8 +2678,8 @@ final class SessionViewModel: ObservableObject {
             guard let self else { return }
             defer { self.notesAsked.remove(ticket) }
             do {
-                let answer = try await self.directClient.complete(system: ReadingPlanner.newLevelInstructions(level: level),
-                                                                  user: ReadingPlanner.newLevelQuestion(passages, explained: known),
+                let answer = try await self.directClient.complete(system: ReadingPlanner.newLevelInstructions(level: level, fields: self.config.readingFields),
+                                                                  user: ReadingPlanner.newLevelQuestion(passages, explained: known, before: before),
                                                                   model: ReadingPlanner.model(careful: self.config.readingCareful),
                                                                   apiKey: self.config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokens)
                 // Another page, another level or the end meanwhile
@@ -2685,7 +2706,8 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func polite(_ note: ReadingNote) -> ReadingNote {
-        usesKorean ? ReadingNote(kind: note.kind, term: note.term, explanation: PoliteStyle.polite(note.explanation), place: note.place) : note
+        guard usesKorean else { return note }
+        return ReadingNote(kind: note.kind, term: note.term, explanation: PoliteStyle.polite(note.explanation), place: note.place, printed: note.printed, corrected: note.corrected)
     }
 
     /// "읽어주기로 바꿔 줘" in the middle of a reading; Settings remember it
@@ -2714,6 +2736,8 @@ final class SessionViewModel: ObservableObject {
         speechManager.stopListening()
         var session = ReadingSession(startedAt: Date())
         if goesOnFromBookmark, let bookmark { session.goOn(from: bookmark) }
+        // Heard while the book is being opened
+        let recap = goesOnFromBookmark && config.readingNotes != .none ? session.recap.map { " 지난번 이야기를 떠올려 볼게요. \($0)" } ?? "" : ""
         let resumed = goesOnFromBookmark ? ReadingPages.named(session.pages.last) : ""
         goesOnFromBookmark = false
         againPages = []
@@ -2729,8 +2753,12 @@ final class SessionViewModel: ObservableObject {
         AppNotices.clearReading()
         if config.readingKeeps { ReadingArchive.shared.begin(level: config.readingLevel) }
         let (minutes, photos) = (config.readingMinutes, triesSharp ? config.readingPhotos : config.readingSmallPhotos)
+        // Whoever chose a longer wait than usual wants it before the first page, too
+        let shootsAtOnce = config.readingMode == .aloud && config.readingWait <= ReadingPlanner.standardWait
+        let soon = shootsAtOnce ? tr("I take the picture as soon as the camera is ready.", "카메라가 준비되면 바로 찍을게요.")
+            : tr("I take the picture in \(config.readingWait) seconds.", "\(config.readingWait)초 뒤에 찍을게요.")
         let line = config.readingMode == .aloud
-            ? !resumed.isEmpty ? tr("We stopped at \(resumed). Open the book there.", "지난번에 \(resumed)까지 읽었어요. 그다음을 펴 주세요. \(config.readingWait)초 뒤에 찍을게요.") : tr("Open the book, I take the picture in \(config.readingWait) seconds.", "책을 펴 주세요. \(config.readingWait)초 뒤에 찍을게요.")
+            ? !resumed.isEmpty ? tr("We stopped at \(resumed). Open the book there.", "지난번에 \(resumed)까지 읽었어요. 그다음을 펴 주세요.\(recap) \(soon)") : tr("Open the book. \(soon)", "책을 펴 주세요. \(soon)")
             : tr("Starting the reading. I take \(photos) picture(s) every \(minutes) minute(s). Just go on reading.", "독서를 시작할게요. \(minutes)분마다 \(photos)장씩 찍고 어려운 말을 설명할게요. 그대로 읽고 계시면 돼요.")
         transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
         // Wakes up while this is being said; with a long wait `readingStep` does it later
@@ -2742,6 +2770,8 @@ final class SessionViewModel: ObservableObject {
         guard reading?.id == session.id else { return }
         // The seconds before the first page run while the line is being said (user, 2026-12-31: it took far too long)
         reading?.finishedSpeaking(at: told)
+        // The first picture as soon as the camera is ready: waking it takes long enough to open the book
+        if shootsAtOnce { reading?.hurry() }
         // Called again while the line was spoken: the pictures wait until that is over
         if !speechManager.isTakingCommand, !isProcessing { restForReading() }
         // Never cancelled: it ends by itself as soon as this reading is over (a cancelled task could not wait for the last words)
@@ -2814,8 +2844,8 @@ final class SessionViewModel: ObservableObject {
     private func readingSummary(_ line: String, of ended: ReadingSession? = nil) -> String {
         guard let session = ended ?? reading else { return line }
         let read = session.readings > 0 ? tr(" Pages read aloud \(session.readings) time(s).", " 책은 \(session.readings)번 읽어 드렸어요.") : ""
-        guard session.words + session.sentences > 0 else { return line + read }
-        return line + read + tr(" \(session.words) words and \(session.sentences) sentences explained.", " 단어 \(session.words)개와 문장 \(session.sentences)개를 설명했어요.")
+        guard !session.tally.isEmpty else { return line + read }
+        return line + read + tr(" Explained: \(session.explanations).", " 오늘 짚어 본 것은 \(session.tally)예요.")
     }
 
     private func endReading(saying line: String) async {
@@ -3002,8 +3032,8 @@ final class SessionViewModel: ObservableObject {
             let level = config.readingLevel
             let reply: String
             do {
-                reply = try await directClient.complete(system: ReadingPlanner.instructions(level: level),
-                                                        user: ReadingPlanner.question(photos: photos, folds: folds, coarse: coarse, explained: known),
+                reply = try await directClient.complete(system: ReadingPlanner.instructions(level: level, gist: config.readingGist, fields: config.readingFields),
+                                                        user: ReadingPlanner.question(photos: photos, folds: folds, coarse: coarse, explained: known, balance: reading?.balance ?? ""),
                                                         images: images, model: ReadingPlanner.model(careful: config.readingCareful),
                                                         apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokens)
             } catch {
@@ -3048,8 +3078,8 @@ final class SessionViewModel: ObservableObject {
             guard let self else { return }
             var whole = true
             do {
-                _ = try await self.directClient.complete(system: ReadingPlanner.aloudInstructions(level: self.config.readingLevel, notes: notes),
-                                                         user: ReadingPlanner.aloudQuestion(photos: images.count, folds: fold.count, coarse: coarse, explained: known, last: last),
+                _ = try await self.directClient.complete(system: ReadingPlanner.aloudInstructions(level: self.config.readingLevel, notes: notes, gist: self.config.readingGist, fields: self.config.readingFields),
+                                                         user: ReadingPlanner.aloudQuestion(photos: images.count, folds: fold.count, coarse: coarse, explained: known, last: last, balance: self.reading?.balance ?? ""),
                                                          images: images + fold, model: ReadingPlanner.model(careful: self.config.readingCareful),
                                                          apiKey: self.config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokensAloud) { [weak self] text in
                     guard let self, !Task.isCancelled else { return }
@@ -3076,7 +3106,7 @@ final class SessionViewModel: ObservableObject {
     private func gotPages(_ pieces: [ReadingPiece]) {
         let new = pieces.compactMap { piece -> ReadingPiece? in
             guard case .note(let note, let opens) = piece else { return piece }
-            return dropsOldNotes ? nil : .note(polite(note), opens: opens)
+            return dropsOldNotes && note.isExplanation ? nil : .note(polite(note), opens: opens)
         }
         guard !new.isEmpty else { return }
         // The right page is written down when it is read: above the question it looked as if it had been left out
@@ -3188,7 +3218,7 @@ final class SessionViewModel: ObservableObject {
             let search = config.readingPlaceRest.seconds
             await pauseReading(max(pause, search * ReadingPlaceRest.beforeShare))
             guard let id = reading?.id, readingGoesOn(id) else { return (config.readingPace, pause) }
-            let slow = config.readingPace.forPlaces
+            let slow = config.readingPlacePace
             await sayAndWait(lead, patient: true, pace: slow)
             guard readingGoesOn(id), !hasMoved else { return (config.readingPace, pause) }
             if !heard.contains(step.piece.shown) { keep(lead, pace: slow, pause: max(pause, search * ReadingPlaceRest.beforeShare)) }
@@ -3196,7 +3226,7 @@ final class SessionViewModel: ObservableObject {
         }
         await pauseReading(pause)
         // It may have been changed, or the reading called away, during the pause
-        let pace = config.readingPace
+        let pace = config.readingPace(for: step.piece)
         if config.readingHears, state != .listening { speechManager.hearTalk() }
         if let id = reading?.id, readingGoesOn(id) { await sayAndWait(step.spoken, patient: true, pace: pace) }
         return (pace, pause)
@@ -3726,7 +3756,8 @@ final class SessionViewModel: ObservableObject {
             let shot = firstShot ?? Date()
             let receiving = Int((isSmall ? Date().timeIntervalSince(shot) : rayBanManager.sharpSeconds).rounded())
             let whole = Int(Date().timeIntervalSince(begun).rounded())
-            let waking = isSmall ? "" : rayBanManager.wakingSeconds.map { ", 카메라 켜기 \(Int($0.camera.rounded()))초 + 사진 기능 \(Int($0.sharp.rounded()))초" } ?? ""
+            let steps = rayBanManager.wakingSteps.isEmpty ? "" : " (" + rayBanManager.wakingSteps.map { "\($0.name) \(Self.tenths($0.seconds))" }.joined(separator: ", ") + ")"
+            let waking = isSmall ? "" : rayBanManager.wakingSeconds.map { ", 카메라 켜기 \(Self.tenths($0.camera))초\(steps) + 사진 기능 \(Self.tenths($0.sharp))초" } ?? ""
             let bytes = photos.reduce(0) { $0 + $1.count } / 1000
             transcript.append(TranscriptMessage(role: .system, text: tr("📸 \(photos.count) picture(s) of the book (\(sizes), \(bytes) KB, received in \(receiving) s, \(whole) s altogether)",
                                                                         "📸 책 사진 \(photos.count)장 (\(sizes), \(bytes)KB, 받기 \(receiving)초, 모두 \(whole)초\(waking))")))
@@ -3734,6 +3765,8 @@ final class SessionViewModel: ObservableObject {
         }
         return photos
     }
+
+    private static func tenths(_ seconds: TimeInterval) -> String { String(format: "%.1f", seconds) }
 
     /// Books the round; after the same trouble three times in a row the reading ends and says why
     private func closeRound(_ id: UUID, _ outcome: ReadingSession.Outcome, saying line: String?) async {
@@ -3776,8 +3809,8 @@ final class SessionViewModel: ObservableObject {
         for (index, note) in notes.prefix(limit).enumerated() {
             guard readingGoesOn(id) else { return nil }
             guard level == config.readingLevel else { return notes.prefix(index).map(\.term) }
-            if index + 1 < min(limit, notes.count) { speechManager.prepareToSay(notes[index + 1].spoken, pace: config.readingPace) }
-            let pace = config.readingPace
+            if index + 1 < min(limit, notes.count) { speechManager.prepareToSay(notes[index + 1].spoken, pace: config.readingNotePace) }
+            let pace = config.readingNotePace
             await pauseReading(index > 0 ? pace.longRest : 0)
             guard readingGoesOn(id) else { return nil }
             await sayAndWait(note.spoken, patient: true, pace: pace)

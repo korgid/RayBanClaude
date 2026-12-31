@@ -107,6 +107,8 @@ struct ReadingBookmark: Codable, Equatable {
     var terms: [String]
     var read: [Int]
     var last: [Int]
+    /// One thing learned, said when the reading goes on another day
+    var recap: String?
 
     var isEmpty: Bool { sentences.isEmpty && last.isEmpty }
 }

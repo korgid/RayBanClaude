@@ -118,7 +118,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     private let sessionGap: TimeInterval = 2
     private var lastTeardown: Date = .distantPast
     private let sessionStartTimeout: TimeInterval = 20
-    private let hfpSettleDelay: UInt64 = 2_000_000_000       // 2 s according to the Meta docs
+    private let hfpSettleDelay: TimeInterval = 2             // 2 s according to the Meta docs
     private let photoTimeout: UInt64 = 12_000_000_000         // 12 s
     /// How long the camera stays on after a photo (for quick follow-up questions), then it switches off
     private let cameraKeepAlive: UInt64 = 5_000_000_000       // 5 s – the light on the glasses goes out soon after the photo
@@ -229,6 +229,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         Task { [weak self] in
             guard let self, await self.ensureAccess(), self.isArmed, self.deviceSession == nil else { return }
             self.connectionStatus = .standby
+            // The SDK's list of glasses is there before the first picture is wanted; opens nothing
+            _ = await self.pairedDeviceIdentifier()
             self.ensureGestureSession(resetRetries: true)
         }
     }
@@ -480,6 +482,9 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     private var lastPreparation = Date.distantPast
     /// Until the camera ran, and from then until its photo function was ready: shows where the wait before a picture comes from
     private(set) var wakingSeconds: (camera: TimeInterval, sharp: TimeInterval)?
+    /// The same in single steps, for the conversation: one look tells which of them is the slow one
+    private(set) var wakingSteps: [(name: String, seconds: TimeInterval)] = []
+    private var streamBegun: Date?
     private let exposureSettle: TimeInterval = 1
     /// The camera ran, but its photo function did not start
     private var sharpWasTried = false
@@ -682,6 +687,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             await register()
             return false
         }
+        // Asked once after the app was started, when the glasses are chosen; not again while somebody waits for a picture
+        guard !accessGranted else { return true }
         do {
             if try await wearables.checkPermissionStatus(.camera) != .granted {
                 guard try await wearables.requestPermission(.camera) == .granted else {
@@ -693,8 +700,11 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             connectionStatus = .error(tr("Camera permission not possible: \(error.localizedDescription)", "카메라 권한을 받을 수 없어요: \(error.localizedDescription)"))
             return false
         }
+        accessGranted = true
         return true
     }
+    /// Forgotten when a camera fails: the permission may have been taken away in the Meta AI app
+    private var accessGranted = false
 
     /// Get the started session – builds it if needed. Concurrent callers (photo and gestures)
     /// wait for the same setup so that two sessions never arise.
@@ -806,9 +816,21 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
 
     private func startStreaming() async {
         connectionStatus = .connecting
+        wakingSteps = []
+        var step = Date()
+        func passed(_ name: String) {
+            wakingSteps.append((name, Date().timeIntervalSince(step)))
+            step = Date()
+        }
+
+        // Audio over the glasses (HFP) has to be set up and settled BEFORE the stream starts. Begun here, it settles while the session
+        // is opened: one after the other it cost two seconds more the first time after every start of the app (user, 2026-12-31)
+        try? AudioSessionManager.shared.configureForVoiceChat()
+        let soundBegun = Date()
 
         // 1.–2. Registration, permission and session (usually already running for gestures)
         guard let session = await startedSession(), !Task.isCancelled, camera == nil else { return }
+        passed(tr("connection", "안경 연결"))
 
         // 3. Camera + stream – a stopped camera is invalid, so add it anew for every photo
         let cam: Camera
@@ -826,14 +848,16 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         sessionHadCamera = true
         subscribe(to: cam)
 
-        // 4. Set up audio over the glasses (HFP) BEFORE starting the stream and let it settle briefly the first time
-        try? AudioSessionManager.shared.configureForVoiceChat()
+        // 4. What is left of the time the audio needs the first time
         if !audioSettled {
-            try? await Task.sleep(nanoseconds: hfpSettleDelay)
+            let left = hfpSettleDelay - Date().timeIntervalSince(soundBegun)
+            if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
             audioSettled = true
         }
         guard !Task.isCancelled, camera === cam else { return }
+        passed(tr("sound", "소리"))
         cam.stream.start()
+        streamBegun = Date()
     }
 
     private func subscribe(to cam: Camera) {
@@ -882,6 +906,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         }
         switch state {
         case .streaming:
+            if let begun = streamBegun { wakingSteps.append((tr("picture", "영상"), Date().timeIntervalSince(begun))) }
+            streamBegun = nil
             isRunning = true
             connectionStatus = .connected
         case .paused:
@@ -915,6 +941,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
 
     /// Camera failed: tear down only it (session stays for gestures) – without gestures, everything
     private func failCamera(_ message: String) {
+        accessGranted = false
         if keepsSession {
             stopCamera(status: .error(message))
         } else {

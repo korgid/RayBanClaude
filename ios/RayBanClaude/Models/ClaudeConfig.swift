@@ -103,6 +103,15 @@ struct ClaudeConfig: Codable, Equatable {
     /// After the place of an explanation was named
     var readingPlaceRest: ReadingPlaceRest = .medium
     var readingPace: ReadingPace { ReadingPace(speed: readingSpeed, gap: readingGap) }
+    /// Explanations are read slower than the book
+    var readingNoteSpeed: ReadingNoteSpeed = .slow
+    var readingNotePace: ReadingPace { readingPace.slower(by: readingNoteSpeed.rawValue) }
+    /// The place of an explanation never faster than the explanation
+    var readingPlacePace: ReadingPace { readingPace.slower(by: max(readingNoteSpeed.rawValue, ReadingNoteSpeed.slow.rawValue)) }
+    func readingPace(for piece: ReadingPiece) -> ReadingPace { piece.isNote ? readingNotePace : readingPace }
+    /// What is explained, and whether each page ends with what the author says on it
+    var readingFields: Set<ReadingField> = Set(ReadingField.allCases)
+    var readingGist: Bool = true
     /// Reading aloud: when the explanations come
     var readingNotes: ReadingNotes = .between
     var readingStyle: ReadingStyle {
@@ -194,7 +203,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingKeepsPictures, readingHears, readingPlaceRest
+        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingKeepsPictures, readingHears, readingPlaceRest, readingNoteSpeed, readingFields, readingGist
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -382,6 +391,9 @@ extension ClaudeConfig {
         readingLevel = (try? c.decodeIfPresent(ReadingLevel.self, forKey: .readingLevel)) ?? defaults.readingLevel
         readingSpeed = (try? c.decodeIfPresent(ReadingSpeed.self, forKey: .readingSpeed)) ?? defaults.readingSpeed
         readingPlaceRest = (try? c.decodeIfPresent(ReadingPlaceRest.self, forKey: .readingPlaceRest)) ?? defaults.readingPlaceRest
+        readingNoteSpeed = (try? c.decodeIfPresent(ReadingNoteSpeed.self, forKey: .readingNoteSpeed)) ?? defaults.readingNoteSpeed
+        readingFields = (try? c.decodeIfPresent(Set<ReadingField>.self, forKey: .readingFields)) ?? defaults.readingFields
+        readingGist = (try? c.decodeIfPresent(Bool.self, forKey: .readingGist)) ?? defaults.readingGist
         readingGap = (try? c.decodeIfPresent(ReadingGap.self, forKey: .readingGap)) ?? defaults.readingGap
         readingNotes = (try? c.decodeIfPresent(ReadingNotes.self, forKey: .readingNotes)) ?? defaults.readingNotes
         readingMinutes = ReadingPlanner.offeredMinutes(try c.decodeIfPresent(Int.self, forKey: .readingMinutes))

@@ -18,7 +18,10 @@ final class ShortcutBridge {
     /// A question asked through Siri – answered by the running session, or without one
     var askHandler: ((String) async -> String)?
 
-    func ask(_ question: String) async -> String {
+    func ask(_ asked: String) async -> String {
+        // "민자야 독서종료" out of a message automation: the name is the condition there and belongs to no command
+        let bare = CallNames.current.withoutOwn(asked)
+        let question = bare.isEmpty ? asked : bare
         if let askHandler { return await askHandler(question) }
         return await SiriAnswer.answerWithoutSession(question)
     }

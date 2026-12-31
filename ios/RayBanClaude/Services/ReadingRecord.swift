@@ -38,10 +38,17 @@ enum ReadingRecord {
         let body = parts.enumerated().compactMap { index, part -> String? in
             guard !part.notes.isEmpty || part.sound != nil else { return nil }
             let title = "[\(index + 1)] \(stamp(part.time, "HH:mm", in: zone))" + (part.sound.map { " (\($0))" } ?? "")
-            let lines = part.notes.isEmpty ? ["설명한 말이 없어요."] : part.notes.map { "- " + $0.kept }
+            let lines = part.notes.isEmpty ? ["설명한 말이 없어요."] : part.notes.map { "- " + ($0.field.map { "[\($0.korean)] " } ?? "") + $0.kept.replacingOccurrences(of: "\n", with: "\n  ") }
             return ([title] + lines).joined(separator: "\n")
         }
-        return ([head] + body).joined(separator: "\n\n") + "\n"
+        // To look something up later, by what it was good for
+        let all = parts.flatMap(\.notes)
+        let fields = ReadingField.allCases.compactMap { field -> String? in
+            let terms = all.filter { $0.kind == field.kind }.map(\.term)
+            return terms.isEmpty ? nil : "\(field.korean): \(terms.joined(separator: ", "))"
+        }
+        let learned = fields.isEmpty ? [] : ["분야별로 모아 보기\n" + fields.joined(separator: "\n")]
+        return ([head] + body + learned).joined(separator: "\n\n") + "\n"
     }
 }
 

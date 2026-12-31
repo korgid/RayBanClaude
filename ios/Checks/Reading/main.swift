@@ -160,7 +160,7 @@ let begun = Date(timeIntervalSince1970: 1_800_000_000)
 let recordName = ReadingRecord.name(startedAt: begun, in: utc)
 check(recordName == "2027-01-15 08.00.00" && ReadingRecord.soundName(3, of: recordName) == "2027-01-15 08.00.00 소리 03.m4a", "names in order of time")
 let noteText = ReadingRecord.note(startedAt: begun, levels: [.high1, .adult], parts: [ReadingRecordPart(time: begun, notes: [lamp, daily], sound: "a.m4a"), ReadingRecordPart(time: begun), ReadingRecordPart(time: begun, sound: "b.m4a")], in: utc)
-check(noteText.contains("고등학교 1학년, 그다음 일반 성인") && noteText.contains("[1] 08:00 (a.m4a)\n- 등불: 기름으로") && !noteText.contains("[2]") && noteText.contains("[3] 08:00 (b.m4a)\n설명한 말이 없어요."), "the note")
+check(noteText.contains("고등학교 1학년, 그다음 일반 성인") && noteText.contains("[1] 08:00 (a.m4a)\n- [낱말] 등불: 기름으로") && noteText.hasSuffix("분야별로 모아 보기\n독해: 그 사람은 날마다\n낱말: 등불\n") && !noteText.contains("[2]") && noteText.contains("[3] 08:00 (b.m4a)\n설명한 말이 없어요."), "the note")
 
 print("Google Drive")
 let client = "123456-abc1def.apps.googleusercontent.com"
@@ -278,6 +278,38 @@ for (index, outcome) in [ReadingSession.Outcome.unreadable, .unreadable, .nothin
 }
 blurred.beginRound(at: at(2100))
 check(blurred.finishRound(.unreadable, at: at(2110)) == .unreadable, "now it is")
+
+print("What reading is good for: fields, corrected sentences, what the author says")
+let broken = "그는 당신의 도움을 받았기 때문에 적을 격퇴할 것이라고 예상하는 것은 당연합니다."
+let mended = "그가 당신의 도움을 받았기 때문에 적을 격퇴할 것이라고 예상하는 것은 당연합니다."
+let rich = "P|left\nT|\(first) \(mended)\nE|\(broken)|\(mended)|주어가 두 번 겹쳐서 뜻이 흐려져요.\nS|그가 당신의 도움을|앞의 주장을 뒷받침하는 이유예요.\nL|때문에|까닭을 나타내는 말은 앞말과 띄어 써요.\nK|격퇴|싸움의 기술을 말하려고 꺼낸 말이에요.\nG|page|저자는 도움이 믿음을 낳는다고 해요.\nP|right\nT|\(next)\nG|chapter|저자는 동맹이 힘이라고 해요.\nQ|chapter|나라면 누구의 편에 설까요?"
+var learning = PageReader(last: [], explained: [])
+let lessons = learning.take(rich + "\n")
+check(learning.notes.map(\.kind) == [.correction, .sentence, .language, .knowledge, .gist, .gist, .question], "every kind of line: \(learning.notes.map(\.kind))")
+check(lessons.compactMap(\.text).contains { $0.contains(mended) } && !lessons.compactMap(\.text).contains { $0.contains(broken) }, "the corrected sentence is read")
+let fix = learning.notes[0]
+check(fix.place == ReadingPlace(page: .left, paragraph: 1, sentence: 2) && fix.lead(after: nil) == "첫 문단, 둘째 문장, “그는 당신의 도움을”로 시작하는 문장은 고쳐 읽었어요.", fix.lead(after: nil) ?? "no place")
+check(fix.spoken.hasPrefix("첫 문단, 둘째 문장은 고쳐 읽었어요. 책에는 ‘그는") && fix.kept.contains(broken) && fix.kept.contains(mended), fix.spoken)
+check(ReadingPlanner.difference("나는 밥을 먹는다.", "나는 밥을 먹었다.") == ("밥을 먹는다", "밥을 먹었다") && ReadingPlanner.difference("가 나 다 라", "가 나 다 더 라") == ("다 라", "다 더 라") && ReadingPlanner.difference("가 가 나", "가 나") == ("가 가 나", "가 나"), "only the words that differ: \(ReadingPlanner.difference("가 나 다 라", "가 나 다 더 라"))")
+check(read("T|\(broken)\nE|\(broken)|\(mended)|주어가 두 번 겹쳐요.").reader.notes.isEmpty, "said to be corrected but read as printed: not claimed")
+check(read("T|\(mended)\nE|\(mended)|\(mended)|같아요.\nE|[?] 말|고친 말|몰라요.").reader.notes.isEmpty, "nothing changed, or not legible")
+let ordered = ReadingStep.order(lessons, notes: .afterPage, complete: true)
+check(ordered.dropLast().last?.piece.note?.kind == .gist && ordered.last?.piece == .nextPage && ordered.dropLast().last?.lead == nil && ordered.dropLast().last?.spoken == "이 쪽을 정리할게요. 저자는 도움이 믿음을 낳는다고 해요.", "at the very end of the page what the author says")
+check(lessons.first { $0.note?.kind == .correction }?.spoken.hasPrefix("설명이에요") == false && lessons.first { $0.note?.kind == .sentence }?.spoken.hasPrefix("설명이에요. ") == true, "each is announced as what it is")
+check(ReadingPlanner.withoutNotes(lessons).compactMap(\.note).map(\.kind) == [.correction, .gist, .gist, .question], "another level: corrections and the author's words stay")
+var learned = ReadingSession(startedAt: Date(timeIntervalSince1970: 0))
+learned.beginRound(at: Date(timeIntervalSince1970: 0))
+_ = learned.finishRound(.pages(learning.notes), at: Date(timeIntervalSince1970: 1))
+check(learned.tally == "독해 1개, 문법·맞춤법 1개, 배경지식 1개, 고쳐 읽은 문장 1개" && learned.balance == "S 1, W 0, L 1, K 1" && learned.explained.count == 4 && learned.recap == "저자는 동맹이 힘이라고 해요.", learned.tally)
+check((try? JSONDecoder().decode(ReadingBookmark.self, from: Data("{\"sentences\":[],\"terms\":[],\"read\":[],\"last\":[1]}".utf8)))?.last == [1], "a bookmark of an older version")
+check(ReadingRecord.note(startedAt: Date(timeIntervalSince1970: 0), levels: [.middle], parts: [ReadingRecordPart(time: Date(timeIntervalSince1970: 0), notes: learning.notes)]).contains("분야별로 모아 보기\n독해: 그가 당신의 도움을\n문법·맞춤법: 때문에\n배경지식: 격퇴"), "the note by fields")
+let onlyWords = ReadingPlanner.aloudInstructions(level: .middle, gist: false, fields: [.vocabulary])
+check(onlyWords.contains("W|a word") && !onlyWords.contains("L|the word") && !onlyWords.contains("G|page") && ReadingPlanner.aloudInstructions(level: .middle, gist: true).contains("G|page") && !ReadingPlanner.aloudInstructions(level: .middle, notes: .none, gist: true).contains("G|page|"), "switched off in Settings: not asked for")
+check(ReadingPlanner.aloudQuestion(photos: 1, coarse: false, explained: [], last: [first], balance: "S 1").contains("Read aloud before") && ReadingPlanner.aloudQuestion(photos: 1, coarse: false, explained: [], last: [], balance: "S 1").hasSuffix("so far: S 1"), "earlier text and balance go along")
+for (text, wish) in [("설명은 좀 더 천천히 해 줘", ReadingPlanner.SpeedWish.slower), ("천천히 설명해 줘", .slower), ("설명 속도 빠르게 해 줘", .faster), ("설명은 아주 천천히 말해 줘", .set(.slowest))] { check(ReadingPlanner.noteSpeed(askedBy: text, reading: true) == wish && ReadingPlanner.isCommand(text), text) }
+for text in ["조금 천천히 읽어 줘", "설명은 한꺼번에 해 줘", "이 문장 설명해 줘"] { check(ReadingPlanner.noteSpeed(askedBy: text, reading: true) == nil, "not: \(text)") }
+check(ReadingPlanner.noteSpeed(askedBy: "천천히 설명해 줘", reading: false) == nil && ReadingPlanner.noteSpeed(askedBy: "설명 속도 느리게 해 줘", reading: false) == .slower, "outside a reading only by name")
+check(ReadingPace(speed: .normal).slower(by: ReadingNoteSpeed.slow.rawValue).speed == .slow && ReadingPace(speed: .slowest).slower(by: 3).speed == .slowest && ReadingNoteSpeed.slow.changed(by: .slower) == .slowest && ReadingNoteSpeed.same.changed(by: .faster) == nil, "always slower than the book")
 
 print("Explanations after the page, with their places")
 var placing = PageReader(last: [], explained: [])

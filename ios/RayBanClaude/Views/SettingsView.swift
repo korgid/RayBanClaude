@@ -301,6 +301,19 @@ struct SettingsView: View {
             Picker(tr("Reading speed", "읽는 속도"), selection: $viewModel.config.readingSpeed) {
                 ForEach(ReadingSpeed.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
             }
+            if viewModel.config.readingMode == .explain || viewModel.config.readingNotes != .none {
+                Picker(tr("Explanations", "설명하는 속도"), selection: $viewModel.config.readingNoteSpeed) {
+                    ForEach(ReadingNoteSpeed.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
+                }
+                DisclosureGroup(tr("What is explained", "무엇을 설명할지")) {
+                    ForEach(ReadingField.allCases) { field in
+                        Toggle(tr(field.english, field.korean), isOn: Binding(
+                            get: { viewModel.config.readingFields.contains(field) },
+                            set: { on in if on { viewModel.config.readingFields.insert(field) } else { viewModel.config.readingFields.remove(field) } }))
+                    }
+                    Toggle(tr("What the author says, at the end of a page", "쪽 끝에 저자의 말 정리"), isOn: $viewModel.config.readingGist)
+                }
+            }
             if viewModel.config.readingStyle == .aloudAfterPage {
                 Picker(tr("Pause after naming the place", "위치를 말한 뒤 쉬기"), selection: $viewModel.config.readingPlaceRest) {
                     ForEach(ReadingPlaceRest.allCases) { Text(tr($0.english, $0.korean)).tag($0) }

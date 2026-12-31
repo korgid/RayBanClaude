@@ -1509,8 +1509,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private var ahead: [AheadKey: Ahead] = [:]
 
     /// Another reading speed: what was made ahead for the old one is not used any more
-    func forgetPrepared(except pace: ReadingPace) {
-        ahead.filter { $0.key.pace != nil && $0.key.pace != pace }.forEach { key, entry in
+    func forgetPrepared(except paces: Set<ReadingPace>) {
+        ahead.filter { $0.key.pace.map { !paces.contains($0) } ?? false }.forEach { key, entry in
             entry.job?.cancel()
             ahead[key] = nil
         }

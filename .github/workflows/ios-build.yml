@@ -50,6 +50,7 @@ jobs:
 
       # The meeting's own recognition: engine and model are built once and kept (about 15 minutes without the cache)
       - name: Engine for the meeting listening (from the cache when it is there)
+        id: engine
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
@@ -62,6 +63,16 @@ jobs:
         env:
           ENGINE_WORK: ${{ runner.temp }}/engine
         run: bash Engine/build.sh
+
+      # Kept at once: the step above only keeps it when the whole build succeeds
+      - name: Keep the engine for the next build
+        if: steps.engine.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ios/Engine/out
+            ios/RayBanClaude/Resources/MeetingModel
+          key: ${{ steps.engine.outputs.cache-primary-key }}
 
       - name: Checks for the meeting's own recognition (the real model writes down real Korean speech)
         working-directory: ios

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics // CGRect's own functions; on Linux Foundation brings them
+#endif
 
 // Reading aide ("독서시작"): every few minutes the glasses take pictures of the book, and difficult words and sentences are
 // explained aloud. Judgement only, without camera or sound: checked before every build (ios/Checks/Reading).

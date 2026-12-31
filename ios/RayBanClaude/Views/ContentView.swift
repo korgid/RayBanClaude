@@ -959,8 +959,13 @@ struct BatteryBadge: View {
 
     var body: some View {
         if let battery = rayBanManager.batteryLevel {
-            Text("\(battery) %")
-                .font(.hudMono(11, weight: .medium))
+            // The number alone was taken for something else (user, 2026-12-31)
+            HStack(spacing: 3) {
+                Image(systemName: "eyeglasses").font(.system(size: 12))
+                Text("\(battery)%").font(.hudMono(11, weight: .medium))
+            }
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
                 .foregroundStyle(battery < 15 ? Color.hudBad : Color.hudInk)
                 .accessibilityLabel(tr("Glasses battery \(battery) percent", "안경 배터리 \(battery)퍼센트"))
         }

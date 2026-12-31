@@ -123,6 +123,10 @@ func difference(_ from: String, _ to: String) -> Double {
     return Double(row[b.count]) / Double(a.count)
 }
 
+check(!NaturalVoice.givesBack(free: 1_810_000_000, staysLoaded: false), "a memory warning with 1810 MB free does not take the voice away")
+check(NaturalVoice.givesBack(free: 300_000_000, staysLoaded: false) && !NaturalVoice.givesBack(free: 300_000_000, staysLoaded: true), "300 MB: kept only while a book is read")
+check(NaturalVoice.givesBack(free: 100_000_000, staysLoaded: true), "100 MB: given back even then")
+
 let arguments = CommandLine.arguments
 if arguments.count >= 4 {
     print("4. The real voice, heard by the meeting's recognition")

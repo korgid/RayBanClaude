@@ -228,6 +228,10 @@ final class NaturalVoice: @unchecked Sendable {
     private static let memoryNeeded = 450_000_000
     /// With this much left a warning of the iPhone is no reason to give the voice up: loading it again would need far more
     private static let memorySpare = 200_000_000
+
+    /// The iPhone warns all apps when any of them needs memory. Seen at the end of a reading with 1810 MB free: the voice was
+    /// given up, and the last sentence came from the iPhone's voice (user, 2026-12-31)
+    static func givesBack(free: Int, staysLoaded: Bool) -> Bool { free <= (staysLoaded ? memorySpare : memoryNeeded) }
     /// The memory is given back when nothing was said for this long
     private static let idleSeconds: TimeInterval = 90
     /// The voice uses the two fast cores of the iPhone SE
@@ -292,6 +296,7 @@ final class NaturalVoice: @unchecked Sendable {
                 attempts = 0
             }
             let taken = Date().timeIntervalSince(start)
+            if sound != nil { note(problem: "") } // an old reason must not explain a later failure
             if let sound { note(sound: Double(sound.samples.count) / Double(sound.rate), work: taken) }
             let wave = sound.map { NaturalVoiceEngine.wave(NaturalVoiceEngine.delayed($0, by: pause)) }
             releaseLater()
@@ -300,10 +305,16 @@ final class NaturalVoice: @unchecked Sendable {
         return job
     }
 
-    /// Give the memory back (the iPhone is short of it)
+    /// The iPhone is short of memory: give it back, unless enough is left
+    func releaseWhenShort() {
+        let free = Self.freeMemory
+        guard Self.givesBack(free: free, staysLoaded: staysLoaded) else { return }
+        note(problem: "메모리 경고, \(free / 1_000_000)MB 남음")
+        release()
+    }
+
+    /// Give the memory back
     func release() {
-        guard !(staysLoaded && Self.freeMemory > Self.memorySpare) else { return }
-        note(problem: "메모리 경고, \(Self.freeMemory / 1_000_000)MB 남음")
         work.async { [self] in engine = nil }
     }
 

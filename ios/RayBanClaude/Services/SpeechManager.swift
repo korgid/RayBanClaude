@@ -738,7 +738,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private func observeNaturalVoice() {
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.naturalVoice.release() }
+            MainActor.assumeIsolated { self?.naturalVoice.releaseWhenShort() }
         }
         // A call or another app: nothing that was waiting may talk into it
         center.addObserver(forName: .audioInterruptionBegan, object: nil, queue: .main) { [weak self] _ in

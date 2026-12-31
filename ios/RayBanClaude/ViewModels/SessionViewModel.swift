@@ -2824,7 +2824,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.stopListening()
         forgetReading()
         if state == .listening { state = .idle }
-        await sayAndWait(spoken)
+        await sayAndWait(spoken, patient: true)
         guard reading == nil, !speechManager.isTakingCommand, !speechManager.isSpeaking, !isProcessing else { return }
         releaseEverything()
     }
@@ -3079,8 +3079,15 @@ final class SessionViewModel: ObservableObject {
             return dropsOldNotes ? nil : .note(polite(note), opens: opens)
         }
         guard !new.isEmpty else { return }
-        transcript.append(TranscriptMessage(role: .assistant, text: "📖 " + new.map(\.shown).filter { !$0.isEmpty }.joined(separator: "\n\n")))
+        // The right page is written down when it is read: above the question it looked as if it had been left out
+        if !unread.contains(.nextPage) { writePages(Array(new.prefix { $0 != .nextPage })) }
         unread += new
+    }
+
+    private func writePages(_ pieces: [ReadingPiece]) {
+        let shown = pieces.map(\.shown).filter { !$0.isEmpty }
+        guard !shown.isEmpty else { return }
+        transcript.append(TranscriptMessage(role: .assistant, text: "📖 " + shown.joined(separator: "\n\n")))
     }
 
     /// Says what is there and waits for the rest of the answer. Called away in the middle, the app goes on here afterwards
@@ -3282,7 +3289,10 @@ final class SessionViewModel: ObservableObject {
             reading?.answered()
             pageRead = []
             if question == .rightPage {
-                if unread.first == .nextPage { unread.removeFirst() }
+                if unread.first == .nextPage {
+                    unread.removeFirst()
+                    writePages(unread)
+                }
             } else {
                 reading?.hurry()
             }

@@ -207,7 +207,7 @@ struct SideMenu: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon).font(.system(size: 18)).foregroundStyle(Color.hudInk).frame(width: 26)
-                Text(title).font(.body).foregroundStyle(Color.hudInk).lineLimit(1)
+                Text(title).font(.body).foregroundStyle(Color.hudInk).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
             }
             .padding(.leading, 46)

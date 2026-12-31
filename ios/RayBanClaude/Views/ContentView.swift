@@ -631,7 +631,7 @@ struct ContentView: View {
                 Image(systemName: "book").foregroundStyle(Color.hudViolet)
                 Text(reading.isPaused
                      ? tr("Reading paused", "독서 잠시 멈춤")
-                     : viewModel.config.readingMode == .aloud
+                     : viewModel.config.readingMode != .explain
                         ? tr(viewModel.config.readingStyle.english, viewModel.config.readingStyle.korean)
                         : reading.isByHand ? tr("Reading · iPhone camera · \(reading.explanations) explained", "독서 중 · 아이폰으로 촬영 · 설명 \(reading.explanations)개")
                         : tr("Reading · \(photos) picture(s) every \(minutes) min · \(reading.explanations) explained",

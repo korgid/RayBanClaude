@@ -25,7 +25,9 @@ struct ReadingTalk {
     ///   - outLoud: through a loudspeaker. The microphone hears the book then, too, and only the name or "잠깐" counts
     ///   - close: the book or an explanation was heard a moment ago; otherwise a question may be meant for someone in the room
     ///   - isCommand: one of the reading's own commands
-    mutating func heard(_ text: String, at now: Date, own: [String], outLoud: Bool, close: Bool, names: CallNames, isCommand: (String) -> Bool) -> Wish? {
+    ///   - asks: what counts as a question without the name
+    mutating func heard(_ text: String, at now: Date, own: [String], outLoud: Bool, close: Bool, names: CallNames, isCommand: (String) -> Bool,
+                        asks: (String) -> Bool = ReadingTalk.wantsAnswer) -> Wish? {
         var voice = OwnVoice()
         voice.say(own)
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -47,7 +49,7 @@ struct ReadingTalk {
         }
         guard close else { return nil }
         let whole = pending.flatMap { now.timeIntervalSince($0.at) <= Self.breath ? $0.text + " " + text : nil } ?? text
-        guard (Self.shortest...Self.longest).contains(OwnVoice.compact(whole).count), Self.wantsAnswer(whole) else {
+        guard (Self.shortest...Self.longest).contains(OwnVoice.compact(whole).count), asks(whole) else {
             pending = (text, now)
             return nil
         }

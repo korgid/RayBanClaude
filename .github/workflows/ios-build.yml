@@ -161,6 +161,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/ReadingTalk.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift Checks/Talk/main.swift -o "$RUNNER_TEMP/talk-checks"
           "$RUNNER_TEMP/talk-checks"
 
+      - name: Checks for reading oneself
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/OwnReading.swift RayBanClaude/Services/ReadingTalk.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift Checks/OwnReading/main.swift -o "$RUNNER_TEMP/own-reading-checks"
+          "$RUNNER_TEMP/own-reading-checks"
+
       - name: Checks for questions that come as a dictated message
         working-directory: ios
         run: |

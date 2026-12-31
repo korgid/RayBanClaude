@@ -229,6 +229,15 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Everything since build 202612311831 up to build 2052: checks on Linux passed; compiled on a Mac, all checks passed, install file `Minja_202612312052` (run 52957512221, commit 57ed0bb); nothing tested on the iPhone or with a real model answer.
 - Compiled on a Mac, all checks passed (run 52933866396, build 202612311831, with `claude/meta-first`, the quick change to Claude and the languages of the live translation). Not tested on the iPhone, no real model answer yet.
 
+## Reading oneself, "직접 읽기" (branch `claude/reading-own`, 2027-01-01 Korean time)
+- The user's wish: as close to reading oneself as possible. They have presbyopia (nothing legible without reading glasses) and lose the thread by looking up words and oddly translated sentences.
+- A fifth way of reading (`ReadingMode.own`, `OwnReading.swift`; Settings, menu, "직접 읽기 시작", "내가 읽을게"): one picture of the open pages at the start and after "넘겼어", only the shutter is heard; the text is written out and kept (`keepOwnPages`). "그 결과 그들은 … 무슨 말이야", "이 문장 어색해" gets one or two short sentences from that text, without a picture, and then it is quiet: no "다시 읽을까요?" (`answerOwn`). "설명 시작" = the most difficult sentence of the page.
+- What was asked is not on the pages: the page was turned without a word, so it is photographed and answered then (once). A cut-off page is not taken again by itself.
+- iPhone as camera (reading glasses on instead of the Meta glasses): no camera page at the start; it opens only when something is asked about a page that was not photographed.
+- The microphone always listens in this way; no name needed, also with the iPhone's loudspeaker, because nothing is being read aloud. Only sentences about a meaning count (`OwnReading.asks`).
+- At the end the places where the user got stuck are named, and the user is asked to recall the reading in one sentence with the book closed.
+- Checks: `ios/Checks/OwnReading`. Not tested on the iPhone or with a real model answer; in no install file yet.
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

@@ -48,7 +48,7 @@ enum ReadingLevel: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    fileprivate var reader: String {
+    var reader: String {
         switch self {
         case .elementaryLower: return "a Korean elementary school pupil in the lower years (about 8 years old, everyday words only)"
         case .elementary: return "a Korean elementary school pupil in the upper years (about 11 years old)"
@@ -81,13 +81,27 @@ enum ReadingMode: String, Codable, CaseIterable, Identifiable {
     case explain
     /// The book is read aloud, page after page, with explanations in between; the user turns the pages
     case aloud
+    /// The user reads; the app knows the open page and says nothing unless it is asked (`OwnReading`)
+    case own
 
     var id: String { rawValue }
 
     static let standard = ReadingMode.explain
 
-    var korean: String { self == .explain ? "설명" : "읽어주기" }
-    var english: String { self == .explain ? "Explain" : "Read aloud" }
+    var korean: String {
+        switch self {
+        case .explain: return "설명"
+        case .aloud: return "읽어주기"
+        case .own: return "직접 읽기"
+        }
+    }
+    var english: String {
+        switch self {
+        case .explain: return "Explain"
+        case .aloud: return "Read aloud"
+        case .own: return "Read myself"
+        }
+    }
 }
 
 /// One explanation, as it is spoken and shown
@@ -96,27 +110,34 @@ enum ReadingNotes: String, Codable { case between, afterPage, none }
 
 /// What the user chooses from: way of reading and explanations in one (user, 2026-12-31)
 enum ReadingStyle: String, CaseIterable, Identifiable {
-    case aloudBetween, aloudAfterPage, aloudOnly, explain
+    case own, aloudBetween, aloudAfterPage, aloudOnly, explain
 
     var id: String { rawValue }
 
     init(mode: ReadingMode, notes: ReadingNotes) {
         switch (mode, notes) {
         case (.explain, _): self = .explain
+        case (.own, _): self = .own
         case (.aloud, .between): self = .aloudBetween
         case (.aloud, .afterPage): self = .aloudAfterPage
         case (.aloud, .none): self = .aloudOnly
         }
     }
 
-    var mode: ReadingMode { self == .explain ? .explain : .aloud }
+    var mode: ReadingMode {
+        switch self {
+        case .explain: return .explain
+        case .own: return .own
+        case .aloudBetween, .aloudAfterPage, .aloudOnly: return .aloud
+        }
+    }
     /// nil: without meaning for this way, the choice made before stays
     var notes: ReadingNotes? {
         switch self {
         case .aloudBetween: return .between
         case .aloudAfterPage: return .afterPage
         case .aloudOnly: return ReadingNotes.none
-        case .explain: return nil
+        case .explain, .own: return nil
         }
     }
 
@@ -126,6 +147,7 @@ enum ReadingStyle: String, CaseIterable, Identifiable {
         case .aloudAfterPage: return "전체 읽기 + 쪽 끝에 모아 설명"
         case .aloudOnly: return "전체 읽기만"
         case .explain: return "설명만"
+        case .own: return "직접 읽기 + 막힌 곳만 묻기"
         }
     }
 
@@ -135,6 +157,7 @@ enum ReadingStyle: String, CaseIterable, Identifiable {
         case .aloudAfterPage: return "Read all, explain after the page"
         case .aloudOnly: return "Read all, no explanations"
         case .explain: return "Explanations only"
+        case .own: return "Read myself, ask when stuck"
         }
     }
 }
@@ -544,6 +567,8 @@ enum ReadingPlanner {
     static func style(startedBy text: String) -> ReadingStyle? {
         let words = compact(text)
         let begins = "(시작|시작해|시작해줘|시작할게|시작하자)"
+        // (examples: 직접읽기시작 and 내가직접읽을게, https://regex101.com)
+        if matches(words, "^(민자야)?(지금|이제|자|오늘은)?(책은|책을|책|독서)?((내가|제가|나혼자|혼자)(직접)?읽(을게|을래|겠어|기\(begins)?)|직접(읽기|독서)(모드)?(로)?(책|독서)?\(begins)|직접읽(을게|을래|겠어))(요)?$") { return .own }
         if matches(words, "^(민자야)?(지금|이제|자)?(독서)?(전체읽기만|읽기만|설명(은)?(없이|빼고))(전체|책|책을|독서|독서를)?(읽기)?(좀)?(읽어|읽어줘|읽어줄래|\(begins))(요)?$") { return .aloudOnly }
         return matches(words, "^(민자야)?(지금|이제|자)?(독서)?설명만(독서|독서를)?\(begins)(요)?$") ? .explain : nil
     }
@@ -554,6 +579,7 @@ enum ReadingPlanner {
         guard reading else { return nil }
         if let style = style(startedBy: text) { return style }
         let words = compact(text)
+        if matches(words, "^(민자야)?(이제|그냥)?직접읽기(모드)?(으로|로)?" + does) { return .own }
         // (examples: 전체읽기만해줘 and 설명은빼줘, https://regex101.com)
         if matches(words, "^(민자야)?(이제|그냥)?(독서|책)?(전체읽기만|읽기만|본문만|원문만|낭독만|읽어주기만|설명(은)?(없이|빼고))(으로|로)?(읽어|읽어줘)?" + does)
             || matches(words, "^(민자야)?(이제|그냥)?설명(은|을)?(좀)?(빼|빼줘|하지마|하지말아줘|필요없어|안해도돼)(요)?$") { return .aloudOnly }
@@ -1814,6 +1840,8 @@ struct ReadingSession: Equatable {
     static let remembered = 80
     /// So long before a picture the glasses' camera is woken: it takes several seconds
     static let cameraLead: TimeInterval = 12
+    /// Reading oneself: time to follow the advice before the next picture
+    static let ownRetry: TimeInterval = 5
     /// The same page or no picture again: 10, 30, 90 seconds
     private static let patience = 3.0
     private static let longestWait: TimeInterval = 90
@@ -1836,6 +1864,11 @@ struct ReadingSession: Equatable {
             return now.timeIntervalSince(lastEnd) >= min(longer, max(Double(wait), Self.longestWait))
         }
         guard let lastStart else { return true }
+        if mode == .own {
+            // One picture for two open pages: at the start, when the page was turned, and again after one that could not be used
+            guard let lastEnd else { return false }
+            return lastEnd == .distantPast || (failures != nil && now.timeIntervalSince(lastEnd) >= Self.ownRetry)
+        }
         let interval = lastFailed ? min(Self.retry, TimeInterval(minutes * 60)) : TimeInterval(minutes * 60)
         return now.timeIntervalSince(lastStart) >= interval && now.timeIntervalSince(lastEnd ?? lastStart) >= Self.breath
     }

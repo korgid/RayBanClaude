@@ -18,12 +18,25 @@ final class ShortcutBridge {
     /// A question asked through Siri – answered by the running session, or without one
     var askHandler: ((String) async -> String)?
 
+    private var repeats = MessageRepeats()
+
     func ask(_ asked: String) async -> String {
-        // "민자야 독서종료" out of a message automation: the name is the condition there and belongs to no command
-        let bare = CallNames.current.withoutOwn(asked)
-        let question = bare.isEmpty ? asked : bare
-        if let askHandler { return await askHandler(question) }
-        return await SiriAnswer.answerWithoutSession(question)
+        // One message can start the automation twice: the second answer is empty, so that nothing is read out twice
+        guard !repeats.isRepeat(asked) else { return "" }
+        switch HeardMessage.of(asked, names: .current, asked: AskedBack.fresh()) {
+        case .declined:
+            AskedBack.clear()
+            return tr("All right. Please say it once more.", "알겠어요. 다시 한번 말해 주세요.")
+        case .confirm(let command):
+            let line = tr("Did you say “\(command)”?", "“\(command)”\(CallNames.endsInConsonant(command) ? "이라고" : "라고") 하신 거예요?")
+            AskedBack(heard: asked, question: line, command: command, at: Date()).save()
+            return line
+        case .text(let question):
+            // A command is no reply, and what was asked back before is over
+            if LockedRequest.of(question) != nil { AskedBack.clear() }
+            if let askHandler { return await askHandler(question) }
+            return await SiriAnswer.answerWithoutSession(question)
+        }
     }
 
     /// Nothing to do: running this already brought the app's process up

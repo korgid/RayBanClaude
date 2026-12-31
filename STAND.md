@@ -213,6 +213,13 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Everything since build 202612311831 up to build 2052: checks on Linux passed; compiled on a Mac, all checks passed, install file `Minja_202612312052` (run 52957512221, commit 57ed0bb); nothing tested on the iPhone or with a real model answer.
 - Compiled on a Mac, all checks passed (run 52933866396, build 202612311831, with `claude/meta-first`, the quick change to Claude and the languages of the live translation). Not tested on the iPhone, no real model answer yet.
 
+## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
+- Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
+- `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.
+- The model works out misheard words by their sound and asks back when two meanings are likely (`SiriAnswer.instructions`). What was asked back is kept for two minutes (`AskedBack`), so "응" in the next message is understood.
+- The same words within 10 s are answered once; the second run gets an empty text. Not known: what "텍스트 말하기" does with an empty text, and whether double runs happen at all.
+- Checks: `ios/Checks/Message/main.swift`. The misheard examples are made up; not tried with a real model answer or on the iPhone. "독서시작" still needs the app in front.
+
 ## "Hey Meta" said into this app (branch `claude/meta-first`, 2026-12-26)
 - Seen by the user: while this app listens, Meta AI does not hear "헤이 메타"; this app took it for a question. The glasses' microphone belongs to one side at a time, so the app must never hold it just to wait for its own name (`claude/glasses-standby` does that and is parked).
 - `MetaCall.swift` recognizes the call, also misheard, in the 20 s of listening and while an answer is spoken: no answer, no tone, microphone, camera and sound are let go at once. Probably "헤이 메타" has to be said a second time, because the glasses did not hear the first (not tested).

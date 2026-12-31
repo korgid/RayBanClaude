@@ -14,10 +14,16 @@ enum SiriAnswer {
     - Answer in the language of the question - usually Korean, natural polite 해요체, every sentence ending in ~요 and never in ~니다 - in 1-3 short sentences, without \
     Markdown, lists, links or emojis.
     - Weather, prices, news and other current facts: use web_search once, with exact words including the year and month, and name the time and source briefly. Asked for a recommendation, pick one or two and say why; never read out a list that does not answer the question. If the \
-    question needs a place and names none, say that the place has to be named in the question.
+    question needs a place and names none, ask which place.
+    - The question was written down from speech, often by a dictation that mishears Korean, so words may be wrong or cut in the \
+    wrong place. Read it aloud in your mind: what sounds like it and makes sense is what was meant. Clear enough: answer that, and \
+    let the answer name the word as you understood it. Two meanings equally likely, or none that makes sense: never make an answer \
+    up, only ask back in one short sentence that names your best guess and ends with a question mark, for example \
+    "산업안전보건법 제18조라고 물으신 거예요?". The reply comes with the next message. Do not search before asking back.
+    - Ask back only for these two reasons. Otherwise never end with a question or an offer.
     - Korean law: name the act, and the article only when you are sure of it.
-    - You have no access to the user's calendar, notes, addresses, photos, glasses or phone functions here, and you cannot \
-    ask back. If the question needs one of them, say in one sentence that the iPhone has to be unlocked for that.
+    - You have no access to the user's calendar, notes, addresses, photos, glasses or phone functions here. \
+    If the question needs one of them, say in one sentence that the iPhone has to be unlocked for that.
     """
 
     static var sleeping: String { tr("Resting now. Call me again and I am back.", "절전으로 쉴게요. 다시 부르면 바로 깨어나요.") }
@@ -48,14 +54,19 @@ enum SiriAnswer {
     static func answer(_ question: String, config: ClaudeConfig, tracker: CostTracker, client: DirectClaudeClient) async -> String {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return tr("I did not catch a question.", "질문을 듣지 못했어요.") }
-        if let done = functionAnswer(question) { return done }
+        if let done = functionAnswer(question) {
+            AskedBack.clear()
+            return done
+        }
         guard !tracker.isOverBudget(config.monthlyBudgetUSD) else {
             return tr("This month's API limit is reached. Unlock the iPhone to decide about it.", "이번 달 API 한도에 닿았어요. 잠금을 풀고 앱에서 정해 주세요.")
         }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US")
         formatter.dateFormat = "EEEE, MMMM d, yyyy, HH:mm"
-        let asked = "(Local time: \(formatter.string(from: Date())))\n\(question)"
+        // Stays kept when no answer comes, so that the reply can be said once more
+        let before = AskedBack.fresh()
+        let asked = "(Local time: \(formatter.string(from: Date())))\n\(before?.context(for: question) ?? question)"
         let late = tr("That took too long. Please ask again.", "답이 늦어지고 있어요. 다시 한번 물어봐 주세요.")
         let failed = tr("I could not get an answer. Please check the connection.", "답을 받지 못했어요. 인터넷 연결을 확인해 주세요.")
         return await withTaskGroup(of: String.self) { group in
@@ -63,7 +74,12 @@ enum SiriAnswer {
                 let text = try? await client.complete(system: instructions, user: asked, model: config.directModel,
                                                       apiKey: config.anthropicAPIKey, maxTokens: maxTokens, webSearch: config.webSearchEnabled)
                 guard let text, !text.isEmpty else { return failed }
-                return PoliteStyle.polite(text)
+                let answer = PoliteStyle.polite(text)
+                // Too late: the user has heard that it took too long, and knows of no question
+                guard !Task.isCancelled else { return late }
+                AskedBack.clear()
+                AskedBack.from(heard: question, answer: answer, at: Date())?.save()
+                return answer
             }
             group.addTask {
                 try? await Task.sleep(nanoseconds: timeLimit)

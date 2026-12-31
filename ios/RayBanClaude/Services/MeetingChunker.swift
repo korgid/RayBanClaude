@@ -30,8 +30,13 @@ struct MeetingChunker {
     static let answerMaxSeconds: Double = 3
     var answers = false
 
-    private var shortest: Double { answers ? Self.answerMinSeconds : quick ? Self.quickMinSeconds : Self.minSeconds }
-    private var longest: Double { answers ? Self.answerMaxSeconds : quick ? Self.quickMaxSeconds : Self.maxSeconds }
+    /// Something is said into the reading of a book: a whole question, handed over soon after its end
+    static let talkMinSeconds: Double = 0.8
+    static let talkMaxSeconds: Double = 8
+    var talk = false
+
+    private var shortest: Double { talk ? Self.talkMinSeconds : answers ? Self.answerMinSeconds : quick ? Self.quickMinSeconds : Self.minSeconds }
+    private var longest: Double { talk ? Self.talkMaxSeconds : answers ? Self.answerMaxSeconds : quick ? Self.quickMaxSeconds : Self.maxSeconds }
     private var minFrames: Int { Int(shortest * Double(Self.rate)) / Self.frame }
     private var maxFrames: Int { Int(longest * Double(Self.rate)) / Self.frame }
 

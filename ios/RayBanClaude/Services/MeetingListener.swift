@@ -60,6 +60,7 @@ final class MeetingListener: @unchecked Sendable {
         chunker.reset()
         chunker.quick = false
         chunker.answers = false
+        chunker.talk = false
         lock.unlock()
         work.async { [weak self] in self?.load() }
     }
@@ -72,9 +73,11 @@ final class MeetingListener: @unchecked Sendable {
     }
 
     /// Waits for a short answer; `begin` has opened the model before
-    func startForAnswer() {
+    /// - Parameter talk: not only a word, but anything said into the reading
+    func startForAnswer(talk: Bool = false) {
         lock.lock()
         chunker.reset()
+        chunker.talk = talk
         chunker.answers = true
         active = true
         lock.unlock()

@@ -125,6 +125,8 @@ struct ClaudeConfig: Codable, Equatable {
     var readingEvensLight: Bool = true
     /// The pictures are kept with sound and notes
     var readingKeepsPictures: Bool = true
+    /// The iPhone's microphone hears on while a book is read or explained, and what is said is done
+    var readingHears: Bool = true
     /// Sound and notes of a reading are kept as files
     var readingKeeps: Bool = true
     /// Reading aloud: seconds before a picture, to open the book or to turn the page
@@ -190,7 +192,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingKeepsPictures
+        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingKeepsPictures, readingHears
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -390,6 +392,7 @@ extension ClaudeConfig {
         readingTransfer = ReadingPlanner.offeredTransfer(try c.decodeIfPresent(Int.self, forKey: .readingTransfer))
         readingCompresses = try c.decodeIfPresent(Bool.self, forKey: .readingCompresses) ?? defaults.readingCompresses
         readingEvensLight = try c.decodeIfPresent(Bool.self, forKey: .readingEvensLight) ?? defaults.readingEvensLight
+        readingHears = try c.decodeIfPresent(Bool.self, forKey: .readingHears) ?? defaults.readingHears
         readingKeepsPictures = try c.decodeIfPresent(Bool.self, forKey: .readingKeepsPictures) ?? defaults.readingKeepsPictures
         lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes
         darkFromMinutes = try c.decodeIfPresent(Int.self, forKey: .darkFromMinutes) ?? defaults.darkFromMinutes

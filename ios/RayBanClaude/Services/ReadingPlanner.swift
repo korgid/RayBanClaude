@@ -256,6 +256,32 @@ enum ReadingPlanner {
     }
 
     /// Too short for a question or a command: probably an answer that was not understood
+    /// "계속 읽어 줘", "이어서 읽어" (example: 계속읽어줘, https://regex101.com)
+    static func asksToGoOn(_ text: String) -> Bool {
+        matches(compact(text), "^(민자야)?(책)?(계속|이어서|마저)(읽어|읽어줘|해|해줘|하자|들려줘)?(요)?$")
+    }
+    /// "페이지 분석해 줘", "다시 찍어 줘", "다음 페이지" (examples: 페이지분석해줘 and 다음페이지, https://regex101.com)
+    static func asksToPhotograph(_ text: String) -> Bool {
+        matches(compact(text), "^(민자야)?(이)?((페이지|쪽|책)(를|을)?(다시)?(분석|분석해|분석해줘|찍어|찍어줘|촬영해줘)|다시(찍어|찍어줘|촬영해|촬영해줘|분석해줘)|다음(페이지|쪽|장)(으로|읽어줘|찍어줘|넘어가|넘어가자)?|(책장|페이지|책)?(을|를)?넘겼어)(요)?$")
+    }
+
+    /// Answer to "다시 읽을까요?": true = read on, false = wait, nil = something else was said
+    static func goesOn(_ text: String) -> Bool? {
+        if asksToGoOn(text) || matches(compact(text), "^(책)?읽어(줘)?(요)?$") { return true }
+        switch reply(text) {
+        case .yes, .again: return true
+        case .no, .wait: return false
+        case nil: return nil
+        }
+    }
+
+    /// One of the reading's own commands, said into the reading
+    static func isCommand(_ text: String) -> Bool {
+        asksToGoOn(text) || asksToPhotograph(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil
+            || gap(askedBy: text, reading: true) != nil || style(askedBy: text, reading: true) != nil || level(askedBy: text) != nil
+            || wait(askedBy: text, reading: true) != nil
+    }
+
     static func isUnclear(_ text: String) -> Bool { compact(text).count < unclearLetters }
     private static let unclearLetters = 5
 

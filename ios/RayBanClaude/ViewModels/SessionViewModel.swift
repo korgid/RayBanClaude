@@ -1228,6 +1228,7 @@ final class SessionViewModel: ObservableObject {
         speechManager.quickPause = { [weak self] heard in
             guard let self else { return nil }
             if self.awaitsReader { return ReadingPlanner.reply(heard) == nil ? nil : Self.answerPause }
+            if self.awaitsGoingOn { return ReadingPlanner.goesOn(heard) == nil ? nil : Self.answerPause }
             guard self.config.talkInClaude, !self.meeting.isActive else { return nil }
             // After a question of this app "동구" may be the district
             let pause = TalkHandoff.pause(after: CallNames.current.withoutOwn(heard))
@@ -1239,6 +1240,11 @@ final class SessionViewModel: ObservableObject {
             if AudioSessionManager.shared.beside, TalkHandoff.isRouteVoice(text) {
                 let left = self.besideUntil.timeIntervalSinceNow
                 if left > 1 { self.startListening(noSpeechTimeout: left, quietly: true) } else { self.endQuietly() }
+                return
+            }
+            if self.awaitsGoingOn {
+                self.awaitsGoingOn = false
+                Task { await self.goingOnAnswered(text) }
                 return
             }
             guard self.awaitsReader else {
@@ -1260,6 +1266,7 @@ final class SessionViewModel: ObservableObject {
                 self.transcript.append(TranscriptMessage(role: .system, text: "🔈 [build \(Self.buildNumber)] \(note)"))
             }
         }
+        speechManager.onReaderTalk = { [weak self] text, own, outLoud in self?.readerTalks(text, own: own, outLoud: outLoud) }
         speechManager.onWakeWord = { [weak self] in
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             self?.state = .listening
@@ -1271,6 +1278,7 @@ final class SessionViewModel: ObservableObject {
                 self.startListening(noSpeechTimeout: Self.stallAnswerTimeout)
                 return
             }
+            if self.goesOnAfterTalk() { return }
             // A playlist was just started and this app cannot listen beside it: hand the sound to YouTube at once
             let beside = AudioSessionManager.shared.beside
             if self.playbackStarted {
@@ -1313,6 +1321,12 @@ final class SessionViewModel: ObservableObject {
         speechManager.onListeningStopped = { [weak self] _ in
             self?.stallAnswerPending = false // no answer to "종료할까요?" → keep waiting
             guard let self, self.state == .listening else { return }
+            if self.awaitsGoingOn {
+                // Nothing said: the book goes on by itself, so that nobody has to touch anything
+                self.awaitsGoingOn = false
+                self.readOnAfterTalk()
+                return
+            }
             if self.awaitsReader {
                 self.awaitsReader = false
                 self.readerAnswers = true
@@ -1814,6 +1828,7 @@ final class SessionViewModel: ObservableObject {
         }
         callPause = nil
         awaitsReader = false
+        awaitsGoingOn = false
         speechManager.isAnswer = nil
         takeAudio()
         do {
@@ -2486,6 +2501,20 @@ final class SessionViewModel: ObservableObject {
             sayHere(tr("Here are the records. Tap one to hear it.", "독서 기록을 열었어요. 듣고 싶은 것을 누르면 돼요."))
             return true
         }
+        if !stallAnswerPending, reading != nil {
+            let photographs = ReadingPlanner.asksToPhotograph(text), again = ReadingPlanner.reply(text) == .again
+            if photographs || again || ReadingPlanner.asksToGoOn(text) {
+                heldQuestion = nil
+                transcript.append(TranscriptMessage(role: .user, text: text))
+                afterTalk = nil
+                takesTalk = false
+                asksGoingOn = false
+                readingWaitsUntil = .distantPast
+                if photographs { analyzePage() } else if again, pagePlace != nil { movePage(to: 0) }
+                if state != .idle || reading?.isPaused == true { restForReading() }
+                return true
+            }
+        }
         if reading == nil, ReadingPlanner.asksToStop(text) {
             transcript.append(TranscriptMessage(role: .user, text: text))
             sayHere(tr("No reading is running.", "진행 중인 독서가 없어요."))
@@ -2578,6 +2607,10 @@ final class SessionViewModel: ObservableObject {
         pageRead = []
         pagePlace = nil
         repeated = []
+        afterTalk = nil
+        takesTalk = false
+        asksGoingOn = false
+        awaitsGoingOn = false
         sayingNow = nil
         notesAsked = []
         levelRequest = nil
@@ -2694,7 +2727,7 @@ final class SessionViewModel: ObservableObject {
         // Wakes up while this is being said; with a long wait `readingStep` does it later
         if config.readingMode == .explain || TimeInterval(config.readingWait) <= ReadingSession.cameraLead { rayBanManager.prepareForPhotos(sharp: triesSharp) }
         speechManager.readsBook = true
-        if config.readingMode == .aloud { speechManager.prepareAnswers() }
+        if hearsWhileReading { speechManager.prepareAnswers() }
         let told = Date()
         await sayAndWait(line)
         guard reading?.id == session.id else { return }
@@ -2722,7 +2755,7 @@ final class SessionViewModel: ObservableObject {
         Chime.shared.stopWorkingBeep()
         speechManager.stopListening()
         // Switched on in front only; behind a locked screen iOS refuses it, and trying would cost the sound, too
-        let hears = config.readingMode == .aloud
+        let hears = hearsWhileReading
             && (speechManager.hearsReader || (UIApplication.shared.applicationState == .active && speechManager.hearReader()))
         if hears { toldNoMicrophone = false } else {
             if !AudioSessionManager.shared.quiet { speechManager.releaseMicrophone() }
@@ -2780,7 +2813,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Nobody speaks, listens or waits for an answer
     private var isFreeForReading: Bool {
-        !isProcessing && !speechManager.isSpeaking && !speechManager.isTakingCommand && !speechManager.isBriefSpeaking && !callWatch.inProgress
+        !isProcessing && !speechManager.isSpeaking && !speechManager.isTakingCommand && !speechManager.isBriefSpeaking && !callWatch.inProgress && !talksIn
     }
 
     /// Four times a second: is anything due?
@@ -2792,6 +2825,7 @@ final class SessionViewModel: ObservableObject {
                 AudioSessionManager.shared.enterQuiet() // it can still read
             }
             AudioSessionManager.shared.keepQuiet()
+            if config.readingHears, state != .listening { speechManager.hearTalk() }
         }
         let now = Date()
         if let ending = session.ending(at: now), isFreeForReading {
@@ -2819,7 +2853,7 @@ final class SessionViewModel: ObservableObject {
             return
         }
         // Reading aloud without a microphone (after a call, say) and this app is in front again: now it can be switched on
-        if mode == .aloud, !AudioSessionManager.shared.hearsReader, UIApplication.shared.applicationState == .active,
+        if hearsWhileReading, !AudioSessionManager.shared.hearsReader, UIApplication.shared.applicationState == .active,
            now.timeIntervalSince(microphoneTried) >= Self.microphoneGap {
             microphoneTried = now
             restForReading()
@@ -2841,7 +2875,7 @@ final class SessionViewModel: ObservableObject {
     /// Still the same reading, and nobody has taken the sound or called the app
     private func readingGoesOn(_ id: UUID) -> Bool {
         guard let reading, reading.id == id else { return false }
-        return !reading.isPaused && !speechManager.isTakingCommand && !isProcessing && !speechManager.isSpeaking
+        return !reading.isPaused && !speechManager.isTakingCommand && !isProcessing && !speechManager.isSpeaking && !talksIn
     }
 
     private func readingRound(_ id: UUID) async {
@@ -3060,6 +3094,7 @@ final class SessionViewModel: ObservableObject {
         await pauseReading(pause)
         // It may have been changed, or the reading called away, during the pause
         let pace = config.readingPace
+        if config.readingHears, state != .listening { speechManager.hearTalk() }
         if let id = reading?.id, readingGoesOn(id) { await sayAndWait(step.spoken, patient: true, pace: pace) }
         return (pace, pause)
     }
@@ -3160,7 +3195,9 @@ final class SessionViewModel: ObservableObject {
                 await readerSaidNothing()
             } else {
                 reading?.askAfresh()
+                afterTalk = .readOn // the question about the page comes again
                 await handleUserSpeech(text)
+                forgetTalk()
             }
         }
     }
@@ -3194,6 +3231,111 @@ final class SessionViewModel: ObservableObject {
         repeated = []
         repeatedBefore = nil
         await askReader(question, for: id)
+    }
+
+    // MARK: Talking into the reading (user, 2026-12-31)
+
+    private enum AfterTalk { case readOn, ask }
+    private var talk = ReadingTalk()
+    /// The user is speaking to the app, or was just answered: the book waits at the sentence that was cut off
+    private var takesTalk = false
+    private var asksGoingOn = false
+    private var talksIn: Bool { takesTalk || asksGoingOn }
+    private var afterTalk: AfterTalk?
+    /// "다시 읽을까요?" was asked
+    private var awaitsGoingOn = false
+    private static let goingOnWait: TimeInterval = 20
+    private static let waitsForUser: TimeInterval = 1200
+
+    /// The microphone runs for the answers after every page, and for whatever is said in between
+    private var hearsWhileReading: Bool { config.readingMode == .aloud || config.readingHears }
+
+    private func readerTalks(_ text: String, own: [String], outLoud: Bool) {
+        guard let session = reading, !session.isPaused, config.readingHears, !talksIn, !readerAnswers, !awaitsReader, state != .listening,
+              !isProcessing, !speechManager.isSpeaking, !callWatch.inProgress,
+              let wish = talk.heard(text, at: Date(), own: own, outLoud: outLoud, close: speechManager.saidLately, names: CallNames.current, isCommand: ReadingPlanner.isCommand) else { return }
+        takesTalk = true
+        noteReadText(sayingNow)
+        speechManager.dropBriefs()
+        switch wish {
+        case .listen:
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            afterTalk = .ask
+            takesTalk = false // from here on the listening itself holds the book
+            listenWithChime(noSpeechTimeout: Self.goingOnWait, quietly: true)
+        case .command(let words), .question(let words):
+            if case .command = wish { afterTalk = .readOn } else { afterTalk = session.question == nil ? .ask : .readOn }
+            Task {
+                await handleUserSpeech(words)
+                forgetTalk()
+                takesTalk = false
+            }
+        }
+    }
+
+    /// Done without a word: nothing is left to go on after
+    private func forgetTalk() {
+        if !isProcessing, !speechManager.isSpeaking, !awaitsGoingOn { afterTalk = nil }
+    }
+
+    /// The answer has been spoken. Returns true when the book goes on from here
+    private func goesOnAfterTalk() -> Bool {
+        guard let next = afterTalk, reading != nil else {
+            afterTalk = nil
+            return false
+        }
+        // The app has asked something itself, or another app is in front: that comes first
+        guard offer == nil, heldQuestion == nil, !openedElsewhere, !playbackStarted, phoneActions.confirmation == nil, !phoneActions.calendar.hasPendingEntry,
+              !lastAnswer.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"), !lastCommandText.isEmpty else { return false }
+        afterTalk = nil
+        guard next == .ask, speechManager.hearsReader || UIApplication.shared.applicationState == .active else {
+            readOnAfterTalk()
+            return true
+        }
+        asksGoingOn = true
+        state = restingState
+        Task {
+            let line = tr("Shall I read on?", "다시 읽을까요?")
+            transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
+            await sayAndWait(line)
+            guard reading != nil, !callWatch.inProgress else { asksGoingOn = false; return }
+            startListening(noSpeechTimeout: Self.goingOnWait, quietly: true)
+            asksGoingOn = false
+            guard state == .listening else { readOnAfterTalk(); return }
+            awaitsGoingOn = true
+            speechManager.isAnswer = { ReadingPlanner.goesOn($0) != nil }
+            speechManager.hearAnswers()
+        }
+        return true
+    }
+
+    private func goingOnAnswered(_ text: String) async {
+        let words = CallNames.current.withoutOwn(text)
+        switch ReadingPlanner.goesOn(words) {
+        case true?:
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            readOnAfterTalk()
+        case false?:
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            readingWaitsUntil = Date().addingTimeInterval(Self.waitsForUser)
+            restForReading()
+            await sayAndWait(tr("I am waiting. Say “go on reading” when you are ready.", "기다릴게요. 이어서 들으시려면 “계속 읽어 줘”라고 말해 주세요."))
+        case nil where ReadingPlanner.isUnclear(words):
+            readOnAfterTalk()
+        case nil:
+            afterTalk = ReadingPlanner.isCommand(words) ? .readOn : .ask
+            await handleUserSpeech(text)
+            forgetTalk()
+        }
+    }
+
+    /// From the beginning of the sentence that was cut off
+    private func readOnAfterTalk() {
+        takesTalk = false
+        asksGoingOn = false
+        readingWaitsUntil = .distantPast
+        guard reading != nil else { goIdle(); return }
+        restForReading()
     }
 
     // MARK: Buttons and slider (user, 2026-12-31)
@@ -3704,7 +3846,9 @@ final class SessionViewModel: ObservableObject {
         let libraryPhoto = fromLibrary ? await PhotoLibrary.latest(screenshotsOnly: PhotoLibrary.asksForScreenshot(text)) : nil
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
         let aboutEntry = (calendarReadAt.map { Date().timeIntervalSince($0) < Self.calendarFollowUp } ?? false) && VisionIntent.followsCalendar(text)
-        let needsImage = uploads.isEmpty && !fromLibrary && !aboutEntry && !KakaoTalkPlanner.asksToSend(text) && VisionIntent.needsImage(text)
+        // A question about the page that is being read aloud: its text is known
+        let aboutPage = reading != nil && config.readingMode == .aloud && !text.contains("찍") && !text.contains("사진")
+        let needsImage = uploads.isEmpty && !aboutPage && !fromLibrary && !aboutEntry && !KakaoTalkPlanner.asksToSend(text) && VisionIntent.needsImage(text)
         // Let the user know the app is working (silence otherwise looks like it froze):
         // a short beep repeats like a ringing tone until the answer starts
         if !musicYield, !silentAnswer { Chime.shared.startWorkingBeep() } // not over the user's music, not into a meeting

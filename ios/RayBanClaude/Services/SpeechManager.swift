@@ -547,6 +547,11 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// The app's own recognition wrote down a piece of the meeting
     private func handleEngineText(_ text: String) {
+        if hearsTalk, !meetingMode, listenMode == nil {
+            if MetaCall.isHeard(in: text) { return giveWayToMeta() }
+            onReaderTalk?(text, recentlySaid.flatMap { echoes(of: $0) }, !AudioSessionManager.shared.soundIsOnEars)
+            return
+        }
         if !meetingMode, listenMode == .command, let isAnswer {
             if MetaCall.isHeard(in: text) { return giveWayToMeta() }
             guard isAnswer(text), !pauseHandled else { return }
@@ -784,6 +789,24 @@ final class SpeechManager: NSObject, ObservableObject {
     /// After the listening has begun
     func hearAnswers() { if listenMode == .command, isAnswer != nil, usesMeetingEngine { meetingListener.startForAnswer() } }
 
+    /// Something was said while a book is read; with what the app said itself lately, and whether that came out of a loudspeaker
+    var onReaderTalk: ((String, [String], Bool) -> Void)?
+    private var hearsTalk = false
+    /// Its own words arrive in the microphone's text a few seconds later
+    private var recentlySaid: [String] = []
+    private static let rememberedBriefs = 5
+    private var lastBriefAt = Date.distantPast
+    private static let afterBrief: TimeInterval = 40
+    /// Something of the book is being said, or was said just now
+    var saidLately: Bool { isBriefSpeaking || Date().timeIntervalSince(lastBriefAt) < Self.afterBrief }
+
+    /// Asked again and again while a book is read and nothing else listens
+    func hearTalk() {
+        guard !hearsTalk, !meetingMode, listenMode == nil, hearsReader, usesMeetingEngine else { return }
+        hearsTalk = true
+        meetingListener.startForAnswer(talk: true)
+    }
+
     /// The iPhone's microphone records and goes on doing so behind a locked screen
     var hearsReader: Bool { AudioSessionManager.shared.hearsReader && audioEngine.isRunning }
 
@@ -970,6 +993,7 @@ final class SpeechManager: NSObject, ObservableObject {
         standbyRefreshTimer?.invalidate()
         standbyRefreshTimer = nil
         if bargeRequest == nil { sink.set(nil) } // recording continues but no longer goes to any recognition
+        hearsTalk = false
         meetingListener.pause() // what the meeting's own recognition heard so far is still written down
         commandPrefix = ""
         recognitionRequest?.endAudio()
@@ -1521,6 +1545,8 @@ final class SpeechManager: NSObject, ObservableObject {
         briefVoice = OwnVoice()
         briefVoice.say(echoes(of: text))
         lastBrief = text
+        lastBriefAt = Date()
+        recentlySaid = Array((recentlySaid + [text]).suffix(Self.rememberedBriefs))
         try? AudioSessionManager.shared.configureForVoiceChat()
         guard speaksNaturally, !urgent, !brisk || naturalVoiceInterprets, !KoreanReading.pieces(text).isEmpty else {
             enqueueBrief(.iPhone(briefUtterance(text, brisk: brisk, pace: pace)))

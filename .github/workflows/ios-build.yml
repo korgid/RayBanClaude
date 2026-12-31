@@ -155,6 +155,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/LockAndRest.swift RayBanClaude/Services/ReadingPlanner.swift Checks/Rest/main.swift -o "$RUNNER_TEMP/rest-checks"
           "$RUNNER_TEMP/rest-checks"
 
+      - name: Checks for talking into a reading
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/ReadingTalk.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift Checks/Talk/main.swift -o "$RUNNER_TEMP/talk-checks"
+          "$RUNNER_TEMP/talk-checks"
+
       - name: Checks for the reading aide
         working-directory: ios
         run: |

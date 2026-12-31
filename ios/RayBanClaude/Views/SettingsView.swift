@@ -319,6 +319,7 @@ struct SettingsView: View {
                 ForEach(ReadingPlanner.photoChoices, id: \.self) { Text(tr("\($0)", "\($0)장")).tag($0) }
             }
             NavigationLink(tr("Pictures and light", "사진과 그림자 세부 설정")) { readingPictureSettings }
+            Toggle(tr("Hear me while reading", "읽는 중에 내 말 듣기"), isOn: $viewModel.config.readingHears)
             Toggle(tr("Read carefully", "정확한 모델로 읽기"), isOn: $viewModel.config.readingCareful)
             Toggle(tr("Keep sound and notes", "소리와 노트 저장"), isOn: $viewModel.config.readingKeeps)
             NavigationLink(tr("Listen again and notes", "다시 듣기와 노트")) { ReadingRecordsView(isReading: viewModel.reading != nil) }

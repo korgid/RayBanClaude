@@ -56,7 +56,8 @@ final class NaturalVoiceEngine {
     }
 
     /// nil: there is nothing to say in it, or the voice gave no sound
-    func speak(_ text: String, speed: Float) -> SpokenSound? {
+    /// - Parameter rest: the longest silence within it and the one behind it; nil = as the voice makes them
+    func speak(_ text: String, speed: Float, rest: TimeInterval? = nil) -> SpokenSound? {
         let reading = KoreanReading.spoken(text)
         // An English sentence in between is said in English by the same voice; other languages are not
         let isKorean = KoreanReading.isKorean(reading)
@@ -75,7 +76,8 @@ final class NaturalVoiceEngine {
         defer { SherpaOnnxDestroyOfflineTtsGeneratedAudio(audio) }
         guard let samples = audio.pointee.samples, audio.pointee.n > 0, audio.pointee.sample_rate > 0 else { return nil }
         let sound = SpokenSound(samples: Array(UnsafeBufferPointer(start: samples, count: Int(audio.pointee.n))), rate: Int(audio.pointee.sample_rate))
-        return Self.trimmed(sound).map(Self.levelled)
+        guard let trimmed = Self.trimmed(sound) else { return nil }
+        return Self.levelled(rest.map { Self.paced(trimmed, rest: $0) } ?? trimmed)
     }
 
     // MARK: Sound
@@ -106,6 +108,42 @@ final class NaturalVoiceEngine {
             samples[step] *= share
             samples[samples.count - 1 - step] *= share
         }
+        return SpokenSound(samples: samples, rate: sound.rate)
+    }
+
+    /// No silence longer than `rest`, and just as much between this piece and the next one
+    static func paced(_ sound: SpokenSound, rest: TimeInterval) -> SpokenSound {
+        guard let last = sound.samples.lastIndex(where: { abs($0) > quiet }) else { return sound }
+        let longest = max(1, Int(rest * Double(sound.rate)))
+        // Half of what is kept lies behind the word before, half in front of the next one: neither is cut into
+        let half = longest / 2
+        var samples: [Float] = []
+        samples.reserveCapacity(sound.samples.count)
+        var silence = 0
+        func keepSilence(upTo end: Int) {
+            guard silence > 0 else { return }
+            let start = end - silence
+            if silence <= longest {
+                samples += sound.samples[start..<end]
+            } else {
+                samples += sound.samples[start..<(start + half)]
+                samples += sound.samples[(end - (longest - half))..<end]
+            }
+            silence = 0
+        }
+        for (index, sample) in sound.samples[...last].enumerated() {
+            if abs(sample) > quiet {
+                keepSilence(upTo: index)
+                samples.append(sample)
+            } else {
+                silence += 1
+            }
+        }
+        // The next piece brings `leadIn` with it
+        let behind = max(0, longest - Int(leadIn * Double(sound.rate)))
+        let own = sound.samples[(last + 1)...].prefix(behind)
+        samples += own
+        samples += [Float](repeating: 0, count: behind - own.count)
         return SpokenSound(samples: samples, rate: sound.rate)
     }
 
@@ -228,12 +266,12 @@ final class NaturalVoice: @unchecked Sendable {
     /// `done` runs on the main thread, with a WAV or nil; for a cancelled job it never runs
     /// - Parameter pause: silence in front of it
     @discardableResult
-    func make(_ text: String, speed: Float, pause: TimeInterval = 0, done: @escaping (Data?) -> Void) -> Job {
+    func make(_ text: String, speed: Float, rest: TimeInterval? = nil, pause: TimeInterval = 0, done: @escaping (Data?) -> Void) -> Job {
         let job = Job()
         work.async { [self] in
             guard !job.isCancelled else { return }
             let start = Date()
-            let sound = loaded().flatMap { engine in proven ? engine.speak(text, speed: speed) : risky { engine.speak(text, speed: speed) } }
+            let sound = loaded().flatMap { engine in proven ? engine.speak(text, speed: speed, rest: rest) : risky { engine.speak(text, speed: speed, rest: rest) } }
             if sound != nil, !proven {
                 proven = true
                 attempts = 0

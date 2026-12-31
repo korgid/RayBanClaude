@@ -97,6 +97,17 @@ struct ClaudeConfig: Codable, Equatable {
     /// Reading aide: whose words the explanations use, minutes from one round to the next, pictures in one round
     var readingMode: ReadingMode = .standard
     var readingLevel: ReadingLevel = .standard
+    /// Only the voice that reads the book and its explanations, not notices and not the interpretation
+    var readingSpeed: ReadingSpeed = .normal
+    /// Reading aloud: when the explanations come
+    var readingNotes: ReadingNotes = .between
+    var readingStyle: ReadingStyle {
+        get { ReadingStyle(mode: readingMode, notes: readingNotes) }
+        set {
+            readingMode = newValue.mode
+            readingNotes = newValue.notes ?? readingNotes
+        }
+    }
     var readingMinutes: Int = ReadingPlanner.standardMinutes
     var readingPhotos: Int = ReadingPlanner.standardPhotos
     /// Reading aloud: one picture, because every further one makes the wait before the first sentence longer
@@ -166,7 +177,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingMinutes, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful
+        case readingMode, readingLevel, readingSpeed, readingNotes, readingMinutes, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -352,6 +363,8 @@ extension ClaudeConfig {
         formerOwnName = try c.decodeIfPresent(String.self, forKey: .formerOwnName) ?? defaults.formerOwnName
         readingMode = (try? c.decodeIfPresent(ReadingMode.self, forKey: .readingMode)) ?? defaults.readingMode
         readingLevel = (try? c.decodeIfPresent(ReadingLevel.self, forKey: .readingLevel)) ?? defaults.readingLevel
+        readingSpeed = (try? c.decodeIfPresent(ReadingSpeed.self, forKey: .readingSpeed)) ?? defaults.readingSpeed
+        readingNotes = (try? c.decodeIfPresent(ReadingNotes.self, forKey: .readingNotes)) ?? defaults.readingNotes
         readingMinutes = ReadingPlanner.offeredMinutes(try c.decodeIfPresent(Int.self, forKey: .readingMinutes))
         readingPhotos = ReadingPlanner.offeredPhotos(try c.decodeIfPresent(Int.self, forKey: .readingPhotos))
         readingAloudPhotos = ReadingPlanner.offeredPhotos(try c.decodeIfPresent(Int.self, forKey: .readingAloudPhotos), standard: ReadingPlanner.standardPhotosAloud)

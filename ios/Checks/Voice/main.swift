@@ -163,6 +163,11 @@ if arguments.count >= 4 {
         let sound = SpokenSound(samples: [0.5, 0.5], rate: 10)
         check(NaturalVoiceEngine.delayed(sound, by: 0.2).samples == [0, 0, 0.5, 0.5] && NaturalVoiceEngine.delayed(sound, by: 0).samples == sound.samples, "a pause in front")
     }
+    let gap = [Float](repeating: 0, count: 100)
+    let halves = NaturalVoiceEngine.paced(SpokenSound(samples: [0.5] + gap + [0.5] + gap, rate: 100), rest: 0.3)
+    check(halves.samples.count == 1 + 30 + 1 + 27 && halves.samples[31] == 0.5, "a long silence is shortened, the one at the end, too")
+    let brief = NaturalVoiceEngine.paced(SpokenSound(samples: [0.5, 0, 0, 0.5], rate: 100), rest: 0.3)
+    check(brief.samples.prefix(4) == [0.5, 0, 0, 0.5] && brief.samples.count == 4 + 27, "a short one stays")
     let english = engine.speak("Thank you very much for your help today.", speed: 1).map { ear.transcribe(NaturalVoiceEngine.resampled($0, to: 16_000)) } ?? ""
     check(english.lowercased().contains("thank you"), "an English sentence in between: \(english)")
     check(engine.speak("会議を始めます", speed: 1) == nil, "another language is left to the iPhone's voice")

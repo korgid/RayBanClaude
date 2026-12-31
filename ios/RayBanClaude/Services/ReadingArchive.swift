@@ -41,7 +41,8 @@ final class ReadingArchive {
 
     /// Something was said to its end
     /// - Parameter wave: its sound; nil = the iPhone's voice said it, then it is made once more for the file
-    func add(_ text: String, wave: Data?, voice: AVSpeechSynthesisVoice?) {
+    /// - Parameter pause: silence that was heard in front of it
+    func add(_ text: String, wave: Data?, voice: AVSpeechSynthesisVoice?, speed: ReadingSpeed, pause: TimeInterval) {
         guard let number = openPart(), let running else { return }
         let sound = running.parts[number].sound ?? ReadingRecord.soundName(number + 1, of: running.name)
         self.running?.parts[number].sound = sound
@@ -51,9 +52,9 @@ final class ReadingArchive {
         chain = Task {
             await before?.value
             if let wave {
-                await writer.append(wave: wave, to: file)
+                await writer.append(wave: wave, after: pause, to: file)
             } else {
-                await writer.append(await AppleVoiceSound.make(text, voice: voice), to: file)
+                await writer.append(await AppleVoiceSound.make(text, voice: voice, factor: speed.appleFactor), after: pause + speed.rest, to: file)
             }
         }
     }
@@ -110,15 +111,14 @@ actor ReadingSoundWriter {
     private static func growing(_ url: URL) -> URL { url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent) }
     private static let rate = 44_100.0
     private static let bitRate = 64_000
-    /// Between two pieces, as the ear is used to it
-    private static let pause = 0.35
 
-    func append(wave: Data, to url: URL) {
+    func append(wave: Data, after pause: TimeInterval, to url: URL) {
         guard let buffer = Self.buffer(wave) else { return }
-        append([buffer], to: url)
+        append([buffer], after: pause, to: url)
     }
 
-    func append(_ buffers: [AVAudioPCMBuffer], to url: URL) {
+    /// The app's own voice brings the rest behind a sentence with it, only longer pauses are added
+    func append(_ buffers: [AVAudioPCMBuffer], after pause: TimeInterval, to url: URL) {
         guard !buffers.isEmpty else { return }
         do {
             if file == nil || place != url {
@@ -128,14 +128,14 @@ actor ReadingSoundWriter {
                 place = url
             }
             guard let file else { return }
-            for buffer in buffers {
-                if let fitting = Self.converted(buffer, to: file.processingFormat) { try file.write(from: fitting) }
-            }
-            let frames = AVAudioFrameCount(Self.pause * file.processingFormat.sampleRate)
-            if let silence = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) {
+            let frames = AVAudioFrameCount(max(0, pause) * file.processingFormat.sampleRate)
+            if frames > 0, let silence = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) {
                 silence.frameLength = frames
                 silence.floatChannelData?[0].update(repeating: 0, count: Int(frames))
                 try file.write(from: silence)
+            }
+            for buffer in buffers {
+                if let fitting = Self.converted(buffer, to: file.processingFormat) { try file.write(from: fitting) }
             }
         } catch {
             print("[Reading] Sound not written: \(error)")
@@ -190,10 +190,11 @@ private enum AppleVoiceSound {
     /// A voice that never reports its end must not hold up the rest
     private static let longest: UInt64 = 20_000_000_000
 
-    static func make(_ text: String, voice: AVSpeechSynthesisVoice?) async -> [AVAudioPCMBuffer] {
+    static func make(_ text: String, voice: AVSpeechSynthesisVoice?, factor: Float) async -> [AVAudioPCMBuffer] {
         let synthesizer = AVSpeechSynthesizer()
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * factor
         let collected = Collected()
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             collected.whenDone(done)

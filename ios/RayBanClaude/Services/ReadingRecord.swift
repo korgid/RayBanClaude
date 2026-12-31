@@ -34,7 +34,7 @@ enum ReadingRecord {
         let body = parts.enumerated().compactMap { index, part -> String? in
             guard !part.notes.isEmpty || part.sound != nil else { return nil }
             let title = "[\(index + 1)] \(stamp(part.time, "HH:mm", in: zone))" + (part.sound.map { " (\($0))" } ?? "")
-            let lines = part.notes.isEmpty ? ["설명한 말이 없어요."] : part.notes.map { "- " + $0.shown }
+            let lines = part.notes.isEmpty ? ["설명한 말이 없어요."] : part.notes.map { "- " + $0.kept }
             return ([title] + lines).joined(separator: "\n")
         }
         return ([head] + body).joined(separator: "\n\n") + "\n"

@@ -69,14 +69,20 @@ func read(_ text: String, last: [String] = [], explained: [String] = [], whole: 
     var rest = Substring(text)
     while !rest.isEmpty { said += reader.take(String(rest.prefix(chunk))); rest = rest.dropFirst(chunk) }
     said += reader.finish(whole: whole)
-    return (said, reader)
+    return (said.map(placeless), reader)
+}
+/// Without the places, which have checks of their own
+func placeless(_ piece: ReadingPiece) -> ReadingPiece {
+    guard case .note(var note, let opens) = piece else { return piece }
+    note.place = nil
+    return .note(note, opens: opens)
 }
 let page = "T|\(first)\nW|등불|기름으로 켜는 옛날 등이에요.\nS|그 사람은 날마다|매일 책을 읽었다는 뜻이에요.\nT|\(next)"
 let lamp = ReadingNote(kind: .word, term: "등불", explanation: "기름으로 켜는 옛날 등이에요.")
 let daily = ReadingNote(kind: .sentence, term: "그 사람은 날마다", explanation: "매일 책을 읽었다는 뜻이에요.")
 for chunk in [1, 7, 1000] {
     let result = read(page, chunk: chunk)
-    check(result.said == [.text(first), .note(lamp, opens: true), .note(daily, opens: false), .text(next)] && result.reader.outcome == .pages && result.reader.notes == [lamp, daily], "text with explanations in between, \(chunk) letters at a time")
+    check(result.said == [.text(first), .note(lamp, opens: true), .note(daily, opens: false), .text(next)] && result.reader.outcome == .pages && result.reader.notes.map(\.term) == ["등불", "그 사람은 날마다"], "text with explanations in between, \(chunk) letters at a time")
 }
 check(ReadingPiece.note(lamp, opens: true).spoken == "설명이에요. 등불. 기름으로 켜는 옛날 등이에요.", "an explanation is announced")
 var early = PageReader(last: [], explained: [])
@@ -124,7 +130,7 @@ print("Another level in the middle of a page")
 let waiting: [ReadingPiece] = [.nextPage, .text(first), .note(lamp, opens: true), .text(next), .note(daily, opens: true)]
 let bare = ReadingPlanner.withoutNotes(waiting)
 check(bare == [.nextPage, .text(first), .text(next)], "the right page, worked out before, loses the old explanations")
-check(ReadingPlanner.withoutNotes([.note(lamp, opens: true), .note(daily, opens: false), .text(next)]) == [.note(lamp, opens: true), .text(next)], "what is being said is not cut off")
+check(ReadingPlanner.withoutNotes([.note(lamp, opens: true), .note(daily, opens: false), .text(next)], saying: .note(lamp, opens: true)) == [.note(lamp, opens: true), .text(next)], "what is being said is not cut off")
 let anew = ReadingPlanner.newLevelNotes("N|2\nW|등불|옛 조명 기구를 말해요.\nS|그 사람은 날마다|습관이었다는 뜻이에요.\nN|7\nW|책|종이 묶음이에요.\nN|1\nW|참소|헐뜯어 일러바치는 일이에요.", passages: 2, explained: ["참소"])
 check(anew.keys.sorted() == [1] && anew[1]?.map(\.term) == ["등불", "그 사람은 날마다"], "to its passage; a wrong number and what was explained before are left out")
 check(ReadingPlanner.newLevelNotes("NONE", passages: 2, explained: []).isEmpty && ReadingPlanner.newLevelNotes("W|등불|등이에요.", passages: 2, explained: []).isEmpty && ReadingPlanner.newLevelNotes("N|1", passages: 0, explained: []).isEmpty, "nothing to explain, no number")
@@ -272,6 +278,61 @@ for (index, outcome) in [ReadingSession.Outcome.unreadable, .unreadable, .nothin
 }
 blurred.beginRound(at: at(2100))
 check(blurred.finishRound(.unreadable, at: at(2110)) == .unreadable, "now it is")
+
+print("Explanations after the page, with their places")
+var placing = PageReader(last: [], explained: [])
+let twoPages = "P|left\nHT|군주의 길\nT|\(first)\nBT|그는 사람들을 기만했다. \(next)\nW|기만하다|남을 속이는 일이에요.\nW|등불|옛날 등이에요.\nP|right\nT|\(first) 끝까지 [?]\nBT|바람이 불었다. 나무가 흔들렸다.\nS|나무가 흔들렸다|바람이 셌다는 뜻이에요.\n"
+let streamed = placing.take(twoPages)
+let places = placing.notes.map(\.place)
+check(places == [ReadingPlace(page: .left, paragraph: 2, sentence: 1), ReadingPlace(page: .left, paragraph: 2, sentence: 2), ReadingPlace(page: .right, paragraph: 2, sentence: 2)], "counted on each page, a heading is no paragraph: \(places)")
+let later = ReadingStep.order(streamed, notes: .afterPage, complete: true)
+check(later.map(\.piece.isNote) == [false, false, false, true, true, false] && later.last?.piece == .nextPage, "the text first, then the explanations, then the question")
+check(later[3].spoken == "둘째 문단 첫 문장의 ‘기만하다’는, 남을 속이는 일이에요." && later[4].spoken == "둘째 문단 둘째 문장의 ‘등불’은, 옛날 등이에요.", later[3].spoken + " " + later[4].spoken)
+check(ReadingStep.order(streamed, notes: .between, complete: true).map(\.piece) == Array(streamed.prefix { $0 != .nextPage }) + [.nextPage], "in between: as it was")
+let right = streamed.drop { $0 != .nextPage }.dropFirst()
+check(!ReadingStep.order(right, notes: .afterPage, complete: false).contains { $0.piece.isNote } && ReadingStep.order(right, notes: .afterPage, complete: true).last?.spoken == "둘째 문단 둘째 문장, “나무가 흔들렸다”라고 시작하는 문장은요, 바람이 셌다는 뜻이에요.", "not before the page is complete")
+check(placing.notes[1].spokenLater(after: placing.notes[1].place).hasPrefix("같은 문장의 ‘등불’은"), "the same sentence")
+var middle = PageReader(last: [first], explained: [])
+check(middle.take("R|\nT|\(next)\nW|등불|옛날 등이에요.\n").count == 2 && middle.notes[0].place == nil && middle.notes[0].spokenLater(after: nil) == middle.notes[0].spoken, "begun in the middle of a page: no wrong number")
+check(placing.place(of: "없는말", in: "그는 사람들을 기만했다. " + next) == ReadingPlace(page: .left, paragraph: 2), "not found: only the paragraph")
+check(placing.notes[0].kept == "(왼쪽 둘째 문단 첫 문장) 기만하다: 남을 속이는 일이에요." && lamp.kept == lamp.shown, "the place stands in the note")
+let lateNotes = ReadingPlanner.inserted([0: [lamp], 1: [daily]], for: [first, next], read: 1, into: [.text(next), .nextPage])
+check(lateNotes == [.note(lamp, opens: true), .text(next), .note(daily, opens: true), .nextPage] && ReadingStep.order(lateNotes, notes: .afterPage, complete: true).map(\.piece) == [.text(next), .note(lamp, opens: true), .note(daily, opens: true), .nextPage], "another level: also for what was read of the page")
+for text in ["설명은 한 쪽 다 읽고 해 줘", "설명은 페이지 끝날 때 한꺼번에 해 줘", "설명은 한꺼번에", "설명은 나중에 해 줘"] { check(ReadingPlanner.notesAtEnd(askedBy: text) == true, text) }
+for text in ["설명은 바로 해 줘", "설명은 읽는 중간에 해 줘", "설명은 읽으면서 바로 해 줘"] { check(ReadingPlanner.notesAtEnd(askedBy: text) == false, text) }
+for text in ["설명해 줘", "설명으로 바꿔 줘", "이 문장 설명해 줘", "설명 수준 고1로 바꿔 줘"] { check(ReadingPlanner.notesAtEnd(askedBy: text) == nil, "not: \(text)") }
+
+check(ReadingStep.order(streamed, notes: .none, complete: true).map(\.piece.isNote) == [false, false, false, false] && !ReadingPlanner.withoutNotesOnPage(streamed).prefix { $0 != .nextPage }.contains(where: \.isNote) && ReadingPlanner.withoutNotesOnPage(streamed).last?.isNote == true, "without explanations; the next page keeps its own")
+check(ReadingPlanner.aloudInstructions(level: .middle, notes: .none).contains("without explanations") && !ReadingPlanner.aloudInstructions(level: .middle).contains("This time"), "not even asked for")
+for (text, style) in [("전체 읽기만 해 줘", ReadingStyle.aloudOnly), ("설명은 빼 줘", .aloudOnly), ("설명 없이 읽어 줘", .aloudOnly), ("설명만 해 줘", .explain), ("설명은 한꺼번에 해 줘", .aloudAfterPage)] { check(ReadingPlanner.style(askedBy: text, reading: true) == style, text) }
+for (text, style) in [("설명 없이 책 읽어 줘", ReadingStyle.aloudOnly), ("전체 읽기만 시작", .aloudOnly), ("설명만 시작해 줘", .explain)] { check(ReadingPlanner.style(startedBy: text) == style && ReadingPlanner.asksToStart(text), text) }
+check(ReadingPlanner.mode(startedBy: "전체 읽기 시작해 줘") == .aloud && ReadingPlanner.mode(switchedBy: "전체 읽기로 바꿔 줘") == .aloud, "전체 읽기")
+for text in ["설명만 해 줘", "읽기만 해 줘", "설명은 빼 줘"] { check(ReadingPlanner.style(askedBy: text, reading: false) == nil && !ReadingPlanner.asksToStart(text), "outside a reading not: \(text)") }
+check(ReadingStyle.allCases.allSatisfy { ReadingStyle(mode: $0.mode, notes: $0.notes ?? .between) == $0 }, "four choices, there and back")
+
+print("Speed and pauses of the voice")
+for text in ["조금 천천히 읽어 줘", "천천히 읽어 줘", "더 천천히", "천천히", "책 좀 더 천천히 읽어 줘", "읽는 속도 느리게 해 줘", "읽는 속도를 좀 줄여 줘"] {
+    check(ReadingPlanner.speed(askedBy: text, reading: true) == .slower && ReadingPlanner.reply(text) == nil, text)
+}
+for text in ["더 빨리 읽어 줘", "빨리 읽어 줘", "조금 더 빠르게 읽어 줘", "읽는 속도 올려 줘", "더 빨리"] {
+    check(ReadingPlanner.speed(askedBy: text, reading: true) == .faster && ReadingPlanner.reply(text) == nil, text)
+}
+check(ReadingPlanner.speed(askedBy: "아주 천천히 읽어 줘", reading: true) == .set(.slowest), "아주 천천히")
+for text in ["보통 속도로 읽어 줘", "읽는 속도 보통으로 해 줘", "원래 속도로"] { check(ReadingPlanner.speed(askedBy: text, reading: true) == .set(.normal), text) }
+for text in ["빨리", "네 읽어 줘", "빨리 넘겨", "다시 읽어 줘", "책 읽어 줘", "빨리 가는 길 알려 줘", "읽는 속도가 얼마야", "제한 속도 알려 줘"] {
+    check(ReadingPlanner.speed(askedBy: text, reading: true) == nil, "not: \(text)")
+}
+check(ReadingPlanner.reply("빨리") == .yes, "빨리 alone is a yes")
+for text in ["천천히 읽어 줘", "더 빨리", "원래 속도로"] { check(ReadingPlanner.speed(askedBy: text, reading: false) == nil, "outside a reading not: \(text)") }
+check(ReadingPlanner.speed(askedBy: "책 천천히 읽어 줘", reading: false) == .slower, "the book is named")
+check(ReadingSpeed.normal.changed(by: .slower) == .calmer && ReadingSpeed.fastest.changed(by: .faster) == nil && ReadingSpeed.slowest.changed(by: .slower) == nil, "step by step, up to the ends")
+check(ReadingSpeed.fastest.rest < ReadingSpeed.normal.rest && ReadingSpeed.normal.rest < ReadingSpeed.slowest.rest, "the pauses follow the speed")
+let longRest = ReadingSpeed.normal.longRest
+check(ReadingPiece.text(next).pause(after: .text(first), speed: .normal) == 0, "within a paragraph only the sentence's own rest")
+check(ReadingPiece.text(next, opens: true).pause(after: .text(first), speed: .normal) == longRest, "a new paragraph")
+check(ReadingPiece.note(lamp, opens: true).pause(after: .text(first), speed: .normal) == longRest && ReadingPiece.text(next).pause(after: .note(lamp, opens: true), speed: .normal) == longRest, "before an explanation and after it")
+check(ReadingPiece.text(next, opens: true).pause(after: nil, speed: .normal) == 0, "none in front of the first one")
+check(read("BT|\(first)\nT|\(next)").said == [.text(first, opens: true), .text(next)], "Claude marks a new paragraph")
 
 print("Pause and end")
 var paused = ReadingSession(startedAt: start)

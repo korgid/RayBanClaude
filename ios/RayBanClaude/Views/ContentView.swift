@@ -347,6 +347,8 @@ struct ContentView: View {
             showPhotoPicker = true
         case .reading:
             viewModel.toggleReading()
+        case .read(let style):
+            viewModel.read(style)
         case .listeningPlace:
             viewModel.toggleListeningPlace()
         case .playlist(let name, let shuffle):
@@ -603,7 +605,7 @@ struct ContentView: View {
             Text(reading.isPaused
                  ? tr("Reading paused", "독서 잠시 멈춤")
                  : viewModel.config.readingMode == .aloud
-                    ? tr("Reading aloud · \(photos) picture(s) per page", "책 읽어주기 · 쪽마다 \(photos)장")
+                    ? tr("\(viewModel.config.readingStyle.english) · \(viewModel.config.readingAloudPhotos) picture(s) per page", "\(viewModel.config.readingStyle.korean) · 쪽마다 \(viewModel.config.readingAloudPhotos)장")
                     : tr("Reading · \(photos) picture(s) every \(minutes) min · \(reading.words + reading.sentences) explained",
                       "독서 중 · \(minutes)분마다 \(photos)장 · 설명 \(reading.words + reading.sentences)개"))
                 .font(.hudMono(11, weight: .medium))

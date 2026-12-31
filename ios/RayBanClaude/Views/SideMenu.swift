@@ -21,6 +21,7 @@ enum FunctionTap {
     case photoFromLibrary
     /// Start or end the reading aide
     case reading
+    case read(ReadingStyle)
     case listeningPlace
     /// A registered YouTube playlist by its name
     case playlist(String, shuffle: Bool)
@@ -39,7 +40,7 @@ struct SideMenu: View {
     @State private var openGroups: Set<FunctionGroup> = DemoMode.showOtherGroups ? [.meeting, .photo, .youTube] : [.route]
     @State private var functionsShown = true
 
-    private enum FunctionGroup { case route, meeting, interpret, photo, youTube }
+    private enum FunctionGroup { case route, meeting, interpret, photo, reading, youTube }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -110,8 +111,12 @@ struct SideMenu: View {
             child("eyeglasses", tr("Take one and explain it", "찍어서 설명 듣기")) { onTap(.photoWithGlasses) }
             child("photo.on.rectangle", tr("Choose from the library", "사진첩에서 고르기")) { onTap(.photoFromLibrary) }
         }
-        row("book", color: .hudViolet, title: viewModel.reading == nil ? tr("Reading aide", "독서시작") : tr("End reading", "독서 끝내기"),
-            trailing: viewModel.reading == nil ? nil : "stop.circle") { onTap(.reading) }
+        group(.reading, icon: "book", color: .hudViolet, title: tr("Reading aide", "독서")) {
+            if viewModel.reading != nil { child("stop.circle", tr("End reading", "독서 끝내기")) { onTap(.reading) } }
+            ForEach(ReadingStyle.allCases) { style in
+                child(viewModel.config.readingStyle == style ? "checkmark.circle" : "play.circle", tr(style.english, style.korean)) { onTap(.read(style)) }
+            }
+        }
         row(viewModel.listeningPlace == .glasses ? "eyeglasses" : "hifispeaker", color: .hudOK,
             title: viewModel.listeningPlace == .glasses ? tr("Sound: glasses", "안경으로 듣는 중")
                                                         : tr("Sound: other Bluetooth", "다른 블루투스로 듣는 중"),

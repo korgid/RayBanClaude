@@ -1435,14 +1435,29 @@ final class SpeechManager: NSObject, ObservableObject {
         var wave: Data?
         var then: ((Data?) -> Void)?
     }
-    private var ahead: [String: Ahead] = [:]
+    /// The same words sound different at another speed
+    private struct AheadKey: Hashable {
+        let text: String
+        let pace: ReadingSpeed?
+    }
+    private var ahead: [AheadKey: Ahead] = [:]
+
+    /// Another reading speed: what was made ahead for the old one is not used any more
+    func forgetPrepared(except pace: ReadingSpeed) {
+        ahead.filter { $0.key.pace != nil && $0.key.pace != pace }.forEach { key, entry in
+            entry.job?.cancel()
+            ahead[key] = nil
+        }
+    }
 
     /// Will be said soon: made now, while something else is still being heard, so that there is no hole before it
-    func prepareToSay(_ text: String) {
-        guard speaksNaturally, ahead[text] == nil, !KoreanReading.pieces(text).isEmpty else { return }
+    /// - Parameter pace: how the book is read; nil = a notice, always at the voice's own speed
+    func prepareToSay(_ text: String, pace: ReadingSpeed? = nil) {
+        let key = AheadKey(text: text, pace: pace)
+        guard speaksNaturally, ahead[key] == nil, !KoreanReading.pieces(text).isEmpty else { return }
         let entry = Ahead()
-        ahead[text] = entry
-        entry.job = naturalVoice.make(text, speed: 1) { wave in
+        ahead[key] = entry
+        entry.job = naturalVoice.make(text, speed: pace?.rate ?? 1, rest: pace?.rest) { wave in
             MainActor.assumeIsolated {
                 entry.made = true
                 entry.wave = wave
@@ -1459,51 +1474,51 @@ final class SpeechManager: NSObject, ObservableObject {
     /// A word or two right now on the iPhone voice (countdown) – does not touch the speaking state
     /// - Parameter brisk: a little faster than usual - an interpretation has to keep up with the speaker
     /// - Parameter urgent: has to come this very moment (countdown before a photo) - always the iPhone's voice
-    func sayBriefly(_ text: String, brisk: Bool = false, urgent: Bool = false, patient: Bool = false) {
+    func sayBriefly(_ text: String, brisk: Bool = false, urgent: Bool = false, patient: Bool = false, pace: ReadingSpeed? = nil) {
         lastWave = nil
         briefVoice = OwnVoice()
         briefVoice.say(echoes(of: text))
         lastBrief = text
         try? AudioSessionManager.shared.configureForVoiceChat()
         guard speaksNaturally, !urgent, !brisk || naturalVoiceInterprets, !KoreanReading.pieces(text).isEmpty else {
-            enqueueBrief(.iPhone(briefUtterance(text, brisk: brisk)))
+            enqueueBrief(.iPhone(briefUtterance(text, brisk: brisk, pace: pace)))
             return
         }
         let id = UUID()
-        if !brisk, let ready = ahead.removeValue(forKey: text), let job = ready.job {
+        if !brisk, let ready = ahead.removeValue(forKey: AheadKey(text: text, pace: pace)), let job = ready.job {
             briefJobs[id] = job
             guard !ready.made else {
-                briefMade(id, wave: ready.wave, text: text, brisk: false)
+                briefMade(id, wave: ready.wave, text: text, brisk: false, pace: pace)
                 return
             }
-            ready.then = { [weak self] wave in self?.briefMade(id, wave: wave, text: text, brisk: false) }
+            ready.then = { [weak self] wave in self?.briefMade(id, wave: wave, text: text, brisk: false, pace: pace) }
         } else {
-            briefJobs[id] = naturalVoice.make(text, speed: brisk ? Self.briskRate : 1) { [weak self] wave in
-                MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk) }
+            briefJobs[id] = naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest) { [weak self] wave in
+                MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk, pace: pace) }
             }
         }
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64((patient ? Self.readingPatience : Self.naturalVoicePatience) * 1_000_000_000))
             guard let self, let job = self.briefJobs[id] else { return }
             job.cancel()
-            self.briefMade(id, wave: nil, text: text, brisk: brisk)
+            self.briefMade(id, wave: nil, text: text, brisk: brisk, pace: pace)
         }
     }
 
-    private func briefMade(_ id: UUID, wave: Data?, text: String, brisk: Bool) {
+    private func briefMade(_ id: UUID, wave: Data?, text: String, brisk: Bool, pace: ReadingSpeed?) {
         guard briefJobs.removeValue(forKey: id) != nil else { return }
         if wave == nil { noteNaturalVoiceFailed() }
         lastWave = wave
         // While it was being made the sound may have gone to a call or been given back, or an answer has begun
         // (or, in a meeting, the user has begun to give a command)
         guard AudioSessionManager.shared.holdsSound, !isSpeaking, !(meetingMode && isTakingCommand) else { return }
-        enqueueBrief(wave.map { .sound($0) } ?? .iPhone(briefUtterance(text, brisk: brisk)))
+        enqueueBrief(wave.map { .sound($0) } ?? .iPhone(briefUtterance(text, brisk: brisk, pace: pace)))
     }
 
-    private func briefUtterance(_ text: String, brisk: Bool) -> AVSpeechUtterance {
+    private func briefUtterance(_ text: String, brisk: Bool, pace: ReadingSpeed?) -> AVSpeechUtterance {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.chosenVoice(id: appleVoiceId, code: languageCode)
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * (brisk ? Self.briskRate : 1)
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * (brisk ? Self.briskRate : pace?.appleFactor ?? 1)
         return utterance
     }
 

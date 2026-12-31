@@ -36,6 +36,7 @@ struct SettingsView: View {
                     if !AppFeatures.essentialsOnly { modesSection }
                     cameraSection
                     rayBanSection
+                    EngineSection(viewModel: viewModel)
                     voiceSection
                     aboutSection
                 }
@@ -667,6 +668,7 @@ struct SettingsView: View {
     }
 
     private var naturalVoiceStatus: String {
+        if let status = viewModel.engineStatus, !viewModel.engines.isReady(.voice) { return status.line }
         guard viewModel.speechManager.naturalVoiceIsUsable else {
             return "지금은 새 목소리를 쓸 수 없어 아이폰 목소리로 말해요. 스위치를 껐다 켜면 다시 시도해요."
         }

@@ -12,7 +12,7 @@ struct SpokenSound {
 /// The app's own voice: Supertonic 3 (voice 1, chosen by the user from ten samples on 2026-12-25), run by the same
 /// sherpa-onnx that writes the meetings down. Nothing leaves the iPhone. One sentence at a time, from one thread at a time.
 final class NaturalVoiceEngine {
-    /// Names in the app; `Engine/build.sh` gives the files these names
+    /// Names on the iPhone (`EnginePack`); `Engine/voice.sh` gives the files for the checks the same ones
     static let files = ["supertonic-duration.onnx", "supertonic-text.onnx", "supertonic-estimator.onnx", "supertonic-vocoder.onnx",
                         "supertonic-tts.json", "supertonic-indexer.bin", "supertonic-voices.bin"]
     private static let voice: Int32 = 0
@@ -256,7 +256,8 @@ final class NaturalVoice: @unchecked Sendable {
         fileprivate var isAhead: Bool { lock.lock(); defer { lock.unlock() }; return early }
     }
 
-    private let folder: String
+    /// Behind the lock
+    private var folder: String
     private let attemptsKey: String?
     private let work = DispatchQueue(label: "natural-voice", qos: .userInitiated)
     // Only touched on `work`
@@ -325,6 +326,22 @@ final class NaturalVoice: @unchecked Sendable {
         broken = !NaturalVoiceEngine.isComplete(folder)
         lock.unlock()
     }
+
+    /// The app ended while the voice was being opened
+    var endedWhileOpening: Bool { attempts > 0 }
+
+    /// The files are there now
+    /// - Parameter isNew: just fetched: what went wrong with the old ones does not count
+    func moveIn(_ folder: String, isNew: Bool) {
+        if isNew { attempts = 0 }
+        lock.lock()
+        self.folder = folder
+        broken = !NaturalVoiceEngine.isComplete(folder) || attempts >= Self.maxAttempts
+        lock.unlock()
+    }
+
+    /// The files are there and still it could not be opened. On the main thread
+    var onUnopened: (() -> Void)?
 
     /// The files are there and nothing has gone wrong since the app was started
     var isUsable: Bool { lock.lock(); defer { lock.unlock() }; return !broken }
@@ -405,11 +422,15 @@ final class NaturalVoice: @unchecked Sendable {
             note(problem: "메모리 부족, \(Self.freeMemory / 1_000_000)MB 남음")
             return nil
         }
-        engine = risky { NaturalVoiceEngine(folder: folder, threads: Self.threads) }
+        lock.lock()
+        let place = folder
+        lock.unlock()
+        engine = risky { NaturalVoiceEngine(folder: place, threads: Self.threads) }
         if engine == nil {
             lock.lock()
             broken = true
             lock.unlock()
+            DispatchQueue.main.async { [weak self] in self?.onUnopened?() }
         }
         return engine
     }

@@ -22,6 +22,7 @@
 - **Open-Meteo:** 날씨를 물을 때 대략의 위치
 - **애플 지도, 카카오맵, 카카오내비, 카카오톡, 유튜브:** 사용자가 부탁한 장소, 메시지, 영상
 - **ElevenLabs:** 사용자가 직접 키를 넣어 그 목소리를 켰을 때만 읽을 글
+- **GitHub:** 받아쓰기와 목소리 엔진 파일을 처음 한 번 내려받을 때만 연결해요. 보내는 개인 정보는 없어요.
 
 ## 문의
 
@@ -35,4 +36,4 @@ Minja is a non-commercial app for personal use. The developer runs no server and
 
 **Google user data:** the app asks only for the scope `drive.file` and can reach only files it created. It uses the access solely to save the user's own reading recordings, notes and pictures of the pages to the user's own Google Drive. Tokens are kept in the iPhone's keychain. Data received from Google is not sold, not used for advertising and not passed on. Disconnecting in the app's settings deletes the token from the iPhone; access can be revoked in the [Google Account](https://myaccount.google.com/connections). Minja's use of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 
-**Other services** receive only what a feature needs when the user uses it: Anthropic (questions, photos), Open-Meteo (approximate position), Apple Maps, Kakao and YouTube (requested places, messages, videos), ElevenLabs (text to speak, only if the user turned it on with an own key).
+**Other services** receive only what a feature needs when the user uses it: Anthropic (questions, photos), Open-Meteo (approximate position), Apple Maps, Kakao and YouTube (requested places, messages, videos), ElevenLabs (text to speak, only if the user turned it on with an own key). The speech and voice models are downloaded once from GitHub; no personal data is sent.

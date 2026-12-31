@@ -204,6 +204,7 @@ final class SpeechManager: NSObject, ObservableObject {
                 if usesMeetingEngine { meetingListener.begin() }
             } else {
                 meetingListener.end()
+                moveModelsIn()
             }
             updateHolding()
         }
@@ -245,7 +246,40 @@ final class SpeechManager: NSObject, ObservableObject {
     private var engineFailed = false
     private var engineNoted = false
     /// The meeting is written down by the app's own recognition instead of Apple's
-    var usesMeetingEngine: Bool { MeetingTranscriber.isBundled && !engineFailed }
+    var usesMeetingEngine: Bool { MeetingTranscriber.folder != nil && !engineFailed }
+
+    // MARK: The models the iPhone has fetched
+
+    private var arrivedModels: [EnginePack.Kind: (folder: String, isNew: Bool)] = [:]
+    private var knownModels: Set<EnginePack.Kind> = []
+    /// It is there and cannot be opened: is it damaged?
+    var onModelUnopened: ((EnginePack.Kind) -> Void)?
+
+    /// The app ended while it opened these
+    var suspectModels: Set<EnginePack.Kind> {
+        Set((MeetingTranscriber.endedWhileOpening ? [EnginePack.Kind.meeting] : []) + (naturalVoice.endedWhileOpening ? [.voice] : []))
+    }
+
+    /// Used from the next quiet moment on: neither the voice of a book nor the way a meeting is written down changes in the middle
+    func modelArrived(_ kind: EnginePack.Kind, folder: String, isNew: Bool) {
+        // Looked at because it could not be opened, and nothing is wrong with it: trying again would fail again
+        guard isNew || !knownModels.contains(kind) else { return }
+        knownModels.insert(kind)
+        arrivedModels[kind] = (folder, isNew)
+        moveModelsIn()
+    }
+
+    private func moveModelsIn() {
+        guard !meetingMode, !readsBook, !arrivedModels.isEmpty else { return }
+        if let voice = arrivedModels[.voice] { naturalVoice.moveIn(voice.folder, isNew: voice.isNew) }
+        if let folder = arrivedModels[.meeting]?.folder {
+            MeetingTranscriber.forgetOpening()
+            MeetingTranscriber.folder = folder
+            engineFailed = false
+            meetingListener.tryAgain()
+        }
+        arrivedModels = [:]
+    }
     private var tapInstalled = false
     /// Format the recording was set up with – a different microphone has a different one
     private var tapFormat: AVAudioFormat?
@@ -260,7 +294,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private let briefSynthesizer = AVSpeechSynthesizer()
 
     /// The app's own voice (Supertonic, on the iPhone). The iPhone's voice steps in wherever it cannot speak
-    private let naturalVoice = NaturalVoice(folder: Bundle.main.resourcePath ?? "", attemptsKey: "RayBanClaudeNaturalVoiceAttempts." + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))
+    private let naturalVoice = NaturalVoice(folder: "", attemptsKey: "RayBanClaudeNaturalVoiceAttempts." + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))
     private var naturalVoiceOn = false
     private var naturalVoiceInterprets = false
 
@@ -569,6 +603,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private func engineDidFail() {
         guard !engineFailed else { return }
         engineFailed = true
+        onModelUnopened?(.meeting)
         updateHolding()
         guard meetingMode else { return }
         onVoiceNote?(tr("The app's own recognition could not be started – going on with the iPhone's recognition.",
@@ -714,6 +749,7 @@ final class SpeechManager: NSObject, ObservableObject {
         didSet {
             naturalVoice.staysLoaded = readsBook && speaksNaturally
             if readsBook, speaksNaturally { naturalVoice.prepare() }
+            if !readsBook { moveModelsIn() }
         }
     }
 
@@ -739,6 +775,9 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     private func observeNaturalVoice() {
+        naturalVoice.onUnopened = { [weak self] in
+            MainActor.assumeIsolated { self?.onModelUnopened?(.voice) }
+        }
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.naturalVoice.releaseWhenShort() }

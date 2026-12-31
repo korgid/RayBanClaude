@@ -20,16 +20,20 @@ final class MeetingTranscriber {
     /// comes out as Korean (measured). Set before the meeting begins.
     static var language = "ko"
 
-    /// The model as it lies in the app, nil when the app was built without it
-    static func bundled(threads: Int32) -> MeetingTranscriber? {
-        guard let model = Bundle.main.path(forResource: modelName, ofType: modelType),
-              let tokens = Bundle.main.path(forResource: tokensName, ofType: tokensType) else { return nil }
-        return MeetingTranscriber(model: model, tokens: tokens, language: language, threads: threads)
-    }
+    /// Where the model lies on the iPhone (`EngineStore`); nil until it has been fetched. Set while no meeting is running
+    static var folder: String?
 
-    static var isBundled: Bool {
-        Bundle.main.path(forResource: modelName, ofType: modelType) != nil
-            && Bundle.main.path(forResource: tokensName, ofType: tokensType) != nil
+    /// Set while the model is being opened. Still set at the next start: the app ended there, so the files are looked at first
+    private static let openingKey = "RayBanClaudeMeetingModelOpening"
+    static var endedWhileOpening: Bool { UserDefaults.standard.bool(forKey: openingKey) }
+    static func forgetOpening() { UserDefaults.standard.removeObject(forKey: openingKey) }
+
+    /// The model the iPhone has fetched, nil when it is not there
+    static func fetched(threads: Int32) -> MeetingTranscriber? {
+        guard let folder else { return nil }
+        UserDefaults.standard.set(true, forKey: openingKey)
+        defer { forgetOpening() }
+        return MeetingTranscriber(model: "\(folder)/\(modelName).\(modelType)", tokens: "\(folder)/\(tokensName).\(tokensType)", language: language, threads: threads)
     }
 
     init?(model: String, tokens: String, language: String, threads: Int32) {

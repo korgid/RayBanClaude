@@ -26,7 +26,10 @@ enum ReadingRecord {
     static func name(startedAt date: Date, in zone: TimeZone = .current) -> String { stamp(date, "yyyy-MM-dd HH.mm.ss", in: zone) }
 
     static func soundName(_ number: Int, of reading: String) -> String { "\(reading) 소리 \(number < 10 ? "0" : "")\(number).m4a" }
-    static func pictureName(_ number: Int, of reading: String) -> String { "\(reading) 사진 \(number < 10 ? "0" : "")\(number).jpg" }
+    /// - Parameter picture: the glasses deliver HEIC in full resolution and JPEG out of the stream; under the wrong name nothing opens it
+    static func pictureName(_ number: Int, of reading: String, picture: Data = Data()) -> String {
+        "\(reading) 사진 \(number < 10 ? "0" : "")\(number).\(picture.dropFirst(4).starts(with: Array("ftyp".utf8)) ? "heic" : "jpg")"
+    }
     static func noteName(of reading: String) -> String { "\(reading) 노트.txt" }
 
     /// Written anew after every round, so that an app that was ended loses nothing
@@ -82,7 +85,7 @@ enum DrivePlanner {
         data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
-    static func mimeType(_ name: String) -> String { name.hasSuffix(".m4a") ? "audio/mp4" : name.hasSuffix(".jpg") ? "image/jpeg" : "text/plain; charset=UTF-8" }
+    static func mimeType(_ name: String) -> String { name.hasSuffix(".m4a") ? "audio/mp4" : name.hasSuffix(".jpg") ? "image/jpeg" : name.hasSuffix(".heic") ? "image/heic" : "text/plain; charset=UTF-8" }
 
     /// Name and content in one request
     static func upload(name: String, parent: String?, content: Data, boundary: String) -> Data {

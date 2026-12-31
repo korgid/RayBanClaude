@@ -65,7 +65,7 @@ struct ReadingRecordsView: View {
 
     private static func icon(_ file: URL) -> String {
         switch file.pathExtension {
-        case "jpg": return "photo"
+        case "jpg", "heic": return "photo"
         default: return "doc.text"
         }
     }

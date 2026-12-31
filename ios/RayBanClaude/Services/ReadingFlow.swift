@@ -69,7 +69,7 @@ struct ReadingPages: Equatable {
 
 /// Why nothing could be read on a picture; every reason has its own advice. Never "closer": the user cannot hold the book closer
 enum ReadingTrouble: String, CaseIterable {
-    case noBook = "NOBOOK", dark = "DARK", covered = "COVERED", cutOff = "CUT", blurred = "BLURRED"
+    case noBook = "NOBOOK", dark = "DARK", covered = "COVERED", cutOff = "CUT", bottomCut = "BOTTOM", blurred = "BLURRED"
 
     /// "UNREADABLE|DARK"
     static func named(in answer: String) -> ReadingTrouble? {
@@ -84,6 +84,7 @@ enum ReadingTrouble: String, CaseIterable {
         case .dark: return "너무 어두워서 다시 찍어야 해요. 불을 밝혀 주세요."
         case .covered: return "글이 가려져서 다시 찍어야 해요. 책 위의 손을 잠깐 치워 주세요."
         case .cutOff: return "책이 사진 밖으로 잘려서 다시 찍어야 해요. 책 가운데를 봐 주세요."
+        case .bottomCut: return "책 아래쪽이 잘렸어요. 다시 찍어야 해요. 고개를 조금만 숙여 주세요."
         case .blurred: return "사진이 흐려서 다시 찍어야 해요. 잠깐 움직이지 말아 주세요."
         }
     }
@@ -94,6 +95,7 @@ enum ReadingTrouble: String, CaseIterable {
         case .dark: return "It is too dark, I have to take it again. Please switch a light on."
         case .covered: return "The text is covered, I have to take it again. Please move your hand away for a moment."
         case .cutOff: return "The book is cut off, I have to take it again. Please look at the middle of the book."
+        case .bottomCut: return "The lower end of the book is cut off, I have to take it again. Please bend your head a little."
         case .blurred: return "The picture is blurred, I have to take it again. Please hold still for a moment."
         }
     }

@@ -1,4 +1,3 @@
-import ImageIO
 import UIKit
 import Vision
 
@@ -10,55 +9,12 @@ enum ReadingPhoto {
         let page: Data
         /// The fold between the pages once more, stretched; empty for a single page or a coarse picture
         let fold: [Data]
+        /// The text goes on below the lower edge of the picture
+        var isCutOff = false
     }
 
     static func prepared(_ data: Data, evensLight: Bool) async -> Prepared {
         await Task.detached(priority: .userInitiated) { prepare(data, evensLight) }.value
-    }
-
-    /// A picture that lies on its side is put upright. Only a note in the file is changed, not a single dot
-    /// - Parameter known: how the last ones had to be turned
-    /// - Returns: nil when it is upright already; `sure` = seen by the letters
-    static func upright(_ data: Data, known: ReadingTurn?) async -> (picture: Data, turn: ReadingTurn, sure: Bool)? {
-        await Task.detached(priority: .userInitiated) { () -> (picture: Data, turn: ReadingTurn, sure: Bool)? in
-            guard let image = UIImage(data: data), ReadingTurn.isNeeded(width: image.size.width, height: image.size.height) else { return nil }
-            let seen = known == nil ? ReadingTurn.best(legible(image)) : nil
-            let turn = known ?? seen ?? .usual
-            return (turned(data, turn) ?? data, turn, known != nil || seen != nil)
-        }.value
-    }
-
-    /// Small enough that three looks at it do not cost long
-    private static let turnEdge: CGFloat = 2000
-
-    private static func legible(_ image: UIImage) -> [ReadingTurn: Double] {
-        let scale = min(turnEdge / max(image.size.width, image.size.height), 1)
-        let small = drawn(image, CGRect(x: 0, y: 0, width: 1, height: 1),
-                          size: CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded()))
-        return Dictionary(uniqueKeysWithValues: ReadingTurn.allCases.map { turn in
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.recognitionLanguages = ["ko-KR"]
-            request.usesLanguageCorrection = false
-            request.usesCPUOnly = true // behind a locked screen iOS refuses the graphics chip
-            try? VNImageRequestHandler(data: small, orientation: CGImagePropertyOrientation(rawValue: UInt32(turn.rawValue)) ?? .up).perform([request])
-            let weight = (request.results ?? []).compactMap { $0.topCandidates(1).first }
-                .reduce(0.0) { $0 + ReadingTurn.weight($1.string, confidence: Double($1.confidence)) }
-            return (turn, weight)
-        })
-    }
-
-    private static func turned(_ data: Data, _ turn: ReadingTurn) -> Data? {
-        guard turn != .upright, let source = CGImageSourceCreateWithData(data as CFData, nil), let type = CGImageSourceGetType(source) else { return nil }
-        let result = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(result, type, 1, nil) else { return nil }
-        let options = [kCGImageDestinationOrientation: turn.rawValue] as CFDictionary
-        if CGImageDestinationCopyImageSource(destination, source, options, nil) { return result as Data }
-        // The note cannot be written into this file: drawn anew
-        guard let picture = UIImage(data: data)?.cgImage else { return nil }
-        let orientation: UIImage.Orientation = turn == .right ? .right : .left
-        let image = UIImage(cgImage: picture, scale: 1, orientation: orientation)
-        return drawn(image, CGRect(x: 0, y: 0, width: 1, height: 1), size: image.size)
     }
 
     /// For the line in the conversation: how large the picture came
@@ -85,7 +41,8 @@ enum ReadingPhoto {
         let page = cut(area, CGSize(width: (part.width * scale).rounded(), height: (part.height * scale).rounded()))
         let folds = found != nil && image.size.width * image.size.height >= foldPixels
             ? ReadingPlanner.foldParts(lines: lines, area: area, aspect: image.size.width / image.size.height) : []
-        return Prepared(page: page, fold: folds.map { cut($0, ReadingPlanner.foldSize) })
+        return Prepared(page: page, fold: folds.map { cut($0, ReadingPlanner.foldSize) },
+                        isCutOff: found != nil && ReadingPlanner.runsOut(lines: lines, area: area))
     }
 
     /// - Parameter part: of the picture, from 0 to 1; it fills the canvas, stretched if the shapes differ

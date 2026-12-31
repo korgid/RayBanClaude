@@ -69,7 +69,7 @@ final class ReadingArchive {
     func add(pictures: [Data]) {
         guard !pictures.isEmpty, openPart() != nil, let current = running else { return }
         running?.pictures += pictures.count
-        let files = pictures.indices.map { current.folder.appendingPathComponent(ReadingRecord.pictureName(current.pictures + $0 + 1, of: current.name)) }
+        let files = pictures.indices.map { current.folder.appendingPathComponent(ReadingRecord.pictureName(current.pictures + $0 + 1, of: current.name, picture: pictures[$0])) }
         let before = chain
         chain = Task {
             await before?.value

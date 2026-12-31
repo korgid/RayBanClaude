@@ -2593,7 +2593,10 @@ final class SessionViewModel: ObservableObject {
 
     /// The sound of the next pieces, while something else is being heard
     private func prepare(_ steps: ArraySlice<ReadingStep>) {
-        steps.prefix(Self.piecesAhead).forEach { speechManager.prepareToSay($0.spoken, pace: config.readingPace) }
+        steps.prefix(Self.piecesAhead).forEach { step in
+            if let lead = step.lead { speechManager.prepareToSay(lead, pace: config.readingPace.forPlaces) }
+            speechManager.prepareToSay(step.spoken, pace: config.readingPace)
+        }
     }
 
     private func sayHere(_ line: String) {
@@ -2791,6 +2794,7 @@ final class SessionViewModel: ObservableObject {
         if !ended.bookmark.isEmpty { bookmark = ended.bookmark }
         reading = nil
         dropPages()
+        forgetCut()
         speechManager.readsBook = false
         AppNotices.clearReading()
         speechManager.dropBriefs()
@@ -2943,13 +2947,22 @@ final class SessionViewModel: ObservableObject {
         var fold: [Data] = []
         // Of the largest file only: blurred pictures are smaller, and every enlargement costs
         let sharpest = photos.indices.max { photos[$0].count < photos[$1].count }
+        var isCutOff = true
         for (index, photo) in photos.enumerated() {
             let ready = await ReadingPhoto.prepared(photo, evensLight: config.readingEvensLight)
             prepared.append(ready.page)
+            isCutOff = isCutOff && ready.isCutOff
             if index == sharpest { fold = ready.fold }
         }
         if config.readingMode == .aloud {
             guard reading?.id == id else { return }
+            picturesNow = prepared
+            if isCutOff, !cutRetaken {
+                await retakeCut(id)
+                return
+            }
+            // The first one shows what the second may lack
+            prepared += cutPictures
             readingWork = .analyzing
             requestPages(prepared, fold: fold, coarse: coarse, known: known, for: id)
             await readOn(id)
@@ -2960,6 +2973,24 @@ final class SessionViewModel: ObservableObject {
         // A question about it, or "독서종료", without touching anything. A locked iPhone does not let the microphone be switched on
         guard readingGoesOn(id), config.autoListen, !callWatch.inProgress, UIApplication.shared.applicationState == .active else { return }
         listenWithChime(quietly: true)
+    }
+
+    /// The lower end of the page lies outside the picture (user, 2026-12-31: "그 결과 그들은 …" was never read, and the app went on as if
+    /// it had read everything). Said and taken once more; if that does not help, what is there is read and the rest is owned up to
+    private func retakeCut(_ id: UUID) async {
+        readingWork = nil
+        cutRetaken = true
+        cutPictures = picturesNow
+        rayBanManager.prepareForPhotos(sharp: triesSharp)
+        await closeRound(id, .unreadable, saying: tr(ReadingTrouble.bottomCut.english, ReadingTrouble.bottomCut.korean))
+        if readingWaitsUntil < Date() { reading?.hurry() }
+    }
+    private var cutRetaken = false
+    private var cutPictures: [Data] = []
+    private var picturesNow: [Data] = []
+    private func forgetCut() {
+        cutRetaken = false
+        cutPictures = []
     }
 
     /// Another level in the middle of it: the same pictures are asked about once more, for what has not been said yet
@@ -3001,7 +3032,7 @@ final class SessionViewModel: ObservableObject {
     /// Reading aloud: asks for the text; what arrives is put into `unread` line by line while `readOn` is already speaking
     private func requestPages(_ images: [Data], fold: [Data], coarse: Bool, known: [String], for id: UUID) {
         let last = reading?.lastSpoken ?? []
-        pageReader = PageReader(last: last, explained: known)
+        pageReader = PageReader(last: last, explained: known, refusesCut: !cutRetaken)
         placeChecked = false
         notesSaid = []
         heard = []
@@ -3023,7 +3054,7 @@ final class SessionViewModel: ObservableObject {
                                                          apiKey: self.config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokensAloud) { [weak self] text in
                     guard let self, !Task.isCancelled else { return }
                     self.gotPages(self.pageReader?.take(text) ?? [])
-                    if self.pageReader?.isBlurred == true {
+                    if self.pageReader?.isBlurred == true || self.pageReader?.isCut == true {
                         // The rest would be no better and costs time and money
                         self.pageRequest?.cancel()
                         self.pageRequest = nil
@@ -3098,7 +3129,7 @@ final class SessionViewModel: ObservableObject {
                 await askReader(.rightPage, for: id)
                 return
             }
-            speechManager.prepareToSay(step.spoken, pace: config.readingPace)
+            prepare([step])
             let next = steps.dropFirst().prefix { $0.piece != .nextPage }
             if unread.contains(.nextPage), next.count < Self.piecesAhead { speechManager.prepareToSay(askLine(.rightPage, again: false)) }
             prepare(next)
@@ -3144,7 +3175,18 @@ final class SessionViewModel: ObservableObject {
 
     /// A piece of the book: at the speed chosen, with a longer pause where a paragraph or an explanation begins
     private func sayPiece(_ step: ReadingStep) async -> (pace: ReadingPace, pause: TimeInterval) {
-        let pause = step.piece.pause(after: pageRead.last?.piece, pace: config.readingPace)
+        var pause = step.piece.pause(after: pageRead.last?.piece, pace: config.readingPace)
+        if let lead = step.lead {
+            // The place, slowly; then the eyes look for it in the book before the explanation comes (user, 2026-12-31: too fast)
+            let search = config.readingPlaceRest.seconds
+            await pauseReading(max(pause, search * ReadingPlaceRest.beforeShare))
+            guard let id = reading?.id, readingGoesOn(id) else { return (config.readingPace, pause) }
+            let slow = config.readingPace.forPlaces
+            await sayAndWait(lead, patient: true, pace: slow)
+            guard readingGoesOn(id), !hasMoved else { return (config.readingPace, pause) }
+            if !heard.contains(step.piece.shown) { keep(lead, pace: slow, pause: max(pause, search * ReadingPlaceRest.beforeShare)) }
+            pause = search
+        }
         await pauseReading(pause)
         // It may have been changed, or the reading called away, during the pause
         let pace = config.readingPace
@@ -3495,6 +3537,7 @@ final class SessionViewModel: ObservableObject {
     func analyzePage() {
         guard let session = reading else { toggleReading(); return }
         guard !takesPictures else { return }
+        forgetCut()
         speechManager.dropBriefs()
         hasMoved = true
         dropPages()
@@ -3532,6 +3575,12 @@ final class SessionViewModel: ObservableObject {
             noteReadText()
             guard readingGoesOn(id) else { return }
             ReadingArchive.shared.closePart()
+            forgetCut()
+            if !reader.cutPages.isEmpty {
+                let side = reader.cutPages.count > 1 ? "두 쪽" : reader.cutPages.contains(.left) ? "왼쪽 쪽" : "오른쪽 쪽"
+                await sayReading(tr("The lower end of the page is not on the picture, so I read only what is there. Bend your head a little and say “take it again” to hear the rest.",
+                                    "\(side) 아래는 사진에 없어서 보이는 데까지만 읽었어요. 고개를 조금 더 숙이고 “다시 찍어 줘”라고 하시면 다시 읽을게요."))
+            }
             if reader.gaps > 0 {
                 let line = tr("I left out \(reader.gaps) blurred place(s).", "흐려서 건너뛴 곳이 \(reader.gaps)군데 있어요.")
                 if reader.gaps >= Self.manyGaps { await sayReading(line) } else { transcript.append(TranscriptMessage(role: .system, text: "📖 \(line)")) }
@@ -3541,6 +3590,8 @@ final class SessionViewModel: ObservableObject {
             await closeRound(id, .samePage, saying: nil)
             againPages = reader.numbers
             await askReader(.readAgain, for: id)
+        case .unreadable where reader.isCut:
+            await retakeCut(id)
         case .unreadable where reader.trouble != nil:
             if reader.isBlurred { transcript.append(TranscriptMessage(role: .system, text: tr("📸 Too blurred: less than 90 % legible, so nothing was read.", "📸 사진이 흐려서 90%를 못 넘겨 읽지 않았어요."))) }
             await closeRound(id, .unreadable, saying: reader.trouble.map { tr($0.english, $0.korean) })
@@ -3620,7 +3671,6 @@ final class SessionViewModel: ObservableObject {
         }
         shutterSounded = false
         var photos: [Data] = []
-        var isTurned = false
         let isSharpTried = triesSharp
         if isSharpTried {
             let isCompressed = config.readingCompresses || readingCamera.compressesMore
@@ -3635,12 +3685,6 @@ final class SessionViewModel: ObservableObject {
                 readingCamera.arrived(after: rayBanManager.sharpSeconds)
                 readingWork = .preparing
                 shutterSounded = false
-                for (index, photo) in photos.enumerated() {
-                    guard let upright = await ReadingPhoto.upright(photo, known: readingCamera.turn) else { continue }
-                    photos[index] = upright.picture
-                    isTurned = isTurned || upright.turn != .upright
-                    if upright.sure { readingCamera.learned(upright.turn) }
-                }
             }
         }
         let isSmall = photos.isEmpty
@@ -3673,10 +3717,9 @@ final class SessionViewModel: ObservableObject {
             let receiving = Int((isSmall ? Date().timeIntervalSince(shot) : rayBanManager.sharpSeconds).rounded())
             let whole = Int(Date().timeIntervalSince(begun).rounded())
             let waking = isSmall ? "" : rayBanManager.wakingSeconds.map { ", 카메라 켜기 \(Int($0.camera.rounded()))초 + 사진 기능 \(Int($0.sharp.rounded()))초" } ?? ""
-            let turned = isTurned ? tr(", turned upright", ", 옆으로 누운 사진을 세움") : ""
             let bytes = photos.reduce(0) { $0 + $1.count } / 1000
-            transcript.append(TranscriptMessage(role: .system, text: tr("📸 \(photos.count) picture(s) of the book (\(sizes), \(bytes) KB, received in \(receiving) s, \(whole) s altogether\(turned))",
-                                                                        "📸 책 사진 \(photos.count)장 (\(sizes), \(bytes)KB, 받기 \(receiving)초, 모두 \(whole)초\(waking)\(turned))")))
+            transcript.append(TranscriptMessage(role: .system, text: tr("📸 \(photos.count) picture(s) of the book (\(sizes), \(bytes) KB, received in \(receiving) s, \(whole) s altogether)",
+                                                                        "📸 책 사진 \(photos.count)장 (\(sizes), \(bytes)KB, 받기 \(receiving)초, 모두 \(whole)초\(waking))")))
             if config.readingKeeps, config.readingKeepsPictures { ReadingArchive.shared.add(pictures: photos) }
         }
         return photos
@@ -3685,7 +3728,6 @@ final class SessionViewModel: ObservableObject {
     /// Books the round; after the same trouble three times in a row the reading ends and says why
     private func closeRound(_ id: UUID, _ outcome: ReadingSession.Outcome, saying line: String?) async {
         guard reading?.id == id else { return }
-        if outcome == .unreadable { readingCamera.forgetTurn() }
         guard let ending = reading?.finishRound(outcome, at: Date()) else {
             if let line { await sayReading(line) }
             return

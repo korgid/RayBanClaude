@@ -301,6 +301,11 @@ struct SettingsView: View {
             Picker(tr("Reading speed", "읽는 속도"), selection: $viewModel.config.readingSpeed) {
                 ForEach(ReadingSpeed.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
             }
+            if viewModel.config.readingStyle == .aloudAfterPage {
+                Picker(tr("Pause after naming the place", "위치를 말한 뒤 쉬기"), selection: $viewModel.config.readingPlaceRest) {
+                    ForEach(ReadingPlaceRest.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
+                }
+            }
             Picker(tr("Pause between sentences", "문장 사이 쉬기"), selection: $viewModel.config.readingGap) {
                 ForEach(ReadingGap.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
             }

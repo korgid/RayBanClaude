@@ -156,6 +156,9 @@ struct ReadingPlace: Equatable {
         return "\(Self.ordinal(paragraph)) 문단" + (sentence.map { " \(Self.ordinal($0)) 문장" } ?? "")
     }
 
+    /// A comma, so that paragraph and sentence are heard apart
+    var spokenSlowly: String { spoken.replacingOccurrences(of: "문단 ", with: "문단, ") }
+
     var written: String { (page.map { $0 == .left ? "왼쪽 " : "오른쪽 " } ?? "") + spoken }
 }
 
@@ -170,12 +173,11 @@ struct ReadingNote: Equatable {
 
     /// Said after the page: with the place, so that it is found by ear alone
     /// - Parameter last: the place named before; the same sentence is not described twice
-    func spokenLater(after last: ReadingPlace?) -> String {
-        guard let place else { return spoken }
-        let there = place == last && place.sentence != nil ? "같은 문장" : place.spoken
-        return kind == .word
-            ? "\(there)의 ‘\(term)’\(ReadingPlanner.endsInConsonant(term) ? "은" : "는"), \(explanation)"
-            : "\(there), “\(term)”라고 시작하는 문장은요, \(explanation)"
+    /// - Returns: nil when the place is not known. What follows after the pause is the explanation alone
+    func lead(after last: ReadingPlace?) -> String? {
+        guard let place else { return nil }
+        let there = place == last && place.sentence != nil ? "같은 문장" : place.spokenSlowly
+        return kind == .word ? "\(there), \(term)." : "\(there), “\(term)”로 시작하는 문장이에요."
     }
 
     /// For the note that is kept
@@ -526,6 +528,8 @@ enum ReadingPlanner {
     /// it were printed there, so what is not legible is marked and never filled in.
     static func aloudInstructions(level: ReadingLevel, notes: ReadingNotes = .between) -> String {
         let bare = notes == .none ? "\n- This time without explanations: never write a W or S line." : ""
+        // Explained at once = the footnote at once; otherwise the text of the page is not interrupted
+        let footnotes = notes == .between ? "directly after the T line that carries its number (behind the W and S lines of that T line)" : "after the last T line of their page"
         return """
         You are the eyes of someone who cannot read small print well. You get one or more photos of their own open book, taken by \
         their glasses. Write out the running text of the pages, so that it can be read aloud to them, and explain in between \
@@ -533,10 +537,12 @@ enum ReadingPlanner {
 
         Answer line by line in reading order (left page, then right page), nothing else, no numbering and no Markdown:
         N|118|119: always the very first line, the page numbers printed on the left and the right page, ? for one that you cannot see; N|118 when only one page is open
+        C|left, C|right or C|both: right behind it, only when the running text of that page goes on below the lower edge and no photo shows its end
         P|left or P|right, a line of its own before the first text of each page when two pages are open
         T|text of the book: one or two whole sentences, the very first T line just one
         BT|the same, for the first sentences of a new paragraph; a paragraph that began on the page before starts with T
         HT|a heading, a line of its own
+        F|1|a footnote, with its number or mark in front
         V|only for a page without running text: one short Korean sentence ending in ~요 that says what is there, 빈 쪽이에요. for an empty one
         W|a difficult word of the T line directly before, in its dictionary form|explanation
         S|the first three to six words of a hard sentence of the T line directly before|explanation
@@ -544,7 +550,11 @@ enum ReadingPlanner {
         The text (T):
         - Word for word as printed: no summary, no correction, no modernizing, no comment. Printed lines are joined; a word divided \
         at the end of a line is written as one word. A sentence that goes on across the two pages is written as one, on the left page.
-        - Leave out page numbers, running titles, notes in the margin, footnotes and their little numbers. A chapter heading is a line of its own.
+        - A page that is cut off at the lower edge (C line): write what can be seen, also the beginning of its last sentence, and never join \
+        it to the other page as if nothing were missing.
+        - Leave out page numbers, running titles and the little footnote numbers inside the text. A chapter heading is an HT line of its own. \
+        So is a short heading printed in the margin; it comes directly before the paragraph it stands beside.
+        - Footnotes are read, too, word for word, one F line each, \(footnotes).
         - Several photos usually show the same pages: use them together, a letter blurred on one may be clear on another, and write every page once.
         - Completeness counts: the listener wants every sentence of both pages, from the first line to the last. Go through the page line \
         by line and leave no line out because it is small, blurred, slanted or in a shadow.
@@ -736,6 +746,14 @@ enum ReadingPlanner {
         return area.width * area.height < wholePicture ? area : nil
     }
 
+    /// Text of the book reaches the lower edge of the picture: the page goes on where nobody sees it. A page that ends
+    /// on the picture has its margin there
+    static func runsOut(lines: [CGRect], area: CGRect) -> Bool {
+        lines.contains { $0.maxY >= lowerEdge && $0.width >= shortestLine && $0.intersects(area) }
+    }
+    private static let lowerEdge = 0.985
+    private static let shortestLine = 0.04
+
     /// The fold between two open pages. The paper bends away there, so the ends of the lines are only a few dots wide; sent once
     /// more, stretched sideways, they can be read (measured on the user's own picture, 2026-12-31). Upper and lower half
     /// apart, because the fold is rarely upright on the picture.
@@ -864,6 +882,8 @@ enum ReadingPiece: Equatable {
 struct ReadingStep: Equatable {
     let piece: ReadingPiece
     let spoken: String
+    /// Where it stands in the book, said slowly in front of it and followed by a pause for looking there
+    var lead: String?
 
     /// What is to be said until the end of the page, in this order
     /// - Parameters:
@@ -881,7 +901,8 @@ struct ReadingStep: Equatable {
         let notes = page.compactMap { piece -> ReadingStep? in
             guard case .note(let note, _) = piece else { return nil }
             defer { last = note.place }
-            return ReadingStep(piece: piece, spoken: note.spokenLater(after: last))
+            let lead = note.lead(after: last)
+            return ReadingStep(piece: piece, spoken: lead == nil ? note.spoken : note.explanation, lead: lead)
         }
         return text + notes + end
     }
@@ -933,11 +954,17 @@ struct PageReader {
     /// The page numbers, known before the first sentence
     private(set) var numbers: [Int] = []
     var trouble: ReadingTrouble? { isBlurred ? .blurred : ReadingTrouble.named(in: everything) }
+    /// Pages whose lower end no picture shows
+    private(set) var cutPages: [ReadingPlace.Page] = []
+    /// … and nothing was read because of it
+    private(set) var isCut = false
+    private let refusesCut: Bool
     /// The answer broke off (network): the page is not over yet
     private(set) var isBroken = false
     /// The last words of the pages when the sentence goes on overleaf: it is heard once more as a whole there
     var openEnd: String? {
-        guard !isBroken, let last = ReadingPlanner.sentences(lastLine).last, !last.contains("…"), last.count <= Self.longestEnd,
+        // Cut off by the picture, it does not go on overleaf but below the edge
+        guard !isBroken, cutPages.allSatisfy({ $0 == .left }), let last = ReadingPlanner.sentences(lastLine).last, !last.contains("…"), last.count <= Self.longestEnd,
               let end = last.last(where: { !"\"'”’)]」』".contains($0) }), !".!?。:".contains(end) else { return nil }
         return last
     }
@@ -967,7 +994,9 @@ struct PageReader {
     /// - Parameters:
     ///   - last: sentences read aloud before; the same page once more is not read twice
     ///   - explained: words and sentences explained before
-    init(last: [String], explained: [String]) {
+    ///   - refusesCut: a page that runs out of the picture is not read; a new picture is taken first
+    init(last: [String], explained: [String], refusesCut: Bool = false) {
+        self.refusesCut = refusesCut
         known = Set(last.map(ReadingPlanner.compact).filter { $0.count >= Self.sureLetters })
         self.explained = Set(explained.map(ReadingPlanner.compact))
     }
@@ -983,7 +1012,7 @@ struct PageReader {
 
     private mutating func released(_ new: [ReadingPiece], atEnd: Bool) -> [ReadingPiece] {
         guard !isReleased else { return new }
-        guard !isBlurred else { return [] }
+        guard !isBlurred, !isCut else { return [] }
         held += new
         let missing = gaps * Self.lettersInGap
         guard gaps == 0 ? !held.isEmpty : atEnd || letters + missing >= Self.lettersToJudge else { return [] }
@@ -1006,7 +1035,7 @@ struct PageReader {
     }
 
     var outcome: Outcome {
-        if isBlurred { return .unreadable }
+        if isBlurred || isCut { return .unreadable }
         if pieces > 0 { return .pages }
         if gaps > 0 { return .unreadable }
         if repeated { return .nothingNew }
@@ -1029,6 +1058,13 @@ struct PageReader {
             return []
         }
         let parts = line.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        if parts.count == 2, parts[0].uppercased() == "C" {
+            let side = parts[1].lowercased()
+            cutPages = side.hasPrefix("left") ? [.left] : side.hasPrefix("right") ? [.right] : side.hasPrefix("both") ? [.left, .right] : []
+            isCut = refusesCut && pieces == 0 && !cutPages.isEmpty
+            return []
+        }
+        if parts.count == 2, parts[0].uppercased() == "F" { return footnote(parts[1]) }
         if parts.count == 2, parts[0].uppercased() == "V", !parts[1].isEmpty {
             // Not a sentence of the book: neither compared nor counted
             pieces += 1
@@ -1068,6 +1104,23 @@ struct PageReader {
         pieces += found.count
         defer { turnsPage = false }
         return turnsPage ? [.nextPage] + found : found
+    }
+
+    /// "1|아라곤 왕국의 …". Its sentences are not counted, and the text goes on behind it as if it were not there
+    private mutating func footnote(_ line: String) -> [ReadingPiece] {
+        let parts = line.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        let text = Self.withoutMarks(parts.last ?? "")
+        guard !ReadingPlanner.compact(text).isEmpty else { return [] }
+        gaps += line.components(separatedBy: ReadingPlanner.unreadMark).count - 1
+        letters += ReadingPlanner.compact(text).count
+        let number = parts.count == 2 ? Int(parts[0].filter(\.isNumber)) : nil
+        let title = number.map { "각주 \($0)번. " } ?? "각주예요. "
+        let sentences = ReadingPlanner.sentences(text).filter { !known.contains(ReadingPlanner.compact($0)) }
+        guard !sentences.isEmpty else { return [] }
+        let found = Self.joined(sentences).enumerated().map { ReadingPiece.text(($0.offset == 0 ? title : "") + $0.element, opens: $0.offset == 0) }
+        pieces += found.count
+        defer { turnsPage = false }
+        return (turnsPage ? [.nextPage] : []) + found
     }
 
     /// Every printed sentence counts, also one that is not read out
@@ -1187,9 +1240,6 @@ struct ReadingCamera: Codable, Equatable {
     /// The last one took long: the next ones are compressed more
     private(set) var isSlow = false
 
-    /// How the sharp pictures have to be turned; nil until it was seen clearly once
-    private(set) var turn: ReadingTurn?
-
     static let missesAllowed = 2
     /// Longer than this is slow
     static let slow: TimeInterval = 8
@@ -1210,38 +1260,6 @@ struct ReadingCamera: Codable, Equatable {
         if seconds > Self.slow { isSlow = true }
     }
     mutating func missed() { misses += 1 }
-    mutating func learned(_ turn: ReadingTurn) { self.turn = turn }
-    /// Nothing could be read: perhaps it was turned the wrong way, so the next picture is looked at anew
-    mutating func forgetTurn() { turn = nil }
-}
-
-/// The sharp pictures arrive lying on their side and without a note about it (seen on the user's iPhone, 2026-12-31:
-/// 4032×3024, while the small ones are upright). The raw values are those of the EXIF orientation
-enum ReadingTurn: Int, Codable, CaseIterable {
-    case upright = 1, right = 6, left = 8
-
-    /// What to do while nothing is known: the way most cameras lie
-    static let usual = ReadingTurn.right
-
-    /// The glasses always take pictures higher than wide
-    static func isNeeded(width: Double, height: Double) -> Bool { width > height }
-
-    /// - Parameter legible: Korean letters recognized each way, weighed by how sure the recognition was
-    /// - Returns: nil when none is clearly the best
-    static func best(_ legible: [ReadingTurn: Double]) -> ReadingTurn? {
-        let ranked = legible.sorted { $0.value > $1.value }
-        guard let first = ranked.first, first.value >= enough else { return nil }
-        guard ranked.count > 1 else { return first.key }
-        return first.value >= ranked[1].value * clearly ? first.key : nil
-    }
-
-    private static let enough = 20.0
-    private static let clearly = 1.5
-
-    /// Syllables only: upside down print is taken for signs and Latin letters
-    static func weight(_ text: String, confidence: Double) -> Double {
-        Double(text.unicodeScalars.filter { ("가"..."힣").contains($0) }.count) * confidence
-    }
 }
 
 /// What happens between the shutter and the first sentence. Without a word about it nobody knows whether the app is still
@@ -1352,6 +1370,33 @@ struct ReadingPace: Hashable {
     var rest: TimeInterval { gap.seconds / Double(rate) }
     /// On top of it, before a paragraph and around an explanation
     var longRest: TimeInterval { rest * 1.25 }
+
+    /// Two steps slower: for the place of an explanation, which is looked for in the book meanwhile
+    var forPlaces: ReadingPace {
+        let slower = speed.changed(by: .slower) ?? speed
+        return ReadingPace(speed: slower.changed(by: .slower) ?? slower, gap: gap)
+    }
+}
+
+/// Time for finding a place in the book before its explanation begins (user, 2026-12-31: "위치 설명이 너무 빨라")
+enum ReadingPlaceRest: String, Codable, CaseIterable, Identifiable {
+    case short, medium, long, longest
+
+    var id: String { rawValue }
+    var seconds: TimeInterval {
+        switch self {
+        case .short: return 0.8
+        case .medium: return 1.5
+        case .long: return 2.5
+        case .longest: return 4
+        }
+    }
+    /// The same between an explanation and the next place, a little shorter
+    static let beforeShare = 0.7
+
+    var korean: String { "\(Self.number(seconds))초" }
+    var english: String { "\(Self.number(seconds)) s" }
+    private static func number(_ seconds: TimeInterval) -> String { seconds == seconds.rounded() ? "\(Int(seconds))" : "\(seconds)" }
 }
 
 /// One reading: when the next pictures are due, what was explained, and when it is over

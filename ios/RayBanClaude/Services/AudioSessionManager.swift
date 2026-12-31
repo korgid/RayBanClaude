@@ -22,6 +22,16 @@ final class AudioSessionManager {
 
     /// Listening goes on while KakaoNavi, KakaoMap or YouTube plays. Takes effect with the next `configureForVoiceChat()`
     var beside = false
+    /// Reading aloud: the iPhone's own microphone runs from the start to the end, because iOS lets no app switch it on behind a
+    /// locked screen, and the user is asked after every page. The glasses' microphone stays free for "Hey Meta".
+    var hearsReader: Bool { beside && readerMic }
+    private var readerMic = false
+
+    func hearReader() {
+        leaveQuiet()
+        beside = true
+        readerMic = true
+    }
 
     private init() {
         setupNotifications()
@@ -331,6 +341,7 @@ final class AudioSessionManager {
     func deactivate(resumeOthers: Bool = true) {
         sessionActive = false
         beside = false
+        readerMic = false
         leaveQuiet()
         try? AVAudioSession.sharedInstance().setActive(false, options: resumeOthers ? .notifyOthersOnDeactivation : [])
     }
@@ -368,7 +379,7 @@ final class AudioSessionManager {
         case .ended:
             let optionsRaw = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             // A meeting goes on in any case: the other app is done, and nobody would switch the listening on again
-            if meetingMic || quiet || AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume) {
+            if meetingMic || quiet || hearsReader || AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume) {
                 // Only if the app still holds the audio. After a call it used to be switched on again although the
                 // conversation was over – the car then showed a phone call that did not exist
                 if sessionActive { try? configureForVoiceChat() }

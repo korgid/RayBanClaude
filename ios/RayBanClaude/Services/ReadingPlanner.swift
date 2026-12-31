@@ -7,8 +7,10 @@ import CoreGraphics // CGRect's own functions; on Linux Foundation brings them
 // explained aloud. Judgement only, without camera or sound: checked before every build (ios/Checks/Reading).
 
 /// Whose words the explanations use, and for whom a word counts as difficult
+/// Finer than school types (user, 2026-12-31). The raw values "elementary", "middle", "high" and "adult" were stored before
+/// that and keep their meaning: the middle of what they stood for.
 enum ReadingLevel: String, Codable, CaseIterable, Identifiable {
-    case elementary, middle, high, adult
+    case elementaryLower, elementary, middle1, middle, middle3, high1, high, high3, university, adult, wellRead
 
     var id: String { rawValue }
 
@@ -16,30 +18,61 @@ enum ReadingLevel: String, Codable, CaseIterable, Identifiable {
 
     var korean: String {
         switch self {
-        case .elementary: return "초등학생"
-        case .middle: return "중학생"
-        case .high: return "고등학생"
-        case .adult: return "성인"
+        case .elementaryLower: return "초등학교 저학년"
+        case .elementary: return "초등학교 고학년"
+        case .middle1: return "중학교 1학년"
+        case .middle: return "중학교 2학년"
+        case .middle3: return "중학교 3학년"
+        case .high1: return "고등학교 1학년"
+        case .high: return "고등학교 2학년"
+        case .high3: return "고등학교 3학년"
+        case .university: return "대학생"
+        case .adult: return "일반 성인"
+        case .wellRead: return "책을 많이 읽는 성인"
         }
     }
 
     var english: String {
         switch self {
-        case .elementary: return "Elementary school"
-        case .middle: return "Middle school"
-        case .high: return "High school"
+        case .elementaryLower: return "Elementary school, years 1-3"
+        case .elementary: return "Elementary school, years 4-6"
+        case .middle1: return "Middle school, year 1"
+        case .middle: return "Middle school, year 2"
+        case .middle3: return "Middle school, year 3"
+        case .high1: return "High school, year 1"
+        case .high: return "High school, year 2"
+        case .high3: return "High school, year 3"
+        case .university: return "University student"
         case .adult: return "Adult"
+        case .wellRead: return "Well-read adult"
         }
     }
 
     fileprivate var reader: String {
         switch self {
-        case .elementary: return "a Korean elementary school pupil (about 11 years old)"
-        case .middle: return "a Korean middle school pupil (about 14 years old)"
-        case .high: return "a Korean high school pupil (about 17 years old)"
+        case .elementaryLower: return "a Korean elementary school pupil in the lower years (about 8 years old, everyday words only)"
+        case .elementary: return "a Korean elementary school pupil in the upper years (about 11 years old)"
+        case .middle1: return "a Korean middle school pupil in the first year (about 12 years old, just out of elementary school)"
+        case .middle: return "a Korean middle school pupil in the second year (about 13 years old)"
+        case .middle3: return "a Korean middle school pupil in the third year (about 14 years old, knows common Sino-Korean words)"
+        case .high1: return "a Korean high school pupil in the first year (about 15 years old)"
+        case .high: return "a Korean high school pupil in the second year (about 16 years old, used to non-fiction and literature from school)"
+        case .high3: return "a Korean high school pupil in the third year (about 17 years old, prepared for the reading part of the university entrance exam)"
+        case .university: return "a Korean university student outside their own subject"
         case .adult: return "an educated Korean adult without special knowledge of the book's field"
+        case .wellRead: return "a Korean adult who reads a lot: only rare words, technical terms, allusions and background knowledge are difficult"
         }
     }
+
+    /// As they are said, without spaces
+    fileprivate static let spoken: [(words: String, level: ReadingLevel)] = [
+        ("초등학교저학년|초등저학년|초등학생저학년|저학년", .elementaryLower), ("초등학교고학년|초등고학년|초등학생고학년|고학년|초등학생|초등학교|초등", .elementary),
+        ("중학교1학년|중학생1학년|중1|중학교일학년|중일", .middle1), ("중학교2학년|중학생2학년|중2|중학교이학년|중이|중학생|중학교|중등", .middle),
+        ("중학교3학년|중학생3학년|중3|중학교삼학년|중삼", .middle3),
+        ("고등학교1학년|고등학생1학년|고1|고등학교일학년|고일", .high1), ("고등학교2학년|고등학생2학년|고2|고등학교이학년|고이|고등학생|고등학교|고등", .high),
+        ("고등학교3학년|고등학생3학년|고3|고등학교삼학년|고삼", .high3),
+        ("대학생|대학교", .university), ("책을많이읽는성인|전문가", .wellRead), ("일반성인|일반인|성인|어른", .adult),
+    ]
 }
 
 /// What happens with the pages (user, 2026-12-31: choose between the two)
@@ -108,9 +141,41 @@ enum ReadingPlanner {
         return words.contains("설명") ? .explain : .aloud
     }
 
-    /// Reading aloud, after "책장을 넘겨 주세요": "넘겼어요", "다음", "계속 읽어 줘" (example: 다음쪽읽어줘, https://regex101.com)
-    static func hasTurnedPage(_ text: String) -> Bool {
-        matches(compact(text), "^(네|응|예|자|이제)?(다)?(넘겼어|넘겼습니다|넘겼다|다음|다음쪽|다음장|다음페이지|계속|계속해|됐어)(읽어|읽어줘|해줘)?(요)?$")
+    /// What the user answers to "오른쪽을 읽을까요?" and "책을 넘길게요"
+    enum Reply: Equatable { case yes, no, wait, again }
+
+    /// The recognition sometimes writes a noise in front of a short word as "그" (measured, 2026-12-31: "그 응?")
+    private static let noise = "^(그|어|음|아)?"
+    /// (example: 네넘겼어요, https://regex101.com)
+    private static let yesPattern = noise + "((네|넵|넹|예|옙|응|엉|어|내|4|그래|좋아|오케이|ok|okay|yes|자|이제|다|됐어|됐다|어서|빨리|계속|다음|다음쪽|다음장|다음페이지|오른쪽|오른쪽도|넘겨|넘겼어|넘겼습니다|넘겼다|넘어가|읽어|읽어줘|읽어주세요|읽자|찍어|찍어줘|찍어도돼|해|해줘|준비됐어|준비완료)(요)?){1,4}$"
+    /// Not alone "아": the beginning of anything (example: 아니그만할래, https://regex101.com)
+    private static let noPattern = noise + "(아니|아니야|아냐|아뇨|아니오|안돼|안해|안읽어|됐고|싫어|노|no|그만|그만해|그만해줘|그만할래|그만할게|그만읽어|꺼|꺼줘|끝|끝내|끝내줘|종료|종료해|종료해줘|중지|멈춰|나중에|나중에할게|여기까지|여기까지만|오늘은여기까지){1,3}(요|만)?$"
+    /// (example: 잠깐만기다려줘, https://regex101.com)
+    private static let waitPatternReply = noise + "(아직|아직이야|잠깐|잠깐만|잠시만|잠시|기다려|기다려줘|기다려봐|조금만|조금만기다려줘|좀만){1,3}(요)?$"
+    /// (example: 다시읽어줘, https://regex101.com)
+    private static let againPattern = noise + "((이쪽|방금|방금거|방금읽은거|방금읽은쪽|못들었어|못들었어요|놓쳤어|놓쳤어요)?(한번더|다시|다시한번)(읽어|읽어줘|들려줘|말해줘|해줘)?|못들었어|놓쳤어)(요)?$"
+
+    /// nil: something else (a question, another command) or not understood
+    static func reply(_ text: String) -> Reply? {
+        let words = compact(text)
+        if matches(words, againPattern) { return .again }
+        if matches(words, waitPatternReply) { return .wait }
+        if matches(words, noPattern) { return .no }
+        return matches(words, yesPattern) ? .yes : nil
+    }
+
+    /// Too short for a question or a command: probably an answer that was not understood
+    static func isUnclear(_ text: String) -> Bool { compact(text).count < unclearLetters }
+    private static let unclearLetters = 5
+
+    /// "설명 수준 고1로 바꿔 줘", "중학교 3학년 수준으로 설명해 줘"
+    static func level(askedBy text: String) -> ReadingLevel? {
+        let words = compact(text)
+        return ReadingLevel.spoken.first { entry in
+            // (examples: 설명수준고1로바꿔줘 and 중3수준으로설명해줘, https://regex101.com)
+            matches(words, "^(민자야)?(독서|책|이제)?(설명)?(수준|눈높이)(을|를|은)?(\(entry.words))(수준)?(으로|로)?(바꿔|바꿔줘|바꿀게|변경해|변경해줘|해|해줘|맞춰|맞춰줘|설정해|설정해줘)?(요)?$")
+                || matches(words, "^(민자야)?(이제)?(\(entry.words))(수준|눈높이)(으로|에맞춰|에맞춰서|에맞게|로)(설명해|설명해줘|바꿔|바꿔줘|해|해줘|읽어줘)(요)?$")
+        }?.level
     }
 
     private static func matches(_ words: String, _ pattern: String) -> Bool {
@@ -132,6 +197,7 @@ enum ReadingPlanner {
     static let standardMinutes = 5
     static let photoChoices = [1, 2, 3]
     static let standardPhotos = 2
+    static let standardPhotosAloud = 1
 
     /// Reading aloud: seconds to open the book or to turn the page, before a picture is taken (user, 2026-12-31: adjustable)
     static let waitChoices = [3, 5, 7, 10, 15, 20, 30, 45, 60]
@@ -174,7 +240,7 @@ enum ReadingPlanner {
     }
 
     static func offeredMinutes(_ stored: Int?) -> Int { stored.flatMap { minuteChoices.contains($0) ? $0 : nil } ?? standardMinutes }
-    static func offeredPhotos(_ stored: Int?) -> Int { stored.flatMap { photoChoices.contains($0) ? $0 : nil } ?? standardPhotos }
+    static func offeredPhotos(_ stored: Int?, standard: Int = standardPhotos) -> Int { stored.flatMap { photoChoices.contains($0) ? $0 : nil } ?? standard }
 
     /// Reads small print well / costs about a twentieth of it
     static func model(careful: Bool) -> String { careful ? "claude-sonnet-5-6" : "claude-haiku-5-5" }
@@ -225,13 +291,14 @@ enum ReadingPlanner {
         what \(level.reader) would not understand.
 
         Answer line by line in reading order (left page, then right page), nothing else, no numbering and no Markdown:
-        T|text of the book: one to three whole sentences
+        P|left or P|right, a line of its own before the first text of each page when two pages are open
+        T|text of the book: one or two whole sentences, the very first T line just one
         W|a difficult word of the T line directly before, in its dictionary form|explanation
         S|the first three to six words of a hard sentence of the T line directly before|explanation
 
         The text (T):
         - Word for word as printed: no summary, no correction, no modernizing, no comment. Printed lines are joined; a word divided \
-        at the end of a line is written as one word. A sentence that goes on across the two pages is written as one.
+        at the end of a line is written as one word. A sentence that goes on across the two pages is written as one, on the left page.
         - Leave out page numbers, running titles, notes in the margin, footnotes and their little numbers. A chapter heading is a line of its own.
         - Several photos usually show the same pages: use them together, a letter blurred on one may be clear on another, and write every page once.
         - Never guess. For a word or passage that you cannot really read write \(unreadMark), once for each place. A likely word is not a \
@@ -434,12 +501,15 @@ enum ReadingPlanner {
 
 /// What is said while a page is read aloud
 enum ReadingPiece: Equatable {
+    /// The left page is over: nothing is said, the user is asked first (user, 2026-12-31: after every page)
+    case nextPage
     case text(String)
     /// - Parameter opens: the first one after the text; the ear has to know that the book does not say this
     case note(ReadingNote, opens: Bool)
 
     var spoken: String {
         switch self {
+        case .nextPage: return ""
         case .text(let text): return text
         case .note(let note, let opens): return (opens ? "설명이에요. " : "") + note.spoken
         }
@@ -447,6 +517,7 @@ enum ReadingPiece: Equatable {
 
     var shown: String {
         switch self {
+        case .nextPage: return ""
         case .text(let text): return text
         case .note(let note, _): return "💡 " + note.shown
         }
@@ -464,6 +535,8 @@ struct PageReader {
     private var pieces = 0
     private var repeated = false
     private var afterText = false
+    /// The right page begins, but nothing of it has been said yet
+    private var turnsPage = false
     /// Places that could not be read
     private(set) var gaps = 0
     private(set) var notes: [ReadingNote] = []
@@ -510,6 +583,11 @@ struct PageReader {
             return [.note(note, opens: afterText)]
         }
         let parts = line.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        if parts.count == 2, parts[0].uppercased().hasSuffix("P"), parts[0].count <= Self.longestMark {
+            // Asked only between two pages that are both read: nothing said yet, or nothing to come, is no page
+            turnsPage = parts[1].lowercased().hasPrefix("right") && pieces > 0
+            return []
+        }
         guard parts.count == 2, parts[0].uppercased().hasSuffix("T"), parts[0].count <= Self.longestMark else { return [] }
         let sentences = ReadingPlanner.sentences(parts[1])
         let fresh = sentences.filter { !known.contains(ReadingPlanner.compact($0)) }
@@ -525,7 +603,8 @@ struct PageReader {
         afterText = true
         let found = Self.joined(clear.map(Self.withoutMarks)).map { ReadingPiece.text($0) }
         pieces += found.count
-        return found
+        defer { turnsPage = false }
+        return turnsPage ? [.nextPage] + found : found
     }
 
     /// The text line before was left out
@@ -628,6 +707,7 @@ struct ReadingSession: Equatable {
     func isDue(at now: Date, minutes: Int, mode: ReadingMode = .explain, wait: Int = ReadingPlanner.standardWait) -> Bool {
         guard !isPaused else { return false }
         if mode == .aloud {
+            guard question == nil else { return false } // the user decides when it goes on
             guard let lastEnd else { return false } // the start line or a page is still being said
             let longer = Double(wait) * pow(Self.patience, Double(max(quietRounds, failures?.count ?? 0)))
             return now.timeIntervalSince(lastEnd) >= min(longer, max(Double(wait), Self.longestWait))
@@ -689,6 +769,34 @@ struct ReadingSession: Equatable {
     mutating func spoke(_ piece: String) {
         lastSpoken = Array((lastSpoken + ReadingPlanner.sentences(piece)).suffix(Self.rememberedSentences))
     }
+
+    // MARK: - After every page the user is asked
+
+    enum Question: Equatable { case rightPage, turnPage }
+    private(set) var question: Question?
+    /// Times it was asked without an answer
+    private(set) var asked = 0
+    static let mostAsked = 2
+    /// So long an answer is waited for, and after "잠깐만"
+    static let answerWait: TimeInterval = 25
+    static let patientWait: TimeInterval = 120
+
+    /// The page is over: nothing goes on before this is answered, even if it cannot be asked right now
+    mutating func expect(_ next: Question) {
+        guard question != next else { return }
+        question = next
+        asked = 0
+    }
+
+    mutating func ask(_ next: Question) {
+        expect(next)
+        asked += 1
+    }
+
+    /// The user said something else in between: it counts from the beginning
+    mutating func askAfresh() { asked = 0 }
+    mutating func answered() { question = nil; asked = 0 }
+    var asksAgain: Bool { asked < Self.mostAsked }
 
     /// Everything of this round has been said: time to turn the page before the next pictures
     mutating func finishedSpeaking(at now: Date) { lastEnd = now }

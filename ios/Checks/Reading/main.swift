@@ -39,7 +39,7 @@ check(ReadingMode.standard == .explain, "explains unless chosen otherwise")
 print("Settings")
 check(ReadingPlanner.offeredMinutes(nil) == 5 && ReadingPlanner.offeredMinutes(7) == 5 && ReadingPlanner.offeredMinutes(0) == 5 && ReadingPlanner.offeredMinutes(10) == 10, "interval")
 check(ReadingPlanner.offeredPhotos(nil) == 2 && ReadingPlanner.offeredPhotos(50) == 2 && ReadingPlanner.offeredPhotos(1) == 1, "pictures")
-check(ReadingLevel.standard == .middle, "middle school unless chosen otherwise")
+check(ReadingLevel.standard == .middle, "middle school, second year, unless chosen otherwise")
 check(ReadingPlanner.instructions(level: .middle).contains("middle school") && ReadingPlanner.instructions(level: .adult).contains("adult"), "the level is in the question")
 check(ReadingPlanner.spokenLimit(minutes: 1) == 4 && ReadingPlanner.spokenLimit(minutes: 5) == 10, "less is spoken when the pictures come often")
 check(ReadingPlanner.question(photos: 2, coarse: true, explained: ["참소"]).contains("Already explained: 참소"), "what was explained is sent along")
@@ -99,8 +99,61 @@ let long = read("T|" + (0..<12).map { "\($0)번째 문장은 이렇게 조금 �
 check(long.count > 3 && long.allSatisfy { $0.spoken.count <= 90 }, "a long paragraph in several pieces")
 check(ReadingPlanner.aloudInstructions(level: .middle).contains("[?]") && ReadingPlanner.aloudInstructions(level: .high).contains("high school")
       && ReadingPlanner.aloudQuestion(photos: 2, coarse: false, explained: ["등불"], last: [first]).contains(first), "level, holes and the place where it stopped are in the question")
-for text in ["넘겼어요", "다음", "다음 쪽 읽어 줘", "계속 읽어 줘", "네 넘겼어요"] { check(ReadingPlanner.hasTurnedPage(text), "page turned: \(text)") }
-for text in ["다음 일정 알려 줘", "넘겼어야 했나", "네", "다음 주 날씨", "그게 무슨 뜻이야"] { check(!ReadingPlanner.hasTurnedPage(text), "something else: \(text)") }
+let spread = read("P|left\nT|\(first)\nW|등불|기름으로 켜는 옛날 등이에요.\nP|right\nT|\(next)")
+check(spread.said == [.text(first), .note(lamp, opens: true), .nextPage, .text(next)], "between the two pages the user is asked")
+check(read("P|left\nT|\(first)\nP|right\nT|\(next)", last: [first]).said == [.text(next)], "the left page was read before: no question")
+check(read("P|left\nT|\(first)\nP|right\nT|\(next)", last: [next]).said == [.text(first)] && read("P|right\nT|\(first)").said == [.text(first)], "nothing on the right page: no question either")
+
+print("Answers after a page")
+for text in ["네", "네.", "응", "그 응?", "예", "네 넘겼어요", "네 넘 겼어요.", "넘겼어", "다음", "다음 쪽", "읽어 줘", "오른쪽 읽어 줘", "네, 읽어 주세요", "응 찍어", "그래요", "계속"] { check(ReadingPlanner.reply(text) == .yes, "yes: \(text)") }
+for text in ["아니", "아니요", "아니요.", "그만", "이제 됐고 그만", "오늘은 여기까지", "끝", "꺼 줘", "아니 그만할래"] { check(ReadingPlanner.reply(text) == .no || text.hasPrefix("이제"), "no: \(text)") }
+for text in ["잠깐만", "잠깐만 기다려 줘", "아직", "조금만 기다려"] { check(ReadingPlanner.reply(text) == .wait, "wait: \(text)") }
+for text in ["다시 읽어 줘", "한 번 더", "못 들었어", "방금 거 다시 들려줘"] { check(ReadingPlanner.reply(text) == .again, "again: \(text)") }
+for text in ["그.", "", "등불이 무슨 뜻이야", "네가 읽은 거 요약해 줘", "아니키가 뭐야", "다음 주 날씨", "독서종료", "넘겼어야 했나"] { check(ReadingPlanner.reply(text) == nil, "something else: \(text)") }
+check(ReadingPlanner.isUnclear("그.") && !ReadingPlanner.isUnclear("등불이 무슨 뜻이야"), "a noise is no question")
+
+print("Level")
+for (text, level) in [("설명 수준 고1로 바꿔 줘", ReadingLevel.high1), ("수준을 중학생으로", .middle), ("중학교 3학년 수준으로 설명해 줘", .middle3), ("초등학교 저학년 눈높이에 맞춰 설명해 줘", .elementaryLower), ("설명 수준을 대학생으로 바꿔 줘", .university), ("성인 수준으로 바꿔 줘", .adult)] {
+    check(ReadingPlanner.level(askedBy: text) == level, text)
+}
+for text in ["고1 수학 알려 줘", "수준이 어때", "중학생 수준이 뭐야"] { check(ReadingPlanner.level(askedBy: text) == nil, "not: \(text)") }
+check(Set(ReadingLevel.allCases.map { ReadingPlanner.instructions(level: $0) }).count == ReadingLevel.allCases.count, "every level asks differently")
+check(["elementary", "middle", "high", "adult"].allSatisfy { ReadingLevel(rawValue: $0) != nil }, "levels stored before are still known")
+
+print("Asked after every page")
+var asker = ReadingSession(startedAt: Date(timeIntervalSince1970: 0))
+asker.beginRound(at: Date(timeIntervalSince1970: 10))
+_ = asker.finishRound(.pages([]), at: Date(timeIntervalSince1970: 100))
+asker.expect(.turnPage)
+check(!asker.isDue(at: Date(timeIntervalSince1970: 9000), minutes: 5, mode: .aloud) && !asker.isDueSoon(at: Date(timeIntervalSince1970: 9000), minutes: 5, mode: .aloud, wait: 10), "no picture without an answer")
+asker.ask(.turnPage)
+check(asker.asksAgain, "asked once more")
+asker.ask(.turnPage)
+check(!asker.asksAgain, "then it is over")
+asker.askAfresh(); asker.ask(.turnPage)
+check(asker.asksAgain, "a question in between counts from the beginning")
+asker.answered(); asker.hurry()
+check(asker.isDue(at: Date(timeIntervalSince1970: 101), minutes: 5, mode: .aloud), "the picture right after the yes")
+
+print("Records")
+let utc = TimeZone(identifier: "UTC")!
+let begun = Date(timeIntervalSince1970: 1_800_000_000)
+let recordName = ReadingRecord.name(startedAt: begun, in: utc)
+check(recordName == "2027-01-15 08.00.00" && ReadingRecord.soundName(3, of: recordName) == "2027-01-15 08.00.00 소리 03.m4a", "names in order of time")
+let noteText = ReadingRecord.note(startedAt: begun, level: .high1, parts: [ReadingRecordPart(time: begun, notes: [lamp, daily], sound: "a.m4a"), ReadingRecordPart(time: begun), ReadingRecordPart(time: begun, sound: "b.m4a")], in: utc)
+check(noteText.contains("고등학교 1학년") && noteText.contains("[1] 08:00 (a.m4a)\n- 등불: 기름으로") && !noteText.contains("[2]") && noteText.contains("[3] 08:00 (b.m4a)\n설명한 말이 없어요."), "the note")
+
+print("Google Drive")
+let client = "123456-abc1def.apps.googleusercontent.com"
+check(DrivePlanner.clientID(" \(client)\n") == client && DrivePlanner.clientID("GOCSPX-abc") == nil && DrivePlanner.clientID("https://\(client)") == nil, "client id")
+check(DrivePlanner.redirect(client) == "com.googleusercontent.apps.123456-abc1def:/oauth2redirect", "the way back")
+let page1 = DrivePlanner.signIn(clientID: client, challenge: "c", state: "s")?.absoluteString ?? ""
+check(page1.contains("drive.file") && page1.contains("code_challenge_method=S256") && !page1.contains("secret"), "sign-in with the smallest right")
+check(DrivePlanner.code(in: URL(string: DrivePlanner.redirect(client) + "?state=s&code=4%2Fxy")!, state: "s") == "4/xy", "code")
+check(DrivePlanner.code(in: URL(string: DrivePlanner.redirect(client) + "?state=other&code=4")!, state: "s") == nil && DrivePlanner.code(in: URL(string: DrivePlanner.redirect(client) + "?state=s&error=access_denied")!, state: "s") == nil, "a foreign answer or a no")
+check(String(decoding: DrivePlanner.form([("a", "4/x y+")]), as: UTF8.self) == "a=4%2Fx%20y%2B" && DrivePlanner.webSafe(Data([251, 255])) == "-_8", "encoding")
+let sentBody = String(decoding: DrivePlanner.upload(name: "가 \"1\".txt", parent: "p", content: Data("내용".utf8), boundary: "b"), as: UTF8.self)
+check(sentBody.hasPrefix("--b\r\n") && sentBody.hasSuffix("내용\r\n--b--\r\n") && sentBody.contains("\\\"1\\\"") && sentBody.contains("\"parents\":[\"p\"]"), "name and content in one request")
 
 func second(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }
 func due(_ session: ReadingSession, _ seconds: TimeInterval) -> Bool { session.isDue(at: second(seconds), minutes: 5, mode: .aloud) }

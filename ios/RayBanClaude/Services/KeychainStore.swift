@@ -11,6 +11,8 @@ enum KeychainStore {
         case elevenLabsAPIKey
         case anthropicAPIKey
         case kakaoNativeKey
+        case driveClientID
+        case driveRefreshToken
     }
 
     static func get(_ key: Key) -> String {

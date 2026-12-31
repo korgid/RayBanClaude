@@ -352,6 +352,15 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         }
     }
 
+    /// Pictures are due now: waits until the camera is ready, or has turned out not to come
+    func finishPreparing(sharp: Bool) async {
+        if !isReadyToShoot, preparing == nil {
+            lastPreparation = .distantPast
+            prepareForPhotos(sharp: sharp)
+        }
+        await preparing?.value
+    }
+
     /// Camera on, photo function started, stream stopped
     private func armSharp() async -> Camera? {
         sharpWasTried = false

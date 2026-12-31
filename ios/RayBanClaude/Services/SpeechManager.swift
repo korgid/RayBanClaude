@@ -513,6 +513,13 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// The app's own recognition wrote down a piece of the meeting
     private func handleEngineText(_ text: String) {
+        if !meetingMode, listenMode == .command, let isAnswer {
+            if MetaCall.isHeard(in: text) { return giveWayToMeta() }
+            guard isAnswer(text), !pauseHandled else { return }
+            transcribedText = text
+            handlePause()
+            return
+        }
         guard meetingMode, usesMeetingEngine else { return }
         meetingLastResult = Date()
         meetingTextResults += 1
@@ -714,6 +721,55 @@ final class SpeechManager: NSObject, ObservableObject {
         SFSpeechRecognizer.authorizationStatus() == .authorized && AVAudioApplication.shared.recordPermission == .granted
     }
 
+    // MARK: Answers while a book is read aloud
+
+    /// Set while the user is asked something: the app's own recognition listens beside Apple's, which wrote down nothing from
+    /// some distance on the user's iPhone. Whichever understands an answer first counts.
+    var isAnswer: ((String) -> Bool)?
+
+    /// The recognition's model is opened ahead of the first question
+    func prepareAnswers() {
+        guard usesMeetingEngine else { return }
+        MeetingTranscriber.language = "ko" // a live translation may have left another one
+        meetingListener.begin()
+    }
+    func endAnswers() {
+        isAnswer = nil
+        guard !meetingMode else { return }
+        meetingListener.end()
+    }
+
+    /// After the listening has begun
+    func hearAnswers() { if listenMode == .command, isAnswer != nil, usesMeetingEngine { meetingListener.startForAnswer() } }
+
+    /// The iPhone's microphone records and goes on doing so behind a locked screen
+    var hearsReader: Bool { AudioSessionManager.shared.hearsReader && audioEngine.isRunning }
+
+    /// Only possible while this app is in front. false: it can speak, but hears nothing
+    func hearReader() -> Bool {
+        stopListening()
+        if hearsReader { return true }
+        let audio = AudioSessionManager.shared
+        rebuildEngine()
+        audio.deactivate() // lets music that was interrupted go on
+        audio.hearReader()
+        do {
+            try ensureEngineRunning()
+            return true
+        } catch {
+            print("[Audio] No microphone for the reading: \(error)")
+            return false
+        }
+    }
+
+    /// Asked again and again: a recording that was stopped by a call or another device is started again
+    func keepHearingReader() -> Bool {
+        guard AudioSessionManager.shared.hearsReader else { return false }
+        if audioEngine.isRunning { return true }
+        guard AudioSessionManager.shared.holdsSound else { return false }
+        return (try? ensureEngineRunning()) != nil
+    }
+
     // MARK: Listening (Apple speech recognition, on-device when possible)
 
     /// Waits for the wake word. Without the wake word setting, it just stops.
@@ -820,6 +876,7 @@ final class SpeechManager: NSObject, ObservableObject {
         }
         listenMode = mode
         routeRestarts = 0
+        if mode == .command { hearAnswers() } // also when Apple's recognition gave up and starts again
         commandWait = noSpeechTimeout.map { ListeningWait($0) }
         commandOpened = true
         mayHearEnding = nil
@@ -1371,10 +1428,39 @@ final class SpeechManager: NSObject, ObservableObject {
         }
     }
 
+    /// A sentence of the app's own voice that is made before its turn comes
+    private final class Ahead {
+        var job: NaturalVoice.Job?
+        var made = false
+        var wave: Data?
+        var then: ((Data?) -> Void)?
+    }
+    private var ahead: [String: Ahead] = [:]
+
+    /// Will be said soon: made now, while something else is still being heard, so that there is no hole before it
+    func prepareToSay(_ text: String) {
+        guard speaksNaturally, ahead[text] == nil, !KoreanReading.pieces(text).isEmpty else { return }
+        let entry = Ahead()
+        ahead[text] = entry
+        entry.job = naturalVoice.make(text, speed: 1) { wave in
+            MainActor.assumeIsolated {
+                entry.made = true
+                entry.wave = wave
+                entry.then?(wave)
+            }
+        }
+    }
+
+    /// The sound of the last notice; nil when the iPhone's voice said it
+    private(set) var lastWave: Data?
+    /// The iPhone's voice as it is chosen
+    var spareVoice: AVSpeechSynthesisVoice? { Self.chosenVoice(id: appleVoiceId, code: languageCode) }
+
     /// A word or two right now on the iPhone voice (countdown) – does not touch the speaking state
     /// - Parameter brisk: a little faster than usual - an interpretation has to keep up with the speaker
     /// - Parameter urgent: has to come this very moment (countdown before a photo) - always the iPhone's voice
     func sayBriefly(_ text: String, brisk: Bool = false, urgent: Bool = false, patient: Bool = false) {
+        lastWave = nil
         briefVoice = OwnVoice()
         briefVoice.say(echoes(of: text))
         lastBrief = text
@@ -1384,8 +1470,17 @@ final class SpeechManager: NSObject, ObservableObject {
             return
         }
         let id = UUID()
-        briefJobs[id] = naturalVoice.make(text, speed: brisk ? Self.briskRate : 1) { [weak self] wave in
-            MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk) }
+        if !brisk, let ready = ahead.removeValue(forKey: text), let job = ready.job {
+            briefJobs[id] = job
+            guard !ready.made else {
+                briefMade(id, wave: ready.wave, text: text, brisk: false)
+                return
+            }
+            ready.then = { [weak self] wave in self?.briefMade(id, wave: wave, text: text, brisk: false) }
+        } else {
+            briefJobs[id] = naturalVoice.make(text, speed: brisk ? Self.briskRate : 1) { [weak self] wave in
+                MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk) }
+            }
         }
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64((patient ? Self.readingPatience : Self.naturalVoicePatience) * 1_000_000_000))
@@ -1398,6 +1493,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private func briefMade(_ id: UUID, wave: Data?, text: String, brisk: Bool) {
         guard briefJobs.removeValue(forKey: id) != nil else { return }
         if wave == nil { noteNaturalVoiceFailed() }
+        lastWave = wave
         // While it was being made the sound may have gone to a call or been given back, or an answer has begun
         // (or, in a meeting, the user has begun to give a command)
         guard AudioSessionManager.shared.holdsSound, !isSpeaking, !(meetingMode && isTakingCommand) else { return }
@@ -1474,6 +1570,8 @@ final class SpeechManager: NSObject, ObservableObject {
     func dropBriefs() {
         briefJobs.values.forEach { $0.cancel() }
         briefJobs.removeAll()
+        ahead.values.forEach { $0.job?.cancel() }
+        ahead.removeAll()
         briefQueue.removeAll()
         stopBrief()
     }

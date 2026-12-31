@@ -97,6 +97,10 @@ struct ClaudeConfig: Codable, Equatable {
     var readingLevel: ReadingLevel = .standard
     var readingMinutes: Int = ReadingPlanner.standardMinutes
     var readingPhotos: Int = ReadingPlanner.standardPhotos
+    /// Reading aloud: one picture, because every further one makes the wait before the first sentence longer
+    var readingAloudPhotos: Int = ReadingPlanner.standardPhotosAloud
+    /// Sound and notes of a reading are kept as files
+    var readingKeeps: Bool = true
     /// Reading aloud: seconds before a picture, to open the book or to turn the page
     var readingWait: Int = ReadingPlanner.standardWait
     /// The more careful model reads the pages; off = the cheapest one
@@ -160,7 +164,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingMinutes, readingPhotos, readingWait, readingCareful
+        case readingMode, readingLevel, readingMinutes, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -347,6 +351,8 @@ extension ClaudeConfig {
         readingLevel = (try? c.decodeIfPresent(ReadingLevel.self, forKey: .readingLevel)) ?? defaults.readingLevel
         readingMinutes = ReadingPlanner.offeredMinutes(try c.decodeIfPresent(Int.self, forKey: .readingMinutes))
         readingPhotos = ReadingPlanner.offeredPhotos(try c.decodeIfPresent(Int.self, forKey: .readingPhotos))
+        readingAloudPhotos = ReadingPlanner.offeredPhotos(try c.decodeIfPresent(Int.self, forKey: .readingAloudPhotos), standard: ReadingPlanner.standardPhotosAloud)
+        readingKeeps = try c.decodeIfPresent(Bool.self, forKey: .readingKeeps) ?? defaults.readingKeeps
         readingWait = ReadingPlanner.offeredWait(try c.decodeIfPresent(Int.self, forKey: .readingWait))
         readingCareful = try c.decodeIfPresent(Bool.self, forKey: .readingCareful) ?? defaults.readingCareful
         lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes

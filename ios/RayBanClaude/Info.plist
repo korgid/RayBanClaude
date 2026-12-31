@@ -90,6 +90,11 @@
 	<array>
 		<string>com.meta.ar.wearable</string>
 	</array>
+	<!-- The records of the reading aide are the only files there: Files, On My iPhone, this app -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

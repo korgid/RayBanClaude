@@ -1214,7 +1214,9 @@ final class SessionViewModel: ObservableObject {
 
     private func setupSpeechCallbacks() {
         speechManager.quickPause = { [weak self] heard in
-            guard let self, self.config.talkInClaude, !self.meeting.isActive else { return nil }
+            guard let self else { return nil }
+            if self.awaitsReader { return ReadingPlanner.reply(heard) == nil ? nil : Self.answerPause }
+            guard self.config.talkInClaude, !self.meeting.isActive else { return nil }
             // After a question of this app "동구" may be the district
             let pause = TalkHandoff.pause(after: CallNames.current.withoutOwn(heard))
             return pause == TalkHandoff.afterName && TalkHandoff.keepsListening(after: self.lastAnswer, waiting: false, photo: false) ? nil : pause
@@ -1227,7 +1229,16 @@ final class SessionViewModel: ObservableObject {
                 if left > 1 { self.startListening(noSpeechTimeout: left, quietly: true) } else { self.endQuietly() }
                 return
             }
-            Task { await self.handleUserSpeech(text) }
+            guard self.awaitsReader else {
+                Task { await self.handleUserSpeech(text) }
+                return
+            }
+            self.awaitsReader = false
+            self.readerAnswers = true // nobody asks again before this is understood
+            Task {
+                await self.readerSaid(text)
+                self.readerAnswers = false
+            }
         }
         speechManager.onVoiceNote = { [weak self] note in
             guard let self else { return }
@@ -1290,6 +1301,15 @@ final class SessionViewModel: ObservableObject {
         speechManager.onListeningStopped = { [weak self] _ in
             self?.stallAnswerPending = false // no answer to "종료할까요?" → keep waiting
             guard let self, self.state == .listening else { return }
+            if self.awaitsReader {
+                self.awaitsReader = false
+                self.readerAnswers = true
+                Task {
+                    await self.readerSaidNothing()
+                    self.readerAnswers = false
+                }
+                return
+            }
             if self.endsQuietly { self.endQuietly() } else { self.endConversation(.silence) }
         }
     }
@@ -1496,6 +1516,15 @@ final class SessionViewModel: ObservableObject {
     /// "Hey Meta" was said into this app: nothing is answered and the glasses get their microphone back at once.
     /// Meta AI did not hear the call, so the user has to say it again; the line in the conversation tells why.
     private func giveWayToMeta() {
+        if reading != nil, speechManager.hearsReader {
+            // Heard through the iPhone's microphone: Meta AI has heard it, too. The microphone stays on, because behind a
+            // locked screen it could not be switched on again; the reading keeps quiet for a while
+            transcript.append(TranscriptMessage(role: .system, text: tr("👓 You called Meta. The reading waits.", "👓 메타를 부르셔서 독서를 잠시 멈추고 기다려요.")))
+            awaitsReader = false
+            readingWaitsUntil = Date().addingTimeInterval(Self.metaAnswersReader)
+            restForReading()
+            return
+        }
         transcript.append(TranscriptMessage(role: .system, text: tr("👓 You called Meta, so I let go of the microphone. Say “Hey Meta” once more.",
                                                                     "👓 메타를 부르셔서 마이크를 놓았어요. “헤이 메타”를 한 번 더 말해 주세요.")))
         // A meeting listens through the iPhone's microphone and goes on
@@ -1761,7 +1790,8 @@ final class SessionViewModel: ObservableObject {
             return
         }
         callPause = nil
-        waitsForPageTurn = false
+        awaitsReader = false
+        speechManager.isAnswer = nil
         takeAudio()
         do {
             try speechManager.openCommand(wait: noSpeechTimeout ?? config.listenWait)
@@ -2245,12 +2275,30 @@ final class SessionViewModel: ObservableObject {
     /// The answer is still being written; more is to come
     private var pageRequest: Task<Void, Never>?
     private var pageReader: PageReader?
-    private var toldToTurn = false
+    /// What was read last, for "다시 읽어 줘"
+    private var pageRead: [ReadingPiece] = []
+    private var toldToAnswer = false
+    private var toldNoMicrophone = false
     /// Until the first sentence is read aloud: how long that takes is noted in the conversation
     private var photosArrived: Date?
-    /// Listening only because the page is being turned, not because the user has called the app
-    private var waitsForPageTurn = false
-    private static let readingTick: UInt64 = 500_000_000
+    /// Listening because the user was asked whether to go on, not because they have called the app
+    private var awaitsReader = false
+    /// The answer has just come and is being understood
+    private var readerAnswers = false
+    private var readingWaitsUntil = Date.distantPast
+    private static let metaAnswersReader: TimeInterval = 30
+    /// Long enough to tell "네" from "네가 …"
+    private static let answerPause: TimeInterval = 0.5
+    /// So many letters are read in about twelve seconds: time to wake the camera for the next picture
+    private static let lettersBeforePicture = 80
+    /// Pieces whose sound is made ahead
+    private static let piecesAhead = 2
+    /// After this long without an answer the camera is not kept awake any more
+    private static let cameraWaits: TimeInterval = 60
+    private var askedAt = Date.distantPast
+    private var microphoneTried = Date.distantPast
+    private static let microphoneGap: TimeInterval = 5
+    private static let readingTick: UInt64 = 250_000_000
     /// Between two pictures of the same pages: a small movement of the head makes different letters blurred
     private static let readingPause: UInt64 = 1_000_000_000
     /// After the microphone's link has closed the first word would be lost
@@ -2286,11 +2334,11 @@ final class SessionViewModel: ObservableObject {
             changeReadingWait(to: wait)
             return true
         }
-        if reading != nil, !stallAnswerPending, config.readingMode == .aloud, pageReader == nil, ReadingPlanner.hasTurnedPage(text) {
+        if !stallAnswerPending, let level = ReadingPlanner.level(askedBy: text) {
             heldQuestion = nil
             transcript.append(TranscriptMessage(role: .user, text: text))
-            reading?.hurry()
-            goIdle()
+            config.readingLevel = level
+            sayHere(tr("From the next pictures on I explain for: \(level.english).", "이제 \(level.korean) 수준에 맞춰 설명할게요."))
             return true
         }
         if reading == nil, ReadingPlanner.asksToStop(text) {
@@ -2330,6 +2378,8 @@ final class SessionViewModel: ObservableObject {
         pageRequest = nil
         pageReader = nil
         unread = []
+        pageRead = []
+        reading?.answered()
     }
 
     /// "읽어주기로 바꿔 줘" in the middle of a reading; Settings remember it
@@ -2360,17 +2410,21 @@ final class SessionViewModel: ObservableObject {
         reading = session
         sharpPictures = nil
         toldPartly = false
-        toldToTurn = false
+        toldToAnswer = false
+        toldNoMicrophone = false
+        readingWaitsUntil = .distantPast
         dropPages()
         state = .idle
         AppNotices.clearReading()
-        let (minutes, photos) = (config.readingMinutes, config.readingPhotos)
+        if config.readingKeeps { ReadingArchive.shared.begin(level: config.readingLevel) }
+        let (minutes, photos) = (config.readingMinutes, config.readingMode == .aloud ? config.readingAloudPhotos : config.readingPhotos)
         let line = config.readingMode == .aloud
             ? tr("I will read the book to you. Open it, I take \(photos) picture(s) in \(config.readingWait) seconds.", "책을 읽어 드릴게요. 책을 펴 주세요. \(config.readingWait)초 뒤에 \(photos)장 찍을게요.")
             : tr("Starting the reading. I take \(photos) picture(s) every \(minutes) minute(s). Just go on reading.", "독서를 시작할게요. \(minutes)분마다 \(photos)장씩 찍고 어려운 말을 설명할게요. 그대로 읽고 계시면 돼요.")
         transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
         // Wakes up while this is being said; with a long wait `readingStep` does it later
         if config.readingMode == .explain || TimeInterval(config.readingWait) <= ReadingSession.cameraLead { rayBanManager.prepareForPhotos(sharp: true) }
+        if config.readingMode == .aloud { speechManager.prepareAnswers() }
         await sayAndWait(line)
         guard reading?.id == session.id else { return }
         reading?.finishedSpeaking(at: Date()) // the seconds before the first page count from here
@@ -2387,15 +2441,21 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
-    /// Between two rounds: no microphone, no phone link, no camera; only the possibility to speak
+    /// Between two rounds: no phone link, no camera and nothing that blocks the glasses. Explaining needs no microphone at all;
+    /// reading aloud keeps the iPhone's own one, for the answers
     private func restForReading() {
         callPause = nil
         reading?.resume(at: Date())
         AppNotices.clearReading()
         Chime.shared.stopWorkingBeep()
         speechManager.stopListening()
-        if !AudioSessionManager.shared.quiet { speechManager.releaseMicrophone() }
-        AudioSessionManager.shared.enterQuiet()
+        // Switched on in front only; behind a locked screen iOS refuses it, and trying would cost the sound, too
+        let hears = config.readingMode == .aloud
+            && (speechManager.hearsReader || (UIApplication.shared.applicationState == .active && speechManager.hearReader()))
+        if hears { toldNoMicrophone = false } else {
+            if !AudioSessionManager.shared.quiet { speechManager.releaseMicrophone() }
+            AudioSessionManager.shared.enterQuiet()
+        }
         resumeMusicAfterTalk = false
         musicYield = false
         state = restingState
@@ -2421,6 +2481,9 @@ final class SessionViewModel: ObservableObject {
         dropPages()
         AppNotices.clearReading()
         speechManager.dropBriefs()
+        awaitsReader = false
+        speechManager.endAnswers()
+        ReadingArchive.shared.end()
         transcript.append(TranscriptMessage(role: .system, text: "📖 " + readingSummary(tr("Reading ended.", "독서를 마쳤어요."), of: ended)))
     }
 
@@ -2447,10 +2510,16 @@ final class SessionViewModel: ObservableObject {
         !isProcessing && !speechManager.isSpeaking && !speechManager.isTakingCommand && !speechManager.isBriefSpeaking && !callWatch.inProgress
     }
 
-    /// Twice a second: is anything due?
+    /// Four times a second: is anything due?
     private func readingStep() async {
         guard let session = reading else { return }
-        if !session.isPaused { AudioSessionManager.shared.keepQuiet() }
+        if !session.isPaused, !callWatch.inProgress {
+            if AudioSessionManager.shared.hearsReader, !speechManager.keepHearingReader() {
+                speechManager.releaseMicrophone()
+                AudioSessionManager.shared.enterQuiet() // it can still read
+            }
+            AudioSessionManager.shared.keepQuiet()
+        }
         let now = Date()
         if let ending = session.ending(at: now), isFreeForReading {
             switch ending {
@@ -2463,23 +2532,33 @@ final class SessionViewModel: ObservableObject {
             return
         }
         let (minutes, mode, wait) = (config.readingMinutes, config.readingMode, config.readingWait)
-        if !session.isPaused, !callWatch.inProgress, !isProcessing, pageReader == nil, session.isDueSoon(at: now, minutes: minutes, mode: mode, wait: wait) {
+        // Awake when the picture is due, or as soon as the user says that the page is turned
+        let awaitsPage = session.question == .turnPage && now.timeIntervalSince(askedAt) < Self.cameraWaits
+        if !session.isPaused, !callWatch.inProgress, !isProcessing, pageReader == nil,
+           awaitsPage || session.isDueSoon(at: now, minutes: minutes, mode: mode, wait: wait) {
             rayBanManager.prepareForPhotos(sharp: sharpPictures != false)
         }
-        // The seconds for turning the page are over and nobody has said anything: the picture comes on time
-        if mode == .aloud, !session.isPaused, state == .listening, waitsForPageTurn, speechManager.transcribedText.isEmpty, !stallAnswerPending, !isProcessing,
-           pageReader == nil, session.isDue(at: now, minutes: minutes, mode: mode, wait: wait) {
-            restForReading()
-        }
+        guard !readerAnswers, now >= readingWaitsUntil else { return }
         guard isFreeForReading else { return }
         if session.isPaused {
             // Opened again, or nothing else came to the front after all
             if session.goesOn(at: now), UIApplication.shared.applicationState == .active { restForReading() }
             return
         }
+        // Reading aloud without a microphone (after a call, say) and this app is in front again: now it can be switched on
+        if mode == .aloud, !AudioSessionManager.shared.hearsReader, UIApplication.shared.applicationState == .active,
+           now.timeIntervalSince(microphoneTried) >= Self.microphoneGap {
+            microphoneTried = now
+            restForReading()
+        }
         // Called away in the middle of a page: first the rest of it
         if pageReader != nil {
             await readOn(session.id)
+            return
+        }
+        // A question to Claude, a call or another command came instead of the answer: asked again
+        if let question = session.question {
+            await askReader(question, for: session.id)
             return
         }
         guard session.isDue(at: now, minutes: minutes, mode: mode, wait: wait) else { return }
@@ -2503,8 +2582,15 @@ final class SessionViewModel: ObservableObject {
         let work = BackgroundWork()
         work.begin()
         defer { work.end() }
-        // Ready: the shutter sound says it all. Otherwise the user hears why nothing happens yet
-        if !rayBanManager.isReadyToShoot { speechManager.sayBriefly(tr("Waking the camera. I take the picture in a moment.", "안경 카메라를 켜고 있어요. 곧 찍을게요.")) }
+        // "촬영할게요" comes only when the camera is ready, and the shot right behind it (user, 2026-12-31)
+        let shooting = tr("Taking the picture.", "촬영할게요.")
+        if !rayBanManager.isReadyToShoot {
+            speechManager.sayBriefly(tr("Waking the camera.", "안경 카메라를 켜고 있어요."))
+            speechManager.prepareToSay(shooting)
+            await rayBanManager.finishPreparing(sharp: sharpPictures != false)
+            while speechManager.isBriefSpeaking { try? await Task.sleep(nanoseconds: Self.noticeStep) }
+        }
+        if readingGoesOn(id), rayBanManager.isReadyToShoot { await sayAndWait(shooting) }
         guard readingGoesOn(id) else {
             reading?.finishedSpeaking(at: Date()) // called away: the wait before a page begins anew
             return
@@ -2621,23 +2707,157 @@ final class SessionViewModel: ObservableObject {
                 noteTime(tr("⏱ From the pictures to the first sentence:", "⏱ 사진을 받은 뒤 읽기까지"), since: photosArrived)
                 self.photosArrived = nil
             }
+            if piece == .nextPage {
+                // The right page has been worked out meanwhile and goes on at once after a yes
+                unread.dropFirst().prefix(Self.piecesAhead).forEach { speechManager.prepareToSay($0.spoken) }
+                await askReader(.rightPage, for: id)
+                return
+            }
+            speechManager.prepareToSay(piece.spoken)
+            let next = unread.dropFirst().prefix { $0 != .nextPage }
+            if unread.contains(.nextPage), next.count < Self.piecesAhead { speechManager.prepareToSay(askLine(.rightPage, again: false)) }
+            next.prefix(Self.piecesAhead).forEach { speechManager.prepareToSay($0.spoken) }
+            if pageRequest == nil, !unread.contains(.nextPage), next.reduce(0, { $0 + $1.spoken.count }) <= Self.lettersBeforePicture {
+                rayBanManager.prepareForPhotos(sharp: sharpPictures != false)
+                speechManager.prepareToSay(askLine(.turnPage, again: false))
+            }
             await sayAndWait(piece.spoken, patient: true)
             guard readingGoesOn(id), unread.first == piece else {
                 noteReadText(piece)
                 return
             }
             unread.removeFirst()
+            pageRead.append(piece)
             if case .text(let text) = piece { reading?.spoke(text) }
+            keep(piece.spoken)
+            if case .note(let note, _) = piece, config.readingKeeps { ReadingArchive.shared.add([note]) }
         }
         guard readingGoesOn(id), let reader = pageReader else { return }
         pageReader = nil
         await closePages(reader, for: id)
+    }
+
+    /// What was just said to its end goes into the sound file
+    private func keep(_ spoken: String) {
+        guard config.readingKeeps else { return }
+        ReadingArchive.shared.add(spoken, wave: speechManager.lastWave, voice: speechManager.spareVoice)
+    }
+
+    // MARK: Asking after every page (user, 2026-12-31)
+
+    /// Short, so that the reading flows on; how to answer is explained with the first page only
+    private func askLine(_ question: ReadingSession.Question, again: Bool) -> String {
+        switch question {
+        case .rightPage: return tr("Shall I read the right page?", "오른쪽을 읽을까요?")
+        case .turnPage where again: return tr("Have you turned the page?", "책을 넘기셨어요?")
+        case .turnPage where !toldToAnswer: return tr("I turn the page. Say yes when it is turned.", "책을 넘길게요. 넘기신 다음 네라고 말해 주세요.")
+        case .turnPage: return tr("I turn the page.", "책을 넘길게요.")
+        }
+    }
+
+    private func askReader(_ question: ReadingSession.Question, for id: UUID) async {
         guard reading?.id == id else { return }
-        reading?.finishedSpeaking(at: Date()) // time to turn the page
-        // "넘겼어요", "독서종료" or a question, without touching anything, in the seconds before the next picture
-        guard readingGoesOn(id), config.autoListen, !callWatch.inProgress, UIApplication.shared.applicationState == .active else { return }
-        listenWithChime(noSpeechTimeout: TimeInterval(config.readingWait), quietly: true)
-        waitsForPageTurn = true
+        reading?.expect(question)
+        guard readingGoesOn(id) else { return }
+        guard speechManager.hearsReader else {
+            // Only after a call or the like behind a locked screen: said once, then it waits for the iPhone to be opened
+            guard !toldNoMicrophone else { return }
+            toldNoMicrophone = true
+            await sayReading(tr("I cannot hear you while the iPhone is locked. Please open it once.", "화면이 잠겨 있어서 대답을 들을 수 없어요. 아이폰을 한 번 열어 주세요."))
+            return
+        }
+        guard reading?.asksAgain == true else {
+            await endReading(saying: tr("I heard no answer, so I am ending the reading.", "대답을 듣지 못해서 독서를 끌게요."))
+            return
+        }
+        let again = (reading?.asked ?? 0) > 0
+        reading?.ask(question)
+        askedAt = Date()
+        let line = askLine(question, again: again)
+        if question == .turnPage { toldToAnswer = true }
+        transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
+        await sayAndWait(line)
+        guard readingGoesOn(id) else { return }
+        hearReader(for: ReadingSession.answerWait)
+    }
+
+    private func hearReader(for seconds: TimeInterval) {
+        startListening(noSpeechTimeout: seconds, quietly: true)
+        guard state == .listening else { return }
+        awaitsReader = true
+        speechManager.isAnswer = { ReadingPlanner.reply($0) != nil }
+        speechManager.hearAnswers()
+        // Said the moment the answer is there
+        if reading?.question == .turnPage { speechManager.prepareToSay(tr("Taking the picture.", "촬영할게요.")) }
+        unread.dropFirst().prefix(Self.piecesAhead).forEach { speechManager.prepareToSay($0.spoken) }
+    }
+
+    private func readerSaid(_ text: String) async {
+        guard let session = reading, let question = session.question else {
+            await handleUserSpeech(text)
+            return
+        }
+        switch ReadingPlanner.reply(CallNames.current.withoutOwn(text)) {
+        case .yes:
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            reading?.answered()
+            pageRead = []
+            if question == .rightPage {
+                if unread.first == .nextPage { unread.removeFirst() }
+            } else {
+                reading?.hurry()
+            }
+            restForReading()
+        case .no:
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            await endReading(saying: tr("Ending the reading.", "독서를 끌게요."))
+        case .wait:
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            reading?.askAfresh()
+            await sayReading(tr("I am waiting. Say yes when you are ready.", "기다릴게요. 준비되면 네라고 말해 주세요."))
+            guard readingGoesOn(session.id) else { return }
+            hearReader(for: ReadingSession.patientWait)
+        case .again:
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            reading?.answered()
+            // The question stands behind it again
+            repeated = pageRead
+            pageRead = []
+            restForReading()
+            await repeatPage(session.id, then: question)
+        case nil:
+            if ReadingPlanner.isUnclear(text), !ReadingPlanner.asksToStop(text), RestCommand.command(in: text) == nil {
+                await readerSaidNothing()
+            } else {
+                reading?.askAfresh()
+                await handleUserSpeech(text)
+            }
+        }
+    }
+
+    /// No answer, or none that was understood: asked once more, then the reading ends
+    private func readerSaidNothing() async {
+        guard let session = reading, let question = session.question else {
+            goIdle()
+            return
+        }
+        restForReading()
+        await askReader(question, for: session.id)
+    }
+
+    /// "다시 읽어 줘": the page once more, not written down and not kept again
+    private var repeated: [ReadingPiece] = []
+
+    private func repeatPage(_ id: UUID, then question: ReadingSession.Question) async {
+        while let piece = repeated.first, readingGoesOn(id) {
+            repeated.dropFirst().prefix(Self.piecesAhead).forEach { speechManager.prepareToSay($0.spoken) }
+            await sayAndWait(piece.spoken, patient: true)
+            guard readingGoesOn(id) else { break }
+            repeated.removeFirst()
+            pageRead.append(piece)
+        }
+        repeated = []
+        await askReader(question, for: id)
     }
 
     /// "이 문장 무슨 뜻이야?": a question to Claude knows what was just read
@@ -2656,19 +2876,24 @@ final class SessionViewModel: ObservableObject {
             await closeRound(id, .pages(reader.notes), saying: nil)
             noteReadText()
             guard readingGoesOn(id) else { return }
-            let left = reader.gaps > 0 ? tr("I left out \(reader.gaps) blurred place(s). ", "흐려서 건너뛴 곳이 \(reader.gaps)군데 있어요. ") : ""
-            let turn = toldToTurn ? tr("Please turn the page.", "책장을 넘겨 주세요.")
-                : tr("Please turn the page. I take the next picture in \(config.readingWait) seconds.", "다 읽었어요. 책장을 넘겨 주세요. \(config.readingWait)초 뒤에 다시 찍을게요.")
-            toldToTurn = true
-            await sayAndWait(left + turn)
+            ReadingArchive.shared.closePart()
+            if reader.gaps > 0 {
+                let line = tr("I left out \(reader.gaps) blurred place(s).", "흐려서 건너뛴 곳이 \(reader.gaps)군데 있어요.")
+                if reader.gaps >= Self.manyGaps { await sayReading(line) } else { transcript.append(TranscriptMessage(role: .system, text: "📖 \(line)")) }
+            }
+            await askReader(.turnPage, for: id)
         case .nothingNew:
-            await closeRound(id, .samePage, saying: tr("I have read these pages already. Please turn the page.", "이 쪽은 이미 읽어 드렸어요. 책장을 넘겨 주세요."))
+            await closeRound(id, .samePage, saying: tr("I have read these pages already.", "이 쪽은 이미 읽어 드렸어요."))
+            await askReader(.turnPage, for: id)
         case .unreadable:
             await closeRound(id, .unreadable, saying: Self.unreadable)
         case .broken:
             await closeRound(id, .noAnswer, saying: Self.noReadingAnswer(true))
         }
     }
+
+    /// Fewer are only written down, so that the reading flows on
+    private static let manyGaps = 3
 
     private func explainPages(_ reply: String, known: [String], for id: UUID) async {
         switch ReadingPlanner.answer(reply, explained: known) {
@@ -2690,7 +2915,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Full resolution first; when the glasses do not deliver it, the usual photo – and then for the rest of this reading
     private func readingPictures(_ id: UUID) async -> [Data] {
-        let count = config.readingPhotos
+        let count = config.readingMode == .aloud ? config.readingAloudPhotos : config.readingPhotos
         let begun = Date()
         var firstShot: Date?
         func shutter() {
@@ -2757,9 +2982,13 @@ final class SessionViewModel: ObservableObject {
         transcript.append(TranscriptMessage(role: .assistant, text: "📖 " + notes.map(\.shown).joined(separator: "\n\n")))
         noteFreeTurn(tr("(reading a book, the app explained difficult words)", "(책을 읽는 중, 앱이 어려운 말을 설명함)"), notes.map(\.shown).joined(separator: "\n"))
         let limit = ReadingPlanner.spokenLimit(minutes: config.readingMinutes)
-        for note in notes.prefix(limit) {
+        if config.readingKeeps { ReadingArchive.shared.add(notes) }
+        defer { ReadingArchive.shared.closePart() }
+        for (index, note) in notes.prefix(limit).enumerated() {
             guard readingGoesOn(id) else { return }
+            if index + 1 < min(limit, notes.count) { speechManager.prepareToSay(notes[index + 1].spoken) }
             await sayAndWait(note.spoken)
+            if readingGoesOn(id) { keep(note.spoken) }
         }
         guard notes.count > limit, readingGoesOn(id) else { return }
         await sayAndWait(tr("\(notes.count - limit) more are on the screen.", "나머지 \(notes.count - limit)개는 화면에 적어 두었어요."))

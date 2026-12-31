@@ -59,6 +59,7 @@ final class MeetingListener: @unchecked Sendable {
         waiting = 0
         chunker.reset()
         chunker.quick = false
+        chunker.answers = false
         lock.unlock()
         work.async { [weak self] in self?.load() }
     }
@@ -70,11 +71,28 @@ final class MeetingListener: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Waits for a short answer; `begin` has opened the model before
+    func startForAnswer() {
+        lock.lock()
+        chunker.reset()
+        chunker.answers = true
+        active = true
+        lock.unlock()
+    }
+
     /// Listening stops for a moment (a command, an answer out loud) or for good: what was heard so far is written down
     func pause() {
         lock.lock()
         guard active else { return lock.unlock() }
         active = false
+        if chunker.answers {
+            // Whatever comes now is no answer any more
+            chunker.reset()
+            shaper = SoundShaper(.voice)
+            meeting += 1
+            waiting = 0
+            return lock.unlock()
+        }
         let rest = chunker.flush()
         shaper = SoundShaper(.voice)
         lock.unlock()

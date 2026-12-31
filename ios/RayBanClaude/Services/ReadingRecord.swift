@@ -1,0 +1,98 @@
+import Foundation
+
+// What stays of a reading: the sound of what was read aloud and a note with everything that was explained (user, 2026-12-31).
+// Names, texts and requests only, without files or network: checked before every build (ios/Checks/Reading).
+
+/// One round: the pages of one picture
+struct ReadingRecordPart: Equatable {
+    let time: Date
+    var notes: [ReadingNote] = []
+    /// Name of its sound file, once there is one
+    var sound: String?
+}
+
+enum ReadingRecord {
+    static let folder = "독서 기록"
+
+    private static func stamp(_ date: Date, _ format: String, in zone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = format
+        return formatter.string(from: date)
+    }
+
+    /// One folder for each reading; no colon, Files does not like it
+    static func name(startedAt date: Date, in zone: TimeZone = .current) -> String { stamp(date, "yyyy-MM-dd HH.mm.ss", in: zone) }
+
+    static func soundName(_ number: Int, of reading: String) -> String { "\(reading) 소리 \(number < 10 ? "0" : "")\(number).m4a" }
+    static func noteName(of reading: String) -> String { "\(reading) 노트.txt" }
+
+    /// Written anew after every round, so that an app that was ended loses nothing
+    static func note(startedAt date: Date, level: ReadingLevel, parts: [ReadingRecordPart], in zone: TimeZone = .current) -> String {
+        let head = "독서 노트\n\(stamp(date, "yyyy-MM-dd HH:mm", in: zone)) 시작, 설명 수준: \(level.korean)"
+        let body = parts.enumerated().compactMap { index, part -> String? in
+            guard !part.notes.isEmpty || part.sound != nil else { return nil }
+            let title = "[\(index + 1)] \(stamp(part.time, "HH:mm", in: zone))" + (part.sound.map { " (\($0))" } ?? "")
+            let lines = part.notes.isEmpty ? ["설명한 말이 없어요."] : part.notes.map { "- " + $0.shown }
+            return ([title] + lines).joined(separator: "\n")
+        }
+        return ([head] + body).joined(separator: "\n\n") + "\n"
+    }
+}
+
+/// Google Drive with the smallest right there is (`drive.file`): the app sees only the files it has made itself. Signed in once with
+/// a client of the user's own Google Cloud project, because a client in a public repository would be everybody's.
+enum DrivePlanner {
+    static let scope = "https://www.googleapis.com/auth/drive.file"
+    private static let clientEnd = ".apps.googleusercontent.com"
+
+    /// Pasted with spaces or a line break around it (example: 123456-abc1def.apps.googleusercontent.com, https://regex101.com)
+    static func clientID(_ pasted: String) -> String? {
+        let id = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.range(of: "^[0-9]+-[a-z0-9]+\\.apps\\.googleusercontent\\.com$", options: .regularExpression) == nil ? nil : id
+    }
+
+    /// Google's scheme for iOS clients: the client id the other way round
+    static func scheme(_ clientID: String) -> String { "com.googleusercontent.apps." + clientID.dropLast(clientEnd.count) }
+    static func redirect(_ clientID: String) -> String { scheme(clientID) + ":/oauth2redirect" }
+
+    static func signIn(clientID: String, challenge: String, state: String) -> URL? {
+        var parts = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")
+        parts?.queryItems = [("client_id", clientID), ("redirect_uri", redirect(clientID)), ("response_type", "code"), ("scope", scope),
+                             ("code_challenge", challenge), ("code_challenge_method", "S256"), ("state", state)].map { URLQueryItem(name: $0.0, value: $0.1) }
+        return parts?.url
+    }
+
+    /// nil: refused, or not the answer to this question
+    static func code(in answer: URL, state: String) -> String? {
+        let items = URLComponents(url: answer, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
+        return value("state") == state ? value("code").flatMap { $0.isEmpty ? nil : $0 } : nil
+    }
+
+    static func form(_ fields: [(String, String)]) -> Data {
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        return Data(fields.map { "\($0.0)=\($0.1.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")" }.joined(separator: "&").utf8)
+    }
+
+    /// base64 as it may stand in an address
+    static func webSafe(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+
+    static func mimeType(_ name: String) -> String { name.hasSuffix(".m4a") ? "audio/mp4" : "text/plain; charset=UTF-8" }
+
+    /// Name and content in one request
+    static func upload(name: String, parent: String?, content: Data, boundary: String) -> Data {
+        var about: [String: Any] = ["name": name]
+        if let parent { about["parents"] = [parent] }
+        let json = (try? JSONSerialization.data(withJSONObject: about, options: [.sortedKeys])) ?? Data()
+        var body = Data("--\(boundary)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".utf8)
+        body.append(json)
+        body.append(Data("\r\n--\(boundary)\r\nContent-Type: \(mimeType(name))\r\n\r\n".utf8))
+        body.append(content)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        return body
+    }
+}

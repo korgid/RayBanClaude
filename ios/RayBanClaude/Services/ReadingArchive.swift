@@ -1,0 +1,228 @@
+import AVFoundation
+
+/// Keeps what a reading said: one sound file for the pages of each picture and one note. On the iPhone under
+/// Files → this app → 독서 기록; from there `GoogleDriveStore` takes them to Google Drive when the user has signed in.
+@MainActor
+final class ReadingArchive {
+    static let shared = ReadingArchive()
+
+    private struct Running {
+        let name: String
+        let folder: URL
+        let startedAt: Date
+        var level: ReadingLevel
+        var parts: [ReadingRecordPart] = []
+        /// The last part still takes sound and notes
+        var isOpen = false
+    }
+
+    private var running: Running?
+    private let writer = ReadingSoundWriter()
+    /// Pieces are written one after the other, however long one takes to make
+    private var chain: Task<Void, Never>?
+
+    nonisolated static var root: URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent(ReadingRecord.folder, isDirectory: true)
+    }
+
+    func begin(level: ReadingLevel) {
+        end()
+        guard let root = Self.root else { return }
+        let now = Date()
+        let name = ReadingRecord.name(startedAt: now)
+        running = Running(name: name, folder: root.appendingPathComponent(name, isDirectory: true), startedAt: now, level: level)
+    }
+
+    /// Something was said to its end
+    /// - Parameter wave: its sound; nil = the iPhone's voice said it, then it is made once more for the file
+    func add(_ text: String, wave: Data?, voice: AVSpeechSynthesisVoice?) {
+        guard let number = openPart(), let running else { return }
+        let sound = running.parts[number].sound ?? ReadingRecord.soundName(number + 1, of: running.name)
+        self.running?.parts[number].sound = sound
+        let file = running.folder.appendingPathComponent(sound)
+        let writer = self.writer
+        let before = self.chain
+        chain = Task {
+            await before?.value
+            if let wave {
+                await writer.append(wave: wave, to: file)
+            } else {
+                await writer.append(await AppleVoiceSound.make(text, voice: voice), to: file)
+            }
+        }
+    }
+
+    func add(_ notes: [ReadingNote]) {
+        guard !notes.isEmpty, let number = openPart() else { return }
+        running?.parts[number].notes += notes
+    }
+
+    /// The pages of one picture are over: the sound file is closed, the note is written, both go to Google Drive
+    func closePart() {
+        guard let current = running, current.isOpen else { return }
+        running?.isOpen = false
+        let note = ReadingRecord.note(startedAt: current.startedAt, level: current.level, parts: current.parts)
+        let file = current.folder.appendingPathComponent(ReadingRecord.noteName(of: current.name))
+        let writer = self.writer
+        let before = self.chain
+        let work = BackgroundWork()
+        work.begin()
+        chain = Task {
+            await before?.value
+            await writer.close()
+            do { try Data(note.utf8).write(to: file, options: .atomic) } catch { print("[Reading] Note not written: \(error)") }
+            await GoogleDriveStore.shared.sync()
+            work.end()
+        }
+    }
+
+    func end() {
+        closePart()
+        running = nil
+    }
+
+    /// The folder is made with the first content, so that a reading without a page leaves nothing behind
+    private func openPart() -> Int? {
+        guard let current = running else { return nil }
+        if !current.isOpen {
+            do { try FileManager.default.createDirectory(at: current.folder, withIntermediateDirectories: true) } catch {
+                print("[Reading] No folder: \(error)")
+                return nil
+            }
+            running?.parts.append(ReadingRecordPart(time: Date()))
+            running?.isOpen = true
+        }
+        return (running?.parts.count ?? 0) - 1
+    }
+}
+
+/// Writes AAC, about half a megabyte a minute, off the main thread
+actor ReadingSoundWriter {
+    private var file: AVAudioFile?
+    private var place: URL?
+    /// Hidden while it grows: an unfinished file can neither be played nor sent
+    private static func growing(_ url: URL) -> URL { url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent) }
+    private static let rate = 44_100.0
+    private static let bitRate = 64_000
+    /// Between two pieces, as the ear is used to it
+    private static let pause = 0.35
+
+    func append(wave: Data, to url: URL) {
+        guard let buffer = Self.buffer(wave) else { return }
+        append([buffer], to: url)
+    }
+
+    func append(_ buffers: [AVAudioPCMBuffer], to url: URL) {
+        guard !buffers.isEmpty else { return }
+        do {
+            if file == nil || place != url {
+                close()
+                file = try AVAudioFile(forWriting: Self.growing(url), settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: Self.rate,
+                                                                   AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: Self.bitRate])
+                place = url
+            }
+            guard let file else { return }
+            for buffer in buffers {
+                if let fitting = Self.converted(buffer, to: file.processingFormat) { try file.write(from: fitting) }
+            }
+            let frames = AVAudioFrameCount(Self.pause * file.processingFormat.sampleRate)
+            if let silence = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) {
+                silence.frameLength = frames
+                silence.floatChannelData?[0].update(repeating: 0, count: Int(frames))
+                try file.write(from: silence)
+            }
+        } catch {
+            print("[Reading] Sound not written: \(error)")
+        }
+    }
+
+    /// Only a closed file can be played
+    func close() {
+        file = nil
+        guard let done = place else { return }
+        place = nil
+        do { try FileManager.default.moveItem(at: Self.growing(done), to: done) } catch { print("[Reading] Sound not finished: \(error)") }
+    }
+
+    /// The app's own voice delivers a 16 bit WAV with one channel (`NaturalVoiceEngine.wave`)
+    private static func buffer(_ wave: Data) -> AVAudioPCMBuffer? {
+        guard wave.count > waveHead + 2 else { return nil }
+        let bytes = [UInt8](wave)
+        let rate = (0..<4).reduce(0) { $0 | Int(bytes[waveRate + $1]) << (8 * $1) }
+        let count = (bytes.count - waveHead) / 2
+        guard rate > 0, let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(rate), channels: 1, interleaved: false),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)), let samples = buffer.floatChannelData?[0] else { return nil }
+        buffer.frameLength = AVAudioFrameCount(count)
+        for index in 0..<count {
+            let low = UInt16(bytes[waveHead + index * 2]), high = UInt16(bytes[waveHead + index * 2 + 1])
+            samples[index] = Float(Int16(bitPattern: high << 8 | low)) / 32_768
+        }
+        return buffer
+    }
+    private static let waveHead = 44
+    private static let waveRate = 24
+
+    private static func converted(_ buffer: AVAudioPCMBuffer, to format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        if buffer.format == format { return buffer }
+        let frames = AVAudioFrameCount(Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate) + 64
+        guard buffer.frameLength > 0, let converter = AVAudioConverter(from: buffer.format, to: format),
+              let result = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
+        var given = false
+        var failure: NSError?
+        converter.convert(to: result, error: &failure) { _, status in
+            status.pointee = given ? .endOfStream : .haveData
+            defer { given = true }
+            return given ? nil : buffer
+        }
+        return failure == nil && result.frameLength > 0 ? result : nil
+    }
+}
+
+/// The iPhone's voice speaks without giving its sound away; for the file it speaks once more, unheard
+@MainActor
+private enum AppleVoiceSound {
+    /// A voice that never reports its end must not hold up the rest
+    private static let longest: UInt64 = 20_000_000_000
+
+    static func make(_ text: String, voice: AVSpeechSynthesisVoice?) async -> [AVAudioPCMBuffer] {
+        let synthesizer = AVSpeechSynthesizer()
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = voice
+        let collected = Collected()
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            collected.whenDone(done)
+            synthesizer.write(utterance) { buffer in collected.take(buffer) }
+            Task {
+                try? await Task.sleep(nanoseconds: longest)
+                collected.finish()
+            }
+        }
+        _ = synthesizer // alive until here
+        return collected.buffers
+    }
+
+    /// Filled from the synthesizer's own thread
+    private final class Collected: @unchecked Sendable {
+        private let lock = NSLock()
+        private var found: [AVAudioPCMBuffer] = []
+        private var waiting: CheckedContinuation<Void, Never>?
+        var buffers: [AVAudioPCMBuffer] { lock.lock(); defer { lock.unlock() }; return found }
+
+        func whenDone(_ continuation: CheckedContinuation<Void, Never>) { lock.lock(); waiting = continuation; lock.unlock() }
+
+        func take(_ buffer: AVAudioBuffer) {
+            guard let sound = buffer as? AVAudioPCMBuffer, sound.frameLength > 0 else { return finish() } // an empty one is the end
+            lock.lock()
+            found.append(RecognitionSink.copy(sound) ?? sound)
+            lock.unlock()
+        }
+
+        func finish() {
+            lock.lock()
+            let continuation = waiting
+            waiting = nil
+            lock.unlock()
+            continuation?.resume()
+        }
+    }
+}

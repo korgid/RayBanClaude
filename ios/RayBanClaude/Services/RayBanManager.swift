@@ -318,6 +318,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     ///   - onShot: called with its number at the moment a picture is taken, before it has arrived
     /// - Returns: empty when the glasses do not deliver such a picture in time – then `capturePhoto()` is the way
     func captureSharpPhotos(_ count: Int, pause: UInt64, compressed: Bool, patience: TimeInterval, onShot: (Int) -> Void) async -> [Data] {
+        transferShare = nil
+        defer { transferShare = nil }
         guard isArmed else { return [] }
         sharpArrivedLate = false
         await preparing?.value
@@ -342,6 +344,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             sharpFailed = false
             guard camera === cam else { break }
             lastProgress = nil
+            transferShare = nil
             let taken = Date()
             // Compressed more: the print stays as legible (measured on the user's own picture: 84 % of the letters at 2.2 MB,
             // 85 % at 0.6 MB, 46 % at the size of a stream photo) and it arrives several times sooner
@@ -429,10 +432,12 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
                 self.sharpPhoto = data
             }
         }.store(in: streamTokens)
-        cam.photo.transferProgressPublisher.listen { [weak self] _ in
+        cam.photo.transferProgressPublisher.listen { [weak self] progress in
+            let share = progress.totalBytes > 0 ? progress.fraction : nil
             Task { @MainActor [weak self] in
                 guard let self, self.camera === cam else { return }
                 self.lastProgress = Date()
+                self.transferShare = share
             }
         }.store(in: streamTokens)
         cam.photo.errorPublisher.listen { [weak self] error in
@@ -492,6 +497,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     /// How long the last sharp picture took to arrive
     private(set) var sharpSeconds: TimeInterval = 0
     private var lastProgress: Date?
+    /// How much of the sharp picture is here, from 0 to 1; nil while nothing is under way
+    private(set) var transferShare: Double?
     /// The last picture was on its way but too slow
     private(set) var sharpArrivedLate = false
 

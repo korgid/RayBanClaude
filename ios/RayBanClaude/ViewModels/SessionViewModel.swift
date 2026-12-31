@@ -2919,6 +2919,8 @@ final class SessionViewModel: ObservableObject {
             return
         }
         takesPictures = true
+        followReadingWork(id)
+        defer { readingWork = nil }
         let photos = await readingPictures(id)
         takesPictures = false
         guard reading?.id == id, reading?.isPaused == false else {
@@ -2934,6 +2936,7 @@ final class SessionViewModel: ObservableObject {
         photosArrived = config.readingMode == .aloud ? Date() : nil
         speechManager.sayBriefly(config.readingMode == .aloud ? tr("I am reading the page.", "글을 읽고 있어요.")
                                                                : tr("I am looking for difficult words.", "어려운 말을 찾고 있어요."))
+        readingWork = .preparing
         let known = reading?.explained ?? []
         let coarse = rayBanManager.lastCaptureWasFrame && sharpPictures != true
         var prepared: [Data] = []
@@ -2947,10 +2950,12 @@ final class SessionViewModel: ObservableObject {
         }
         if config.readingMode == .aloud {
             guard reading?.id == id else { return }
+            readingWork = .analyzing
             requestPages(prepared, fold: fold, coarse: coarse, known: known, for: id)
             await readOn(id)
             return
         }
+        readingWork = .analyzing
         await explainRound(id, images: prepared + fold, photos: photos.count, folds: fold.count, coarse: coarse, known: known)
         // A question about it, or "독서종료", without touching anything. A locked iPhone does not let the microphone be switched on
         guard readingGoesOn(id), config.autoListen, !callWatch.inProgress, UIApplication.shared.applicationState == .active else { return }
@@ -2977,6 +2982,7 @@ final class SessionViewModel: ObservableObject {
             }
             guard reading?.id == id else { return }
             guard level == config.readingLevel else { continue }
+            readingWork = nil
             guard let said = await explainPages(reply, known: known, level: level, again: again, for: id) else { return }
             known += said
             again = true
@@ -3081,6 +3087,7 @@ final class SessionViewModel: ObservableObject {
                 continue
             }
             let piece = step.piece
+            readingWork = nil
             if let photosArrived {
                 noteTime(tr("⏱ From the pictures to the first sentence:", "⏱ 사진을 받은 뒤 읽기까지"), since: photosArrived)
                 self.photosArrived = nil
@@ -3417,6 +3424,35 @@ final class SessionViewModel: ObservableObject {
     private var heard: Set<String> = []
     /// Pictures are being taken: nothing can be begun anew right now
     @Published private(set) var takesPictures = false
+    /// From the shutter to the first sentence: what the app is busy with
+    @Published private(set) var readingWork: ReadingWork?
+
+    /// Shows how much of the picture is here, and says a word when it has been quiet for too long
+    private func followReadingWork(_ id: UUID) {
+        readingWorkTask?.cancel()
+        readingWorkTask = Task { [weak self] in
+            var spoken = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: Self.workStep)
+                guard let self, !Task.isCancelled, self.reading?.id == id else { return }
+                guard self.takesPictures || self.readingWork != nil else { return }
+                if self.takesPictures, self.shutterSounded {
+                    let now = ReadingWork.receiving(share: self.rayBanManager.transferShare)
+                    if self.readingWork != now { self.readingWork = now }
+                }
+                guard self.readingGoesOn(id), !self.speechManager.isBriefSpeaking, let work = self.readingWork else {
+                    spoken = Date()
+                    continue
+                }
+                guard Date().timeIntervalSince(spoken) >= ReadingWork.quiet else { continue }
+                spoken = Date()
+                self.speechManager.sayBriefly(tr(work.spokenEnglish, work.spokenKorean))
+            }
+        }
+    }
+    private var readingWorkTask: Task<Void, Never>?
+    private var shutterSounded = false
+    private static let workStep: UInt64 = 500_000_000
 
     private func showPlace(rest: [ReadingStep]) {
         let place = PagePlace(step: pageRead.count, steps: pageRead.count + rest.filter { $0.piece != .nextPage }.count)
@@ -3568,18 +3604,23 @@ final class SessionViewModel: ObservableObject {
     /// Full resolution first; when the glasses do not deliver it in time, several small photos – and then for the rest of this
     /// reading, after two such readings from the start (user, 2026-12-31: as quickly as possible)
     private func readingPictures(_ id: UUID) async -> [Data] {
-        let count = config.readingMode == .aloud ? config.readingAloudPhotos : config.readingPhotos
+        // Somebody waits for the voice: one sharp picture. A second took as long again to arrive (user, 2026-12-31: 33 s for
+        // two); a blurred one is noticed and taken anew
+        let count = config.readingMode == .aloud ? 1 : config.readingPhotos
         let begun = Date()
         var firstShot: Date?
         // One sound, however many pictures: how many was said before
         func shutter(_ number: Int) {
             guard number == 0 else { return }
             firstShot = Date()
+            shutterSounded = true
             if let firstShotSince { noteTime(tr("⏱ From the start to the first picture:", "⏱ 독서시작부터 첫 촬영까지"), since: firstShotSince) }
             firstShotSince = nil
             Chime.shared.playShutter()
         }
+        shutterSounded = false
         var photos: [Data] = []
+        var isTurned = false
         let isSharpTried = triesSharp
         if isSharpTried {
             let isCompressed = config.readingCompresses || readingCamera.compressesMore
@@ -3592,6 +3633,14 @@ final class SessionViewModel: ObservableObject {
             if !photos.isEmpty {
                 sharpPictures = true
                 readingCamera.arrived(after: rayBanManager.sharpSeconds)
+                readingWork = .preparing
+                shutterSounded = false
+                for (index, photo) in photos.enumerated() {
+                    guard let upright = await ReadingPhoto.upright(photo, known: readingCamera.turn) else { continue }
+                    photos[index] = upright.picture
+                    isTurned = isTurned || upright.turn != .upright
+                    if upright.sure { readingCamera.learned(upright.turn) }
+                }
             }
         }
         let isSmall = photos.isEmpty
@@ -3621,12 +3670,13 @@ final class SessionViewModel: ObservableObject {
         if !photos.isEmpty {
             let sizes = photos.map(ReadingPhoto.size).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", ")
             let shot = firstShot ?? Date()
-            let receiving = Int(Date().timeIntervalSince(shot).rounded())
+            let receiving = Int((isSmall ? Date().timeIntervalSince(shot) : rayBanManager.sharpSeconds).rounded())
             let whole = Int(Date().timeIntervalSince(begun).rounded())
             let waking = isSmall ? "" : rayBanManager.wakingSeconds.map { ", 카메라 켜기 \(Int($0.camera.rounded()))초 + 사진 기능 \(Int($0.sharp.rounded()))초" } ?? ""
+            let turned = isTurned ? tr(", turned upright", ", 옆으로 누운 사진을 세움") : ""
             let bytes = photos.reduce(0) { $0 + $1.count } / 1000
-            transcript.append(TranscriptMessage(role: .system, text: tr("📸 \(photos.count) picture(s) of the book (\(sizes), \(bytes) KB, received in \(receiving) s, \(whole) s altogether)",
-                                                                        "📸 책 사진 \(photos.count)장 (\(sizes), \(bytes)KB, 받기 \(receiving)초, 모두 \(whole)초\(waking))")))
+            transcript.append(TranscriptMessage(role: .system, text: tr("📸 \(photos.count) picture(s) of the book (\(sizes), \(bytes) KB, received in \(receiving) s, \(whole) s altogether\(turned))",
+                                                                        "📸 책 사진 \(photos.count)장 (\(sizes), \(bytes)KB, 받기 \(receiving)초, 모두 \(whole)초\(waking)\(turned))")))
             if config.readingKeeps, config.readingKeepsPictures { ReadingArchive.shared.add(pictures: photos) }
         }
         return photos
@@ -3635,6 +3685,7 @@ final class SessionViewModel: ObservableObject {
     /// Books the round; after the same trouble three times in a row the reading ends and says why
     private func closeRound(_ id: UUID, _ outcome: ReadingSession.Outcome, saying line: String?) async {
         guard reading?.id == id else { return }
+        if outcome == .unreadable { readingCamera.forgetTurn() }
         guard let ending = reading?.finishRound(outcome, at: Date()) else {
             if let line { await sayReading(line) }
             return

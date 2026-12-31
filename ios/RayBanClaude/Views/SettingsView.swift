@@ -314,9 +314,11 @@ struct SettingsView: View {
                     ForEach(ReadingPlanner.waitChoices(with: viewModel.config.readingWait), id: \.self) { Text(tr("\($0) s", "\($0)초")).tag($0) }
                 }
             }
-            Picker(tr("Pictures each time", "한 번에 찍는 장수"),
-                   selection: viewModel.config.readingMode == .aloud ? $viewModel.config.readingAloudPhotos : $viewModel.config.readingPhotos) {
-                ForEach(ReadingPlanner.photoChoices, id: \.self) { Text(tr("\($0)", "\($0)장")).tag($0) }
+            // Reading aloud takes one sharp picture: every further one would mean 15 seconds of waiting
+            if viewModel.config.readingMode != .aloud {
+                Picker(tr("Pictures each time", "한 번에 찍는 장수"), selection: $viewModel.config.readingPhotos) {
+                    ForEach(ReadingPlanner.photoChoices, id: \.self) { Text(tr("\($0)", "\($0)장")).tag($0) }
+                }
             }
             NavigationLink(tr("Pictures and light", "사진과 그림자 세부 설정")) { readingPictureSettings }
             Toggle(tr("Hear me while reading", "읽는 중에 내 말 듣기"), isOn: $viewModel.config.readingHears)

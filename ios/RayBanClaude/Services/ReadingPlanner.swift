@@ -1187,6 +1187,9 @@ struct ReadingCamera: Codable, Equatable {
     /// The last one took long: the next ones are compressed more
     private(set) var isSlow = false
 
+    /// How the sharp pictures have to be turned; nil until it was seen clearly once
+    private(set) var turn: ReadingTurn?
+
     static let missesAllowed = 2
     /// Longer than this is slow
     static let slow: TimeInterval = 8
@@ -1207,6 +1210,88 @@ struct ReadingCamera: Codable, Equatable {
         if seconds > Self.slow { isSlow = true }
     }
     mutating func missed() { misses += 1 }
+    mutating func learned(_ turn: ReadingTurn) { self.turn = turn }
+    /// Nothing could be read: perhaps it was turned the wrong way, so the next picture is looked at anew
+    mutating func forgetTurn() { turn = nil }
+}
+
+/// The sharp pictures arrive lying on their side and without a note about it (seen on the user's iPhone, 2026-12-31:
+/// 4032×3024, while the small ones are upright). The raw values are those of the EXIF orientation
+enum ReadingTurn: Int, Codable, CaseIterable {
+    case upright = 1, right = 6, left = 8
+
+    /// What to do while nothing is known: the way most cameras lie
+    static let usual = ReadingTurn.right
+
+    /// The glasses always take pictures higher than wide
+    static func isNeeded(width: Double, height: Double) -> Bool { width > height }
+
+    /// - Parameter legible: Korean letters recognized each way, weighed by how sure the recognition was
+    /// - Returns: nil when none is clearly the best
+    static func best(_ legible: [ReadingTurn: Double]) -> ReadingTurn? {
+        let ranked = legible.sorted { $0.value > $1.value }
+        guard let first = ranked.first, first.value >= enough else { return nil }
+        guard ranked.count > 1 else { return first.key }
+        return first.value >= ranked[1].value * clearly ? first.key : nil
+    }
+
+    private static let enough = 20.0
+    private static let clearly = 1.5
+
+    /// Syllables only: upside down print is taken for signs and Latin letters
+    static func weight(_ text: String, confidence: Double) -> Double {
+        Double(text.unicodeScalars.filter { ("가"..."힣").contains($0) }.count) * confidence
+    }
+}
+
+/// What happens between the shutter and the first sentence. Without a word about it nobody knows whether the app is still
+/// working (user's screenshot, 2026-12-31: 33 s, and the screen said "ready")
+enum ReadingWork: Equatable {
+    /// - Parameter share: from 0 to 1, as the glasses report it; nil before the first part
+    case receiving(share: Double?)
+    case preparing
+    case analyzing
+
+    /// Seconds without a word before one is said, and between two
+    static let quiet: TimeInterval = 9
+
+    var korean: String {
+        switch self {
+        case .receiving(let share): return share.map { "사진 받는 중 \(Self.percent($0))%" } ?? "사진 받는 중"
+        case .preparing: return "사진 준비하는 중"
+        case .analyzing: return "글을 읽어 내는 중"
+        }
+    }
+
+    var english: String {
+        switch self {
+        case .receiving(let share): return share.map { "Receiving the picture \(Self.percent($0)) %" } ?? "Receiving the picture"
+        case .preparing: return "Preparing the picture"
+        case .analyzing: return "Working out the text"
+        }
+    }
+
+    var spokenKorean: String {
+        switch self {
+        case .receiving(let share?) where share >= Self.nearly: return "사진을 거의 다 받았어요."
+        case .receiving(let share?) where share >= Self.half: return "사진을 절반 넘게 받았어요."
+        case .receiving: return "사진을 받고 있어요."
+        case .preparing, .analyzing: return "아직 글을 읽어 내고 있어요."
+        }
+    }
+
+    var spokenEnglish: String {
+        switch self {
+        case .receiving(let share?) where share >= Self.nearly: return "The picture is almost here."
+        case .receiving(let share?) where share >= Self.half: return "More than half of the picture is here."
+        case .receiving: return "I am receiving the picture."
+        case .preparing, .analyzing: return "I am still working out the text."
+        }
+    }
+
+    private static let half = 0.5
+    private static let nearly = 0.8
+    private static func percent(_ share: Double) -> Int { Int((min(max(share, 0), 1) * 100).rounded()) }
 }
 
 /// The silence between two sentences (user, 2026-12-31: too long, twice)

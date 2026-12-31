@@ -221,6 +221,7 @@ struct ContentView: View {
     private var stateText: String {
         if viewModel.config.powerSave { return tr("Power save", "절전 중") }
         if viewModel.musicYield { return tr("Music – resting", "음악 재생 중 · 쉬는 중") }
+        if viewModel.state == .idle || viewModel.state == .standby, let work = viewModel.readingWork { return tr(work.english, work.korean) }
         return viewModel.state.label
     }
 
@@ -613,7 +614,7 @@ struct ContentView: View {
                 Text(reading.isPaused
                      ? tr("Reading paused", "독서 잠시 멈춤")
                      : viewModel.config.readingMode == .aloud
-                        ? tr("\(viewModel.config.readingStyle.english) · \(viewModel.config.readingAloudPhotos) picture(s) per page", "\(viewModel.config.readingStyle.korean) · 쪽마다 \(viewModel.config.readingAloudPhotos)장")
+                        ? tr(viewModel.config.readingStyle.english, viewModel.config.readingStyle.korean)
                         : tr("Reading · \(photos) picture(s) every \(minutes) min · \(reading.words + reading.sentences) explained",
                           "독서 중 · \(minutes)분마다 \(photos)장 · 설명 \(reading.words + reading.sentences)개"))
                     .font(.hudMono(11, weight: .medium))
@@ -622,6 +623,13 @@ struct ContentView: View {
                 Button(tr("End", "끝내기")) { viewModel.toggleReading() }
                     .font(.hudMono(11, weight: .medium))
                     .foregroundStyle(Color.hudViolet)
+            }
+            if let work = viewModel.readingWork {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(tr(work.english, work.korean)).font(.hudMono(11)).foregroundStyle(Color.hudMuted)
+                    Spacer()
+                }
             }
             if let place = viewModel.pagePlace, place.steps > 1 { PageSlider(place: place) { viewModel.movePage(to: $0) } }
             HStack(spacing: 10) {

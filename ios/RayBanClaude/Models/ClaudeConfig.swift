@@ -97,6 +97,8 @@ struct ClaudeConfig: Codable, Equatable {
     var readingLevel: ReadingLevel = .standard
     var readingMinutes: Int = ReadingPlanner.standardMinutes
     var readingPhotos: Int = ReadingPlanner.standardPhotos
+    /// Reading aloud: seconds before a picture, to open the book or to turn the page
+    var readingWait: Int = ReadingPlanner.standardWait
     /// The more careful model reads the pages; off = the cheapest one
     var readingCareful: Bool = true
     /// Cost guard: this month's limit in USD. Starts at 50 every month; the user can raise it by voice in
@@ -158,7 +160,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingMinutes, readingPhotos, readingCareful
+        case readingMode, readingLevel, readingMinutes, readingPhotos, readingWait, readingCareful
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -345,6 +347,7 @@ extension ClaudeConfig {
         readingLevel = (try? c.decodeIfPresent(ReadingLevel.self, forKey: .readingLevel)) ?? defaults.readingLevel
         readingMinutes = ReadingPlanner.offeredMinutes(try c.decodeIfPresent(Int.self, forKey: .readingMinutes))
         readingPhotos = ReadingPlanner.offeredPhotos(try c.decodeIfPresent(Int.self, forKey: .readingPhotos))
+        readingWait = ReadingPlanner.offeredWait(try c.decodeIfPresent(Int.self, forKey: .readingWait))
         readingCareful = try c.decodeIfPresent(Bool.self, forKey: .readingCareful) ?? defaults.readingCareful
         lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes
         darkFromMinutes = try c.decodeIfPresent(Int.self, forKey: .darkFromMinutes) ?? defaults.darkFromMinutes

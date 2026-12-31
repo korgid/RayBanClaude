@@ -133,6 +133,46 @@ enum ReadingPlanner {
     static let photoChoices = [1, 2, 3]
     static let standardPhotos = 2
 
+    /// Reading aloud: seconds to open the book or to turn the page, before a picture is taken (user, 2026-12-31: adjustable)
+    static let waitChoices = [3, 5, 7, 10, 15, 20, 30, 45, 60]
+    static let standardWait = 10
+    private static let waitRange = 3...60
+
+    static func offeredWait(_ stored: Int?) -> Int { stored.flatMap { waitRange.contains($0) ? $0 : nil } ?? standardWait }
+    /// A time that was said and is not in the list still has its place in Settings
+    static func waitChoices(with chosen: Int) -> [Int] { Set(waitChoices + [chosen]).sorted() }
+
+    enum Wait: Equatable {
+        case seconds(Int)
+        /// Understood, but too short to turn a page or too long to wait for
+        case outOfRange
+    }
+
+    /// "촬영 시간 5초로 바꿔 줘" (example: 촬영시간5초로바꿔줘, https://regex101.com)
+    private static let waitPattern = "^(민자야)?(독서|책|책읽기|읽어주기)?(사진)?(촬영|찍는|대기)(대기)?(시간|간격)?(을|은|를)?([0-9]+|[일이삼사오육칠팔구십]+)초(로|만|뒤|뒤로|후|후로)?(좀)?(바꿔|바꿔줘|바꿀게|바꾸자|변경|변경해|변경해줘|해|해줘|할게|하자|맞춰|맞춰줘|설정|설정해|설정해줘|늘려|늘려줘|줄여|줄여줘)?(요)?$"
+    /// Only while reading, otherwise it asks for one photo (example: 5초뒤에찍어줘, https://regex101.com)
+    private static let waitWhileReadingPattern = "^([0-9]+|[일이삼사오육칠팔구십]+)초(뒤에|뒤|후에|후|마다)(찍어|찍어줘|촬영|촬영해|촬영해줘)(요)?$"
+
+    static func wait(askedBy text: String, reading: Bool) -> Wait? {
+        let words = compact(text)
+        guard matches(words, waitPattern) || (reading && matches(words, waitWhileReadingPattern)) else { return nil }
+        guard let end = words.firstIndex(of: "초") else { return nil }
+        let number = String(words[..<end].reversed().prefix { $0.isNumber || koreanDigits[$0] != nil || $0 == "십" }.reversed())
+        guard let seconds = Int(number) ?? koreanNumber(number), waitRange.contains(seconds) else { return .outOfRange }
+        return .seconds(seconds)
+    }
+
+    private static let koreanDigits: [Character: Int] = ["일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9]
+
+    /// Up to 99: "십오", "이십"
+    private static func koreanNumber(_ word: String) -> Int? {
+        let parts = word.split(separator: "십", omittingEmptySubsequences: false).map(String.init)
+        func digit(_ part: String) -> Int? { part.count == 1 ? part.first.flatMap { koreanDigits[$0] } : nil }
+        if parts.count == 1 { return digit(parts[0]) }
+        guard parts.count == 2, let tens = parts[0].isEmpty ? 1 : digit(parts[0]), let ones = parts[1].isEmpty ? 0 : digit(parts[1]) else { return nil }
+        return tens * 10 + ones
+    }
+
     static func offeredMinutes(_ stored: Int?) -> Int { stored.flatMap { minuteChoices.contains($0) ? $0 : nil } ?? standardMinutes }
     static func offeredPhotos(_ stored: Int?) -> Int { stored.flatMap { photoChoices.contains($0) ? $0 : nil } ?? standardPhotos }
 
@@ -196,6 +236,10 @@ enum ReadingPlanner {
         - Several photos usually show the same pages: use them together, a letter blurred on one may be clear on another, and write every page once.
         - Never guess. For a word or passage that you cannot really read write \(unreadMark), once for each place. A likely word is not a \
         read word. If you recognize the book, do not fill anything in from memory.
+        - Only exception, the end of a line at the fold between the two pages: the paper bends away there, and the last one to three \
+        syllables are squeezed together. Look at them on the enlargements of the fold, if there are any. When strokes of them are visible \
+        and just one word fits these strokes, the words before it and the beginning of the next line, write that word without a mark. \
+        Nothing visible, or two words would fit: \(unreadMark).
 
         The explanations (W, S):
         - At most 8 for all photos together, only what one needs to follow the text; most T lines have none. Never for a word you could not read clearly.
@@ -212,8 +256,8 @@ enum ReadingPlanner {
     static let unreadMark = "[?]"
 
     /// - Parameter last: the last sentences that were read aloud
-    static func aloudQuestion(photos: Int, coarse: Bool, explained: [String], last: [String]) -> String {
-        var text = question(photos: photos, coarse: coarse, explained: explained)
+    static func aloudQuestion(photos: Int, folds: Int = 0, coarse: Bool, explained: [String], last: [String]) -> String {
+        var text = question(photos: photos, folds: folds, coarse: coarse, explained: explained)
         if !last.isEmpty { text += "\nThe reading aloud stopped after: \(String(last.joined(separator: " ").suffix(placeLetters)))" }
         return text
     }
@@ -222,8 +266,13 @@ enum ReadingPlanner {
     private static let placeLetters = 160
 
     /// The part that goes with the pictures
-    static func question(photos: Int, coarse: Bool, explained: [String]) -> String {
+    /// - Parameter folds: enlargements of the fold that follow the photos
+    static func question(photos: Int, folds: Int = 0, coarse: Bool, explained: [String]) -> String {
         var text = photos == 1 ? "One photo of the book." : "\(photos) photos of the book, taken a few seconds apart."
+        if folds > 0 {
+            text += " The last \(folds) pictures are no further pages: they show the fold between the two pages of one of these photos once more, "
+                + "from top to bottom, enlarged and stretched sideways, for the ends of the lines on the left page and the beginnings on the right page."
+        }
         if coarse { text += " At least one is only a coarse video frame: small print may be illegible." }
         if !explained.isEmpty { text += "\nAlready explained: \(explained.joined(separator: ", "))" }
         return text
@@ -303,6 +352,48 @@ enum ReadingPlanner {
             .insetBy(dx: -margin, dy: -margin).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
         return area.width * area.height < wholePicture ? area : nil
     }
+
+    /// The fold between two open pages. The paper bends away there, so the ends of the lines are only a few dots wide; sent once
+    /// more, stretched sideways, they can be read (measured on the user's own picture, 2026-12-31). Upper and lower half
+    /// apart, because the fold is rarely upright on the picture.
+    /// - Parameters:
+    ///   - area: the book, from `bookArea`
+    ///   - aspect: width of the picture divided by its height
+    /// - Returns: parts of the picture from top to bottom; empty for a single page
+    static func foldParts(lines: [CGRect], area: CGRect, aspect: Double) -> [CGRect] {
+        guard area.height > 0, area.width * aspect / area.height >= spreadShape else { return [] }
+        let inside = lines.filter { $0.intersects(area) }
+        return [0.0, 0.5].map { top in
+            let half = CGRect(x: area.minX, y: area.minY + area.height * top, width: area.width, height: area.height * 0.5)
+            let fold = foldPlace(inside.filter { $0.midY >= half.minY && $0.midY <= half.maxY }, in: area)
+            let part = CGRect(x: fold - area.width * foldShare / 2, y: half.minY - area.height * foldOverlap,
+                              width: area.width * foldShare, height: half.height + area.height * foldOverlap * 2)
+            return part.intersection(area)
+        }
+    }
+
+    /// Where the fewest lines are, in the middle part of the book. No gap found: its middle
+    private static func foldPlace(_ lines: [CGRect], in area: CGRect) -> Double {
+        let places = (0...foldSteps).map { area.minX + area.width * (foldSearch.lowerBound + (foldSearch.upperBound - foldSearch.lowerBound) * Double($0) / Double(foldSteps)) }
+        let covered = places.map { place in lines.filter { $0.minX <= place && $0.maxX >= place }.count }
+        guard let fewest = covered.min() else { return area.midX }
+        // Neighbouring places with the same number are one gap
+        let gaps = places.indices.reduce(into: [[Int]]()) { gaps, index in
+            guard covered[index] == fewest else { return }
+            if gaps.last?.last == index - 1 { gaps[gaps.count - 1].append(index) } else { gaps.append([index]) }
+        }
+        let middles = gaps.map { (places[$0[0]] + places[$0[$0.count - 1]]) / 2 }
+        return middles.min { abs($0 - area.midX) < abs($1 - area.midX) } ?? area.midX
+    }
+
+    /// Two open pages are wider than this, a single page is not
+    private static let spreadShape = 0.95
+    private static let foldShare = 0.2
+    private static let foldOverlap = 0.03
+    private static let foldSearch = 0.35...0.65
+    private static let foldSteps = 60
+    /// Size in which a part of the fold is sent: about two and a half times wider than it is
+    static let foldSize = CGSize(width: 1200, height: 1300)
 
     private static let minLines = 6
     private static let maxLines = 400
@@ -520,23 +611,24 @@ struct ReadingSession: Equatable {
     /// Opened again and quiet: goes on after this long
     static let settle: TimeInterval = 3
     static let remembered = 80
-    /// Reading aloud: time to open the book or to turn the page (user, 2026-12-31)
-    static let pageTurn: TimeInterval = 10
-    /// 10, 30, 90 seconds
+    /// The same page or no picture again: 10, 30, 90 seconds
     private static let patience = 3.0
+    private static let longestWait: TimeInterval = 90
 
     /// Sent along, so that nothing is explained twice
     var explained: [String] { terms }
     var isPaused: Bool { pausedAt != nil }
 
     /// Counted from the beginning of one round to the beginning of the next; the first one comes at once
-    /// - Parameter mode: reading aloud knows no interval: ten seconds after the start and after every page, longer when that led to nothing
-    func isDue(at now: Date, minutes: Int, mode: ReadingMode = .explain) -> Bool {
+    /// - Parameters:
+    ///   - mode: reading aloud knows no interval: a few seconds after the start and after every page, longer when that led to nothing
+    ///   - wait: these seconds
+    func isDue(at now: Date, minutes: Int, mode: ReadingMode = .explain, wait: Int = ReadingPlanner.standardWait) -> Bool {
         guard !isPaused else { return false }
         if mode == .aloud {
             guard let lastEnd else { return false } // the start line or a page is still being said
-            let wait = Self.pageTurn * pow(Self.patience, Double(max(quietRounds, failures?.count ?? 0)))
-            return now.timeIntervalSince(lastEnd) >= wait
+            let longer = Double(wait) * pow(Self.patience, Double(max(quietRounds, failures?.count ?? 0)))
+            return now.timeIntervalSince(lastEnd) >= min(longer, max(Double(wait), Self.longestWait))
         }
         guard let lastStart else { return true }
         let interval = lastFailed ? min(Self.retry, TimeInterval(minutes * 60)) : TimeInterval(minutes * 60)

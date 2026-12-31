@@ -145,6 +145,37 @@ check(ReadingPlanner.bookArea(lines: (0..<10).map { CGRect(x: 0.02, y: 0.02 + Do
 check(ReadingPlanner.bookArea(lines: (0..<8).map { CGRect(x: Double($0 % 2) * 0.6, y: Double($0 / 2) * 0.25, width: 0.05, height: 0.01) }) == nil, "scattered signs: the whole picture")
 check(ReadingPlanner.enlargement(width: 640, height: 480) == 3 && ReadingPlanner.enlargement(width: 4000, height: 3000) == 0.5 && ReadingPlanner.enlargement(width: 0, height: 0) == 1, "enlarged with a limit, never beyond what is sent")
 
+print("The fold")
+if let area = ReadingPlanner.bookArea(lines: shelf + pages) {
+    let parts = ReadingPlanner.foldParts(lines: shelf + pages, area: area, aspect: 0.75)
+    check(parts.isEmpty == (area.width * 0.75 / area.height < 0.95), "only two pages have a fold")
+    let wide = ReadingPlanner.foldParts(lines: pages, area: area, aspect: 2)
+    check(wide.count == 2 && wide.allSatisfy { $0.minX < 0.52 && $0.maxX > 0.55 && $0.width < area.width * 0.21 }, "both ends of the lines at the fold are on it")
+    check(wide[0].maxY > wide[1].minY && wide[0].minY <= area.minY + 0.0001 && wide[1].maxY >= area.maxY - 0.0001, "from top to bottom without a hole")
+    // A book held at an angle: the fold is further right below
+    let slanted = pages.map { $0.offsetBy(dx: ($0.minY - 0.2) * 0.3, dy: 0) }
+    let tilted = ReadingPlanner.foldParts(lines: slanted, area: area, aspect: 2)
+    check(tilted[1].midX > tilted[0].midX + 0.01, "the lower half follows a slanted fold")
+    let merged = pages.filter { $0.minX < 0.5 }.map { CGRect(x: $0.minX, y: $0.minY, width: 0.31, height: $0.height) }
+    check(ReadingPlanner.foldParts(lines: merged, area: area, aspect: 2).allSatisfy { abs($0.midX - area.midX) < 0.01 }, "no gap between the pages: the middle")
+} else { check(false, "book found") }
+check(ReadingPlanner.question(photos: 2, folds: 2, coarse: false, explained: []).contains("last 2 pictures are no further pages")
+      && !ReadingPlanner.question(photos: 2, coarse: false, explained: []).contains("fold"), "enlargements are not taken for pages")
+
+print("Time before a picture")
+for (text, seconds) in [("촬영 시간 5초로 바꿔 줘", 5), ("촬영 시간 오 초로 바꿔줘", 5), ("촬영시간을 20초로 해 줘", 20), ("독서 촬영 대기 시간 십오 초로 변경해 줘", 15), ("찍는 시간 이십 초로 늘려 줘", 20), ("촬영 간격 7초", 7), ("대기 시간 30초로", 30)] {
+    check(ReadingPlanner.wait(askedBy: text, reading: false) == .seconds(seconds), text)
+}
+check(ReadingPlanner.wait(askedBy: "5초 뒤에 찍어 줘", reading: true) == .seconds(5) && ReadingPlanner.wait(askedBy: "5초 뒤에 찍어 줘", reading: false) == nil, "outside a reading that is one photo")
+for text in ["촬영 시간 1초로 바꿔 줘", "촬영 시간 90초로 바꿔 줘", "촬영 시간 0초"] { check(ReadingPlanner.wait(askedBy: text, reading: true) == .outOfRange, text) }
+for text in ["촬영 시간이 얼마야", "5초", "타이머 5초로 바꿔 줘", "촬영해 줘", "초콜릿 사진 찍어 줘", "촬영 시간 3분으로 바꿔 줘"] { check(ReadingPlanner.wait(askedBy: text, reading: true) == nil, "not: \(text)") }
+check(ReadingPlanner.offeredWait(nil) == 10 && ReadingPlanner.offeredWait(0) == 10 && ReadingPlanner.offeredWait(8) == 8 && ReadingPlanner.waitChoices(with: 8).contains(8), "ten seconds unless changed")
+var quick = ReadingSession(startedAt: second(0))
+quick.finishedSpeaking(at: second(0))
+check(!quick.isDue(at: second(4), minutes: 5, mode: .aloud, wait: 5) && quick.isDue(at: second(5), minutes: 5, mode: .aloud, wait: 5), "the chosen time counts")
+_ = quick.finishRound(.samePage, at: second(0))
+check(!quick.isDue(at: second(89), minutes: 5, mode: .aloud, wait: 60) && quick.isDue(at: second(90), minutes: 5, mode: .aloud, wait: 60), "never more than a minute and a half")
+
 print("Rounds")
 let start = Date(timeIntervalSince1970: 1_800_000_000)
 func at(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }

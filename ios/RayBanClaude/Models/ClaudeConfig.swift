@@ -93,6 +93,7 @@ struct ClaudeConfig: Codable, Equatable {
     /// Go on listening also after a route or YouTube was started (iPhone microphone, beside the other app's sound)
     var listenBeside: Bool = true
     /// Reading aide: whose words the explanations use, minutes from one round to the next, pictures in one round
+    var readingMode: ReadingMode = .standard
     var readingLevel: ReadingLevel = .standard
     var readingMinutes: Int = ReadingPlanner.standardMinutes
     var readingPhotos: Int = ReadingPlanner.standardPhotos
@@ -157,7 +158,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingLevel, readingMinutes, readingPhotos, readingCareful
+        case readingMode, readingLevel, readingMinutes, readingPhotos, readingCareful
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -340,6 +341,7 @@ extension ClaudeConfig {
         ownName = storedOwn ?? defaults.ownName
         formerTalkShortcut = try c.decodeIfPresent(String.self, forKey: .formerTalkShortcut) ?? defaults.formerTalkShortcut
         formerOwnName = try c.decodeIfPresent(String.self, forKey: .formerOwnName) ?? defaults.formerOwnName
+        readingMode = (try? c.decodeIfPresent(ReadingMode.self, forKey: .readingMode)) ?? defaults.readingMode
         readingLevel = (try? c.decodeIfPresent(ReadingLevel.self, forKey: .readingLevel)) ?? defaults.readingLevel
         readingMinutes = ReadingPlanner.offeredMinutes(try c.decodeIfPresent(Int.self, forKey: .readingMinutes))
         readingPhotos = ReadingPlanner.offeredPhotos(try c.decodeIfPresent(Int.self, forKey: .readingPhotos))

@@ -291,11 +291,17 @@ struct SettingsView: View {
 
     private var readingSection: some View {
         Section {
+            Picker(tr("Way of reading", "독서 방식"), selection: $viewModel.config.readingMode) {
+                ForEach(ReadingMode.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
+            }
+            .pickerStyle(.segmented)
             Picker(tr("Explain for", "설명 수준"), selection: $viewModel.config.readingLevel) {
                 ForEach(ReadingLevel.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
             }
-            Picker(tr("Take pictures every", "사진 찍는 간격"), selection: $viewModel.config.readingMinutes) {
-                ForEach(ReadingPlanner.minuteChoices, id: \.self) { Text(tr("\($0) min", "\($0)분")).tag($0) }
+            if viewModel.config.readingMode == .explain {
+                Picker(tr("Take pictures every", "사진 찍는 간격"), selection: $viewModel.config.readingMinutes) {
+                    ForEach(ReadingPlanner.minuteChoices, id: \.self) { Text(tr("\($0) min", "\($0)분")).tag($0) }
+                }
             }
             Picker(tr("Pictures each time", "한 번에 찍는 장수"), selection: $viewModel.config.readingPhotos) {
                 ForEach(ReadingPlanner.photoChoices, id: \.self) { Text(tr("\($0)", "\($0)장")).tag($0) }
@@ -304,8 +310,8 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Reading aide", "독서"))
         } footer: {
-            Text(tr("Say “start reading”: the glasses take pictures of your book again and again, and difficult words and sentences are explained aloud. Say “stop reading” to end. The pictures go to the Claude API; two every 5 minutes cost about 0.4 dollars an hour (estimate), with “Read carefully” off about a twentieth. Changes count from the next pictures on. Letters that are too small or blurred are left out, not guessed.",
-                    "“독서시작”이라고 말하면 안경이 정한 간격으로 책을 찍고, 어려운 단어와 문장을 소리로 설명해요. “독서종료”라고 하면 끝나요. 사진은 클로드 API로 보내요. 5분마다 2장이면 1시간에 약 0.4달러로 추정하고, ‘정확한 모델로 읽기’를 끄면 약 20분의 1이에요. 바꾼 설정은 다음 사진부터 적용돼요. 너무 작거나 흐린 글자는 추측하지 않고 빼요."))
+            Text(tr("“Explain”: you read, the glasses take pictures of the book every few minutes, and difficult words and sentences are explained. “Read aloud”: ten seconds after the start and after every page a picture is taken, and the book is read to you with explanations in between. By voice: “start reading”, “read to me”, “stop reading”. The pictures go to the Claude API; estimated cost an hour: explaining every 5 minutes about 0.4 dollars, reading aloud without a break about 0.5 to 0.8, with “Read carefully” off about a twentieth. Letters that are too small or blurred are left out, not guessed.",
+                    "‘설명’은 직접 읽으시는 동안 정한 간격으로 책을 찍어 어려운 단어와 문장을 설명해요. ‘읽어주기’는 시작하고 10초 뒤, 그리고 책장을 넘길 때마다 찍어서 책을 읽어 주고 중간에 어려운 말도 설명해요. 말로는 “독서시작”, “책 읽어 줘”, “독서종료”라고 하고, 독서 중에는 “읽어주기로 바꿔 줘”나 “설명으로 바꿔 줘”라고 하면 돼요. 사진은 클로드 API로 보내요. 1시간 추정 요금은 설명이 5분 간격일 때 약 0.4달러, 읽어주기를 쉬지 않고 쓰면 약 0.5~0.8달러예요. ‘정확한 모델로 읽기’를 끄면 약 20분의 1이에요. 너무 작거나 흐린 글자는 추측하지 않고 빼요."))
         }
     }
 

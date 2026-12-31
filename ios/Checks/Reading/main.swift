@@ -21,6 +21,21 @@ for text in ["독서 시작하는 방법 알려 줘", "독서가 뭐야", "독�
     check(!ReadingPlanner.asksToStart(text) && !ReadingPlanner.asksToStop(text), "no command: \(text)")
 }
 
+print("Two ways of reading")
+for text in ["읽어주기 시작", "책 읽어 줘", "책 좀 읽어 줄래요?", "독서 읽어주기 시작해 줘", "읽어주기로 독서 시작", "낭독 시작", "read to me"] {
+    check(ReadingPlanner.asksToStart(text) && ReadingPlanner.mode(startedBy: text) == .aloud && !ReadingPlanner.asksToStop(text), "reads aloud: \(text)")
+}
+for text in ["독서 설명 시작", "설명으로 독서 시작", "독서 설명 모드 켜 줘"] {
+    check(ReadingPlanner.asksToStart(text) && ReadingPlanner.mode(startedBy: text) == .explain, "explains: \(text)")
+}
+check(ReadingPlanner.asksToStart("독서시작") && ReadingPlanner.mode(startedBy: "독서시작") == nil, "not named: as chosen in Settings")
+for text in ["읽어주기로 바꿔 줘", "읽어주기", "이제 읽어주기로 할게요", "낭독 모드로 바꿔 줘", "책 읽어 줘"] { check(ReadingPlanner.mode(switchedBy: text) == .aloud, "changes to reading aloud: \(text)") }
+for text in ["설명으로 바꿔 줘", "설명 모드로 바꿔", "이제 설명으로 해 줘"] { check(ReadingPlanner.mode(switchedBy: text) == .explain, "changes to explaining: \(text)") }
+for text in ["설명해 줘", "방금 그 문장 설명해 줘", "문자 읽어 줘", "일정 읽어 줘", "이 문장 읽어 줘", "책 읽어 줘서 고마워", "설명 시작", "읽어주기가 뭐야", "사진 설명으로 카톡 보내 줘"] {
+    check(ReadingPlanner.mode(switchedBy: text) == nil && !ReadingPlanner.asksToStart(text), "no change: \(text)")
+}
+check(ReadingMode.standard == .explain, "explains unless chosen otherwise")
+
 print("Settings")
 check(ReadingPlanner.offeredMinutes(nil) == 5 && ReadingPlanner.offeredMinutes(7) == 5 && ReadingPlanner.offeredMinutes(0) == 5 && ReadingPlanner.offeredMinutes(10) == 10, "interval")
 check(ReadingPlanner.offeredPhotos(nil) == 2 && ReadingPlanner.offeredPhotos(50) == 2 && ReadingPlanner.offeredPhotos(1) == 1, "pictures")
@@ -44,6 +59,70 @@ check(slander.spoken == "참소. 남을 헐뜯어 죄가 있는 것처럼 일러
 
 check(ReadingPlanner.wasPartlyLegible(good + "\nPARTLY.") && !ReadingPlanner.wasPartlyLegible(good), "a large part could not be read")
 check(ReadingPlanner.answer(good + "\nPARTLY", explained: []) == .notes([slander, borrowed]), "that line is no explanation")
+
+print("Pages read aloud")
+let first = "어느 마을에 책을 아주 좋아하는 사람이 살았습니다."
+let next = "그 사람은 날마다 저녁이 되면 등불 아래에서 책을 읽었습니다."
+func read(_ text: String, last: [String] = [], explained: [String] = [], whole: Bool = true, chunk: Int = 7) -> (said: [ReadingPiece], reader: PageReader) {
+    var reader = PageReader(last: last, explained: explained)
+    var said: [ReadingPiece] = []
+    var rest = Substring(text)
+    while !rest.isEmpty { said += reader.take(String(rest.prefix(chunk))); rest = rest.dropFirst(chunk) }
+    said += reader.finish(whole: whole)
+    return (said, reader)
+}
+let page = "T|\(first)\nW|등불|기름으로 켜는 옛날 등이에요.\nS|그 사람은 날마다|매일 책을 읽었다는 뜻이에요.\nT|\(next)"
+let lamp = ReadingNote(kind: .word, term: "등불", explanation: "기름으로 켜는 옛날 등이에요.")
+let daily = ReadingNote(kind: .sentence, term: "그 사람은 날마다", explanation: "매일 책을 읽었다는 뜻이에요.")
+for chunk in [1, 7, 1000] {
+    let result = read(page, chunk: chunk)
+    check(result.said == [.text(first), .note(lamp, opens: true), .note(daily, opens: false), .text(next)] && result.reader.outcome == .pages && result.reader.notes == [lamp, daily], "text with explanations in between, \(chunk) letters at a time")
+}
+check(ReadingPiece.note(lamp, opens: true).spoken == "설명이에요. 등불. 기름으로 켜는 옛날 등이에요.", "an explanation is announced")
+var early = PageReader(last: [], explained: [])
+check(early.take("T|\(first)\nT|그 사") == [.text(first)], "the first sentence is said while the rest is still being written")
+check(early.finish(whole: false).isEmpty && early.outcome == .pages, "broken off: half a sentence is not said")
+check(read("다음은 본문이에요.\nT|\(first)").said == [.text(first)], "words of the model itself are not read out")
+check(read("T|\(first) \(next)", last: [first]).said == [.text(next)], "goes on behind the last sentence")
+let again = read("T|\(first)\nW|등불|기름으로 켜는 옛날 등이에요.", last: [first])
+check(again.said.isEmpty && again.reader.outcome == .nothingNew && read("NONE").reader.outcome == .nothingNew, "the same page is not read twice, nor explained")
+check(read("T|\(first)\nW|등불|기름으로 켜는 옛날 등이에요.", explained: ["등불"]).said == [.text(first)], "not explained twice")
+check(read("T|그렇다. \(next)", last: ["그렇다."]).said == [.text("그렇다. " + next)], "a short sentence may come again")
+let hole = read("T|\(first) 그 사람은 [?] 저녁이 되면 등불 아래에서 책을 읽었습니다.")
+check(hole.said == [.text(first + " 그 사람은 … 저녁이 되면 등불 아래에서 책을 읽었습니다.")] && hole.reader.gaps == 1, "a blurred place is left out and counted")
+check(read("T|어느 [?] 책을 [?] 사람이 [?]").reader.outcome == .unreadable && read("T|[?]").reader.outcome == .unreadable && read("UNREADABLE").reader.outcome == .unreadable, "more holes than text")
+let mixed = read("T|\(first)\nT|어느 [?] 책을 [?]\nW|책|종이로 된 것이에요.\nT|\(next)")
+check(mixed.said == [.text(first), .text(next)] && mixed.reader.gaps == 2, "a sentence full of holes is left out with its explanation")
+check(read("").reader.outcome == .broken && read("사진을 볼 수 없어요.").reader.outcome == .broken, "no text in the agreed form")
+check(ReadingPlanner.sentences("값은 3.5배였다. 1. 서론 그가 말했다. “가자.” 그리고 끝없이") == ["값은 3.5배였다.", "1. 서론 그가 말했다.", "“가자.”", "그리고 끝없이"], "cut at full stops only")
+let long = read("T|" + (0..<12).map { "\($0)번째 문장은 이렇게 조금 길게 이어지다가 끝이 났습니다." }.joined(separator: " ")).said
+check(long.count > 3 && long.allSatisfy { $0.spoken.count <= 90 }, "a long paragraph in several pieces")
+check(ReadingPlanner.aloudInstructions(level: .middle).contains("[?]") && ReadingPlanner.aloudInstructions(level: .high).contains("high school")
+      && ReadingPlanner.aloudQuestion(photos: 2, coarse: false, explained: ["등불"], last: [first]).contains(first), "level, holes and the place where it stopped are in the question")
+for text in ["넘겼어요", "다음", "다음 쪽 읽어 줘", "계속 읽어 줘", "네 넘겼어요"] { check(ReadingPlanner.hasTurnedPage(text), "page turned: \(text)") }
+for text in ["다음 일정 알려 줘", "넘겼어야 했나", "네", "다음 주 날씨", "그게 무슨 뜻이야"] { check(!ReadingPlanner.hasTurnedPage(text), "something else: \(text)") }
+
+func second(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }
+func due(_ session: ReadingSession, _ seconds: TimeInterval) -> Bool { session.isDue(at: second(seconds), minutes: 5, mode: .aloud) }
+var listener = ReadingSession(startedAt: second(0))
+check(!due(listener, 5), "not while the start line is spoken")
+listener.finishedSpeaking(at: second(6))
+check(!due(listener, 15) && due(listener, 16), "the first picture after ten seconds")
+listener.beginRound(at: second(16))
+check(!due(listener, 400), "not while a page is read, however long")
+_ = listener.finishRound(.pages([lamp]), at: second(200))
+listener.spoke(first + " " + next)
+listener.finishedSpeaking(at: second(205))
+check(listener.readings == 1 && listener.words == 1 && listener.lastSpoken == [first, next], "what was really said is remembered")
+check(!due(listener, 214) && due(listener, 215), "ten seconds to turn the page, whatever the interval says")
+listener.hurry()
+check(due(listener, 206), "at once when the user says so")
+for (round, wait) in [(1, 30.0), (2, 90.0)] {
+    listener.beginRound(at: second(1000))
+    check(listener.finishRound(.samePage, at: second(1000)) == nil && !due(listener, 1000 + wait - 1) && due(listener, 1000 + wait), "the same page, time \(round): waits longer")
+}
+listener.beginRound(at: second(2000))
+check(listener.finishRound(.samePage, at: second(2000)) == .samePage, "three times the same page: ends instead of costing money")
 
 print("Where the book is")
 // Two pages of lines in the lower half, as on a picture of the glasses, and a few spines on a shelf above

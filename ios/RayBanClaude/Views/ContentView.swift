@@ -602,7 +602,9 @@ struct ContentView: View {
             Image(systemName: "book").foregroundStyle(Color.hudViolet)
             Text(reading.isPaused
                  ? tr("Reading paused", "독서 잠시 멈춤")
-                 : tr("Reading · \(photos) picture(s) every \(minutes) min · \(reading.words + reading.sentences) explained",
+                 : viewModel.config.readingMode == .aloud
+                    ? tr("Reading aloud · \(photos) picture(s) per page", "책 읽어주기 · 쪽마다 \(photos)장")
+                    : tr("Reading · \(photos) picture(s) every \(minutes) min · \(reading.words + reading.sentences) explained",
                       "독서 중 · \(minutes)분마다 \(photos)장 · 설명 \(reading.words + reading.sentences)개"))
                 .font(.hudMono(11, weight: .medium))
                 .foregroundStyle(Color.hudInk)

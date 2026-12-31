@@ -1299,6 +1299,7 @@ final class SessionViewModel: ObservableObject {
     private static let noticeStep: UInt64 = 150_000_000
     /// A notice is waited for at most this often (× 150 ms)
     private static let noticeMaxTries = 110
+    private static let patientFactor = 4
     private static let endExplainedKey = "RayBanClaudeEndExplainedDay"
 
     private static func isEndCommand(_ text: String) -> Bool {
@@ -1307,14 +1308,16 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// Say a short notice and wait until it has been spoken to the end
-    private func sayAndWait(_ text: String) async {
+    /// - Parameter patient: a sentence of a book may take longer than a notice
+    private func sayAndWait(_ text: String, patient: Bool = false) async {
         guard !callWatch.inProgress else { return }
-        speechManager.sayBriefly(text)
+        let most = Self.noticeMaxTries * (patient ? Self.patientFactor : 1)
+        speechManager.sayBriefly(text, patient: patient)
         var tries = 0
         repeat {
             try? await Task.sleep(nanoseconds: Self.noticeStep)
             tries += 1
-        } while speechManager.isBriefSpeaking && tries < Self.noticeMaxTries
+        } while speechManager.isBriefSpeaking && tries < most
     }
 
     enum EndReason {
@@ -2212,6 +2215,12 @@ final class SessionViewModel: ObservableObject {
     /// The glasses deliver pictures in full resolution: nil = not tried yet in this reading
     private var sharpPictures: Bool?
     private var toldPartly = false
+    /// Reading aloud: text that is still to be said. Called away in the middle, the app goes on here afterwards
+    private var unread: [ReadingPiece] = []
+    /// The answer is still being written; more is to come
+    private var pageRequest: Task<Void, Never>?
+    private var pageReader: PageReader?
+    private var toldToTurn = false
     private static let readingTick: UInt64 = 1_000_000_000
     /// Between two pictures of the same pages: a small movement of the head makes different letters blurred
     private static let readingPause: UInt64 = 1_000_000_000
@@ -2236,6 +2245,19 @@ final class SessionViewModel: ObservableObject {
             return true
         }
         guard !isProcessing else { return false }
+        if reading != nil, !stallAnswerPending, let mode = ReadingPlanner.mode(switchedBy: text) {
+            heldQuestion = nil
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            switchReading(to: mode)
+            return true
+        }
+        if reading != nil, !stallAnswerPending, config.readingMode == .aloud, pageReader == nil, ReadingPlanner.hasTurnedPage(text) {
+            heldQuestion = nil
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            reading?.hurry()
+            goIdle()
+            return true
+        }
         if reading == nil, ReadingPlanner.asksToStop(text) {
             transcript.append(TranscriptMessage(role: .user, text: text))
             sayHere(tr("No reading is running.", "진행 중인 독서가 없어요."))
@@ -2248,6 +2270,7 @@ final class SessionViewModel: ObservableObject {
             return true
         }
         if holdBackForLimit(text) { return true }
+        if let mode = ReadingPlanner.mode(startedBy: text) { config.readingMode = mode }
         await startReading()
         return true
     }
@@ -2255,6 +2278,23 @@ final class SessionViewModel: ObservableObject {
     private func sayHere(_ line: String) {
         transcript.append(TranscriptMessage(role: .assistant, text: line))
         if meeting.isActive { sayInEar(line); goIdle() } else { answerHere(line) }
+    }
+
+    private func dropPages() {
+        pageRequest?.cancel()
+        pageRequest = nil
+        pageReader = nil
+        unread = []
+    }
+
+    /// "읽어주기로 바꿔 줘" in the middle of a reading; Settings remember it
+    private func switchReading(to mode: ReadingMode) {
+        config.readingMode = mode
+        dropPages()
+        reading?.finishedSpeaking(at: Date())
+        sayHere(mode == .aloud
+            ? tr("I take a picture in a moment and read the book aloud.", "잠시 뒤에 찍어서 책을 읽어 드릴게요.")
+            : tr("From the next pictures on I explain difficult words.", "다음 사진부터 어려운 말을 설명할게요."))
     }
 
     /// Why a reading cannot begin right now
@@ -2275,13 +2315,18 @@ final class SessionViewModel: ObservableObject {
         reading = session
         sharpPictures = nil
         toldPartly = false
+        toldToTurn = false
+        dropPages()
         state = .idle
         AppNotices.clearReading()
         let (minutes, photos) = (config.readingMinutes, config.readingPhotos)
-        let line = tr("Starting the reading. I take \(photos) picture(s) every \(minutes) minute(s). Just go on reading.", "독서를 시작할게요. \(minutes)분마다 \(photos)장씩 찍을게요. 그대로 읽고 계시면 돼요.")
+        let line = config.readingMode == .aloud
+            ? tr("I will read the book to you. Open it, I take \(photos) picture(s) in ten seconds.", "책을 읽어 드릴게요. 책을 펴 주세요. 10초 뒤에 \(photos)장 찍을게요.")
+            : tr("Starting the reading. I take \(photos) picture(s) every \(minutes) minute(s). Just go on reading.", "독서를 시작할게요. \(minutes)분마다 \(photos)장씩 찍고 어려운 말을 설명할게요. 그대로 읽고 계시면 돼요.")
         transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
         await sayAndWait(line)
         guard reading?.id == session.id else { return }
+        reading?.finishedSpeaking(at: Date()) // the ten seconds before the first page count from here
         // Called again while the line was spoken: the pictures wait until that is over
         if !speechManager.isTakingCommand, !isProcessing { restForReading() }
         // Never cancelled: it ends by itself as soon as this reading is over (a cancelled task could not wait for the last words)
@@ -2326,14 +2371,17 @@ final class SessionViewModel: ObservableObject {
     private func forgetReading() {
         guard let ended = reading else { return }
         reading = nil
+        dropPages()
         AppNotices.clearReading()
         speechManager.dropBriefs()
         transcript.append(TranscriptMessage(role: .system, text: "📖 " + readingSummary(tr("Reading ended.", "독서를 마쳤어요."), of: ended)))
     }
 
     private func readingSummary(_ line: String, of ended: ReadingSession? = nil) -> String {
-        guard let session = ended ?? reading, session.words + session.sentences > 0 else { return line }
-        return line + tr(" \(session.words) words and \(session.sentences) sentences explained.", " 단어 \(session.words)개와 문장 \(session.sentences)개를 설명했어요.")
+        guard let session = ended ?? reading else { return line }
+        let read = session.readings > 0 ? tr(" Pages read aloud \(session.readings) time(s).", " 책은 \(session.readings)번 읽어 드렸어요.") : ""
+        guard session.words + session.sentences > 0 else { return line + read }
+        return line + read + tr(" \(session.words) words and \(session.sentences) sentences explained.", " 단어 \(session.words)개와 문장 \(session.sentences)개를 설명했어요.")
     }
 
     private func endReading(saying line: String) async {
@@ -2372,7 +2420,12 @@ final class SessionViewModel: ObservableObject {
             if session.goesOn(at: now), UIApplication.shared.applicationState == .active { restForReading() }
             return
         }
-        guard session.isDue(at: now, minutes: config.readingMinutes) else { return }
+        // Called away in the middle of a page: first the rest of it
+        if pageReader != nil {
+            await readOn(session.id)
+            return
+        }
+        guard session.isDue(at: now, minutes: config.readingMinutes, mode: config.readingMode) else { return }
         await readingRound(session.id)
     }
 
@@ -2394,9 +2447,15 @@ final class SessionViewModel: ObservableObject {
         work.begin()
         defer { work.end() }
         await sayAndWait(tr("Taking a photo.", "촬영할게요."))
-        guard readingGoesOn(id) else { return }
+        guard readingGoesOn(id) else {
+            reading?.finishedSpeaking(at: Date()) // called away: the ten seconds of reading aloud begin anew
+            return
+        }
         let photos = await readingPictures(id)
-        guard reading?.id == id, reading?.isPaused == false else { return }
+        guard reading?.id == id, reading?.isPaused == false else {
+            reading?.finishedSpeaking(at: Date())
+            return
+        }
         guard !photos.isEmpty else {
             await closeRound(id, .noPhoto, saying: tr("The glasses took no picture. I will try again in a minute.", "안경으로 사진을 찍지 못했어요. 1분 안에 다시 찍어 볼게요."))
             return
@@ -2404,20 +2463,138 @@ final class SessionViewModel: ObservableObject {
         if let last = photos.last { lastPhoto = (last, Date()) }
         let level = config.readingLevel
         let known = reading?.explained ?? []
+        let coarse = rayBanManager.lastCaptureWasFrame && sharpPictures != true
         var prepared: [Data] = []
         for photo in photos { prepared.append(await ReadingPhoto.prepared(photo)) }
+        if config.readingMode == .aloud {
+            guard reading?.id == id else { return }
+            requestPages(prepared, coarse: coarse, known: known, for: id)
+            await readOn(id)
+            return
+        }
         let reply: String
         do {
             reply = try await directClient.complete(system: ReadingPlanner.instructions(level: level),
-                                                    user: ReadingPlanner.question(photos: photos.count, coarse: rayBanManager.lastCaptureWasFrame && sharpPictures != true, explained: known),
+                                                    user: ReadingPlanner.question(photos: photos.count, coarse: coarse, explained: known),
                                                     images: prepared, model: ReadingPlanner.model(careful: config.readingCareful),
                                                     apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokens)
         } catch {
             transcript.append(TranscriptMessage(role: .system, text: "⚠️ \(error.localizedDescription)"))
-            await closeRound(id, .noAnswer, saying: tr("I got no explanation this time. I will try again with the next pictures.", "이번에는 설명을 받지 못했어요. 다음 사진에서 다시 해 볼게요."))
+            await closeRound(id, .noAnswer, saying: Self.noReadingAnswer(false))
             return
         }
         guard reading?.id == id else { return }
+        await explainPages(reply, known: known, for: id)
+        // A question about it, or "독서종료", without touching anything. A locked iPhone does not let the microphone be switched on
+        guard readingGoesOn(id), config.autoListen, !callWatch.inProgress, UIApplication.shared.applicationState == .active else { return }
+        listenWithChime(quietly: true)
+    }
+
+    private static func noReadingAnswer(_ aloud: Bool) -> String {
+        aloud ? tr("I got no text this time. I will try again with the next pictures.", "이번에는 글을 받지 못했어요. 다음 사진에서 다시 해 볼게요.")
+            : tr("I got no explanation this time. I will try again with the next pictures.", "이번에는 설명을 받지 못했어요. 다음 사진에서 다시 해 볼게요.")
+    }
+
+    private static var unreadable: String {
+        tr("I could not read the text on this picture. I will try again with the next one.", "이번 사진에서는 글씨를 읽지 못했어요. 다음 사진에서 다시 읽어 볼게요.")
+    }
+
+    /// Reading aloud: asks for the text; what arrives is put into `unread` line by line while `readOn` is already speaking
+    private func requestPages(_ images: [Data], coarse: Bool, known: [String], for id: UUID) {
+        let last = reading?.lastSpoken ?? []
+        pageReader = PageReader(last: last, explained: known)
+        let work = BackgroundWork()
+        work.begin()
+        pageRequest = Task { [weak self] in
+            defer { work.end() }
+            guard let self else { return }
+            var whole = true
+            do {
+                _ = try await self.directClient.complete(system: ReadingPlanner.aloudInstructions(level: self.config.readingLevel),
+                                                         user: ReadingPlanner.aloudQuestion(photos: images.count, coarse: coarse, explained: known, last: last),
+                                                         images: images, model: ReadingPlanner.model(careful: self.config.readingCareful),
+                                                         apiKey: self.config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokensAloud) { [weak self] text in
+                    guard let self, !Task.isCancelled else { return }
+                    self.gotPages(self.pageReader?.take(text) ?? [])
+                }
+            } catch {
+                whole = false
+                if !Task.isCancelled { self.transcript.append(TranscriptMessage(role: .system, text: "⚠️ \(error.localizedDescription)")) }
+            }
+            // Ended or changed meanwhile: what comes now belongs to nothing any more
+            guard !Task.isCancelled, self.reading?.id == id else { return }
+            self.gotPages(self.pageReader?.finish(whole: whole) ?? [])
+            self.pageRequest = nil
+        }
+    }
+
+    /// Written down as it comes. The text of the book is a quotation and stays as it is; explanations are made polite
+    private func gotPages(_ pieces: [ReadingPiece]) {
+        guard !pieces.isEmpty else { return }
+        let new = pieces.map { piece -> ReadingPiece in
+            guard usesKorean, case .note(let note, let opens) = piece else { return piece }
+            return .note(ReadingNote(kind: note.kind, term: note.term, explanation: PoliteStyle.polite(note.explanation)), opens: opens)
+        }
+        transcript.append(TranscriptMessage(role: .assistant, text: "📖 " + new.map(\.shown).joined(separator: "\n\n")))
+        unread += new
+    }
+
+    /// Says what is there and waits for the rest of the answer. Called away in the middle, the app goes on here afterwards
+    /// with the same piece (`readingStep`)
+    private func readOn(_ id: UUID) async {
+        while !unread.isEmpty || pageRequest != nil {
+            guard readingGoesOn(id) else { return }
+            guard let piece = unread.first else {
+                try? await Task.sleep(nanoseconds: Self.noticeStep)
+                continue
+            }
+            await sayAndWait(piece.spoken, patient: true)
+            guard readingGoesOn(id), unread.first == piece else {
+                noteReadText(piece)
+                return
+            }
+            unread.removeFirst()
+            if case .text(let text) = piece { reading?.spoke(text) }
+        }
+        guard readingGoesOn(id), let reader = pageReader else { return }
+        pageReader = nil
+        await closePages(reader, for: id)
+        guard reading?.id == id else { return }
+        reading?.finishedSpeaking(at: Date()) // time to turn the page
+        // "넘겼어요", "독서종료" or a question, without touching anything, in the seconds before the next picture
+        guard readingGoesOn(id), config.autoListen, !callWatch.inProgress, UIApplication.shared.applicationState == .active else { return }
+        listenWithChime(noSpeechTimeout: ReadingSession.pageTurn, quietly: true)
+    }
+
+    /// "이 문장 무슨 뜻이야?": a question to Claude knows what was just read
+    private func noteReadText(_ current: ReadingPiece? = nil) {
+        let text = ((reading?.lastSpoken.suffix(Self.readSentencesForQuestions)).map(Array.init) ?? []) + [current?.shown].compactMap { $0 }
+        guard !text.isEmpty else { return }
+        noteFreeTurn(tr("(the app is reading a book aloud)", "(앱이 책을 읽어 주는 중)"), text.joined(separator: " "))
+    }
+    private static let readSentencesForQuestions = 8
+
+    private func closePages(_ reader: PageReader, for id: UUID) async {
+        switch reader.outcome {
+        case .pages:
+            await closeRound(id, .pages(reader.notes), saying: nil)
+            noteReadText()
+            guard readingGoesOn(id) else { return }
+            let left = reader.gaps > 0 ? tr("I left out \(reader.gaps) blurred place(s). ", "흐려서 건너뛴 곳이 \(reader.gaps)군데 있어요. ") : ""
+            let turn = toldToTurn ? tr("Please turn the page.", "책장을 넘겨 주세요.")
+                : tr("Please turn the page. I take the next picture in ten seconds.", "다 읽었어요. 책장을 넘겨 주세요. 10초 뒤에 다시 찍을게요.")
+            toldToTurn = true
+            await sayAndWait(left + turn)
+        case .nothingNew:
+            await closeRound(id, .samePage, saying: tr("I have read these pages already. Please turn the page.", "이 쪽은 이미 읽어 드렸어요. 책장을 넘겨 주세요."))
+        case .unreadable:
+            await closeRound(id, .unreadable, saying: Self.unreadable)
+        case .broken:
+            await closeRound(id, .noAnswer, saying: Self.noReadingAnswer(true))
+        }
+    }
+
+    private func explainPages(_ reply: String, known: [String], for id: UUID) async {
         switch ReadingPlanner.answer(reply, explained: known) {
         case .notes(let notes):
             await closeRound(id, .explained(notes), saying: nil)
@@ -2429,13 +2606,10 @@ final class SessionViewModel: ObservableObject {
         case .nothingNew:
             await closeRound(id, .nothingNew, saying: tr("Nothing new to explain here.", "여기에는 새로 설명할 말이 없어요."))
         case .unreadable:
-            await closeRound(id, .unreadable, saying: tr("I could not read the text on this picture. I will try again with the next one.", "이번 사진에서는 글씨를 읽지 못했어요. 다음 사진에서 다시 읽어 볼게요."))
+            await closeRound(id, .unreadable, saying: Self.unreadable)
         case .broken:
-            await closeRound(id, .noAnswer, saying: tr("I got no explanation this time. I will try again with the next pictures.", "이번에는 설명을 받지 못했어요. 다음 사진에서 다시 해 볼게요."))
+            await closeRound(id, .noAnswer, saying: Self.noReadingAnswer(false))
         }
-        // A question about it, or "독서종료", without touching anything. A locked iPhone does not let the microphone be switched on
-        guard readingGoesOn(id), config.autoListen, !callWatch.inProgress, UIApplication.shared.applicationState == .active else { return }
-        listenWithChime(quietly: true)
     }
 
     /// Full resolution first; when the glasses do not deliver it, the usual photo – and then for the rest of this reading
@@ -2476,7 +2650,8 @@ final class SessionViewModel: ObservableObject {
         switch ending {
         case .noPhoto: why = tr("The glasses took no picture three times in a row, so I am ending the reading. Check whether they are connected and on your face.", "세 번 이어서 사진을 찍지 못해 독서를 마칠게요. 안경이 연결되어 있는지, 쓰고 계신지 확인해 주세요.")
         case .unreadable: why = tr("I could not read the text three times in a row, so I am ending the reading.", "세 번 이어서 글씨를 읽지 못해 독서를 마칠게요.")
-        default: why = tr("I got no explanation three times in a row, so I am ending the reading.", "세 번 이어서 설명을 받지 못해 독서를 마칠게요. 인터넷 연결을 확인해 주세요.")
+        case .samePage: why = tr("The page was the same three times in a row, so I am ending the reading.", "같은 쪽이 세 번 이어져서 독서를 마칠게요. 다시 읽으려면 “책 읽어 줘”라고 말해 주세요.")
+        default: why = tr("I got no answer three times in a row, so I am ending the reading.", "세 번 이어서 답을 받지 못해 독서를 마칠게요. 인터넷 연결을 확인해 주세요.")
         }
         await endReading(saying: why)
     }

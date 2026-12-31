@@ -1360,7 +1360,7 @@ final class SpeechManager: NSObject, ObservableObject {
     /// A word or two right now on the iPhone voice (countdown) – does not touch the speaking state
     /// - Parameter brisk: a little faster than usual - an interpretation has to keep up with the speaker
     /// - Parameter urgent: has to come this very moment (countdown before a photo) - always the iPhone's voice
-    func sayBriefly(_ text: String, brisk: Bool = false, urgent: Bool = false) {
+    func sayBriefly(_ text: String, brisk: Bool = false, urgent: Bool = false, patient: Bool = false) {
         briefVoice = OwnVoice()
         briefVoice.say(echoes(of: text))
         lastBrief = text
@@ -1374,7 +1374,7 @@ final class SpeechManager: NSObject, ObservableObject {
             MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk) }
         }
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.naturalVoicePatience * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64((patient ? Self.readingPatience : Self.naturalVoicePatience) * 1_000_000_000))
             guard let self, let job = self.briefJobs[id] else { return }
             job.cancel()
             self.briefMade(id, wave: nil, text: text, brisk: brisk)
@@ -1411,6 +1411,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private let briefPlayer = AudioDataPlayer()
     /// The iPhone's voice takes over when the app's own has not made a sentence after this long
     private static let naturalVoicePatience: TimeInterval = 5
+    /// A book is not suddenly read on by another voice because one long sentence took longer to make
+    private static let readingPatience: TimeInterval = 15
     /// No notice lasts this long: whatever never reported its end must not hold up the next one
     private static let longestBrief: TimeInterval = 60
 

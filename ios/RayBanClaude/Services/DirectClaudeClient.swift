@@ -255,8 +255,11 @@ final class DirectClaudeClient {
 
     /// One self-contained question outside the conversation (meeting aide, summaries): no tools, no history.
     /// Returns the answer text; the cost guard still sees the usage.
-    /// - Parameter images: JPEGs in the size they are meant to be sent in (reading aide)
-    func complete(system: String, user: String, images: [Data] = [], model: String, apiKey: String, maxTokens: Int, webSearch: Bool = false) async throws -> String {
+    /// - Parameters:
+    ///   - images: JPEGs in the size they are meant to be sent in (reading aide)
+    ///   - onText: gets the answer piece by piece while it is being written
+    func complete(system: String, user: String, images: [Data] = [], model: String, apiKey: String, maxTokens: Int, webSearch: Bool = false,
+                  onText: ((String) -> Void)? = nil) async throws -> String {
         guard !apiKey.isEmpty else { throw DirectError.missingKey }
         var question: [[String: Any]] = images.map {
             ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": $0.base64EncodedString()]]
@@ -273,7 +276,13 @@ final class DirectClaudeClient {
         ]
         if usesFallback { body["fallbacks"] = "default" }
         if webSearch { body["tools"] = [["type": "web_search_20260209", "name": "web_search", "max_uses": 1]] }
-        let response = try await post(body, apiKey: apiKey, usesFallback: usesFallback)
+        let response: [String: Any]
+        if let onText {
+            body["stream"] = true
+            response = try await postStream(body, apiKey: apiKey, usesFallback: usesFallback, aside: onText)
+        } else {
+            response = try await post(body, apiKey: apiKey, usesFallback: usesFallback)
+        }
         onUsage?(response, model)
         guard response["stop_reason"] as? String != "refusal" else { return "" }
         var content = response["content"] as? [[String: Any]] ?? []
@@ -299,7 +308,8 @@ final class DirectClaudeClient {
 
     /// Like `post`, but reads the answer as server-sent events. Text pieces go to `onTextDelta` at once;
     /// the return value is the same message object the non-streaming API would have returned.
-    private func postStream(_ body: [String: Any], apiKey: String, usesFallback: Bool) async throws -> [String: Any] {
+    /// - Parameter aside: not part of the conversation: the text goes there, and the conversation's history is not touched
+    private func postStream(_ body: [String: Any], apiKey: String, usesFallback: Bool, aside: ((String) -> Void)? = nil) async throws -> [String: Any] {
         var request = try makeRequest(body, apiKey: apiKey, usesFallback: usesFallback)
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
 
@@ -331,8 +341,10 @@ final class DirectClaudeClient {
                 let payload = line.dropFirst(Self.sseDataPrefix.count).trimmingCharacters(in: .whitespaces)
                 guard let data = payload.data(using: .utf8),
                       let event = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
-                onActivity?()
-                if let text = try assembler.consume(event), !text.isEmpty { onTextDelta?(text) }
+                if aside == nil { onActivity?() }
+                if let text = try assembler.consume(event), !text.isEmpty {
+                    if let aside { aside(text) } else { onTextDelta?(text) }
+                }
             }
         } catch let error as DirectError {
             throw error
@@ -340,7 +352,7 @@ final class DirectClaudeClient {
             throw DirectError.offline
         }
         guard let message = assembler.finish() else { throw DirectError.badResponse(status) }
-        if assembler.lossy { streamLossy = true }
+        if assembler.lossy, aside == nil { streamLossy = true }
         return message
     }
 
@@ -639,8 +651,8 @@ final class DirectClaudeClient {
     private static let essentialsReading = """
 
 
-    READING AIDE (독서): the app itself takes pictures of a book every few minutes and explains difficult words. You cannot \
-    switch it. Asked for it in other words: tell them to say "독서시작" (end: "독서종료"); level, interval and number of \
+    READING AIDE (독서): the app itself takes pictures of a book and explains difficult words every few minutes, or reads the book aloud page by page. You cannot \
+    switch it. Asked for it in other words: tell them to say "독서시작" or "책 읽어 줘" (end: "독서종료"); level, interval and number of \
     pictures are under 설정 → 독서.
     """
 

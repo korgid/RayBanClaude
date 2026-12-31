@@ -230,8 +230,9 @@ final class SessionViewModel: ObservableObject {
     /// Before a countdown, wait at most this often (× 100 ms) for the sentence being spoken
     private static let quietWaitTries = 80
     private static let quietWaitStep: UInt64 = 100_000_000
-    /// Shortcut right after launch: wait at most this often (× 150 ms) until the app is ready
-    private static let glassesKnownTries = 15
+    /// After a start by the icon "독서시작": 3 s at most
+    private static let glassesKnownTries = 60
+    /// Shortcut right after launch: wait at most this often (× 50 ms) until the app is ready
     private static let shortcutReadyTries = 60
     private static let shortcutReadyStep: UInt64 = 50_000_000
 

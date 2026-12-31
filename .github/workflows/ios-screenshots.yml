@@ -147,6 +147,30 @@ jobs:
           xcrun simctl ui "$UDID" appearance dark
           NAME=14-conversation-dark shoot "${KO[@]}"
           NAME=16-first-screen-dark shoot -demoEmpty "${KO[@]}"
+          xcrun simctl ui "$UDID" appearance light
+
+          # The real download of the models by iOS: ended in the middle, taken up again, and kept by the next installation
+          if [ -z "$ONLY" ] || echo "17-engines" | grep -qE -- "$ONLY"; then
+            NAME=17-engines shoot -demoEmpty -demoEngines "${KO[@]}"
+            limited 60 xcrun simctl terminate "$UDID" com.raybanclaude.app || true
+            NAME=18-engines-again shoot -demoEmpty -demoEngines "${KO[@]}"
+            data() { limited 60 xcrun simctl get_app_container "$UDID" com.raybanclaude.app data; }
+            files() { ls "$(data)/Library/Application Support/Engines" 2>/dev/null | sort | tr '\n' ' '; }
+            for try in $(seq 1 60); do
+              [ "$(files)" = "sensevoice-2024-07-17 supertonic-3-2026-05-11 " ] && break
+              sleep 5
+            done
+            echo "Fetched: $(files)"
+            [ "$(files)" = "sensevoice-2024-07-17 supertonic-3-2026-05-11 " ]
+            (cd "$(data)/Library/Application Support/Engines" && shasum -a 256 */*) | tee "$RUNNER_TEMP/sums"
+            for sum in $(sed -n 's/^ *sha256: "\(.*\)"),$/\1/p' ios/RayBanClaude/Services/EnginePack.swift); do grep -q "$sum" "$RUNNER_TEMP/sums"; done
+            made="$(stat -f %B "$(data)/Library/Application Support/Engines/sensevoice-2024-07-17/sensevoice.int8.onnx")"
+            NAME=19-engines-ready shoot -demoEmpty -demoEngines "${KO[@]}"
+            xcrun simctl install "$UDID" ios/build/Build/Products/Debug-iphonesimulator/RayBanClaude.app
+            NAME=20-engines-new-version shoot -demoEmpty -demoEngines "${KO[@]}"
+            [ "$(stat -f %B "$(data)/Library/Application Support/Engines/sensevoice-2024-07-17/sensevoice.int8.onnx")" = "$made" ]
+            echo "Installed over the old one: the models are still there and were not fetched again"
+          fi
           ls -la screenshots
 
       - name: Crash reports

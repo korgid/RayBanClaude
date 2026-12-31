@@ -107,6 +107,22 @@ jobs:
           DYLD_LIBRARY_PATH="$PWD/Engine/out/mac" "$RUNNER_TEMP/voice-checks" RayBanClaude/Resources/VoiceModel \
             RayBanClaude/Resources/MeetingModel/sensevoice.int8.onnx RayBanClaude/Resources/MeetingModel/sensevoice-tokens.txt
 
+      # The models are not in the install file: the iPhone fetches them from these addresses, once
+      - name: Checks for fetching the models (a bad server, a full iPhone, damaged files, the real archives)
+        working-directory: ios
+        run: |
+          sed -n 's/^ *address: "\(.*\)",$/\1/p' RayBanClaude/Services/EnginePack.swift > "$RUNNER_TEMP/addresses"
+          curl -fL --retry 4 -o "$RUNNER_TEMP/voice.archive" "$(sed -n 1p "$RUNNER_TEMP/addresses")"
+          curl -fL --retry 4 -o "$RUNNER_TEMP/meeting.archive" "$(sed -n 2p "$RUNNER_TEMP/addresses")"
+          xcrun swiftc -swift-version 5 -O -import-objc-header Engine/Bridging-Header.h -I Engine/out/include -lbz2 \
+            RayBanClaude/Services/EnginePack.swift RayBanClaude/Services/EngineStore.swift Checks/Engines/main.swift -o "$RUNNER_TEMP/fetch-checks"
+          mkdir -p "$RUNNER_TEMP/served"
+          python3 Checks/Engines/server.py 8123 "$RUNNER_TEMP/served" & server=$!
+          sleep 2
+          "$RUNNER_TEMP/fetch-checks" 8123 "$RUNNER_TEMP/served" "$RUNNER_TEMP/voice.archive" "$RUNNER_TEMP/meeting.archive" \
+            RayBanClaude/Resources/VoiceModel RayBanClaude/Resources/MeetingModel || { kill $server; exit 1; }
+          kill $server
+
       - name: Checks for the calendar (days, new entries, Google calendar, addresses)
         working-directory: ios
         run: |
@@ -268,15 +284,13 @@ jobs:
             build 2>&1 | tee build.log | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
 
-      - name: The models for the meeting listening and the voice are in the app
+      - name: The models are not in the app, the terms of the voice are
         working-directory: ios
         run: |
           app=build/Build/Products/Release-iphoneos/RayBanClaude.app
-          for file in duration.onnx text.onnx estimator.onnx vocoder.onnx tts.json indexer.bin voices.bin LICENSE.txt; do
-            ls -l "$app/supertonic-$file"
-          done
-          ls -l build/Build/Products/Release-iphoneos/RayBanClaude.app/sensevoice.int8.onnx \
-                build/Build/Products/Release-iphoneos/RayBanClaude.app/sensevoice-tokens.txt
+          ls -l "$app/supertonic-LICENSE.txt"
+          [ -z "$(find "$app" -name '*.onnx' -o -name 'supertonic-*.bin' -o -name 'sensevoice*')" ]
+          du -sh "$app"
 
       - name: Compiler warnings in our own code
         working-directory: ios

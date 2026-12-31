@@ -494,6 +494,9 @@ struct ContentView: View {
             if let reading = viewModel.reading {
                 readingBanner(reading).padding(.horizontal, 16).padding(.top, 6)
             }
+            if let engines = viewModel.engineStatus {
+                EngineBanner(viewModel: viewModel, status: engines).padding(.horizontal, 16).padding(.top, 6)
+            }
             if let warning = viewModel.reinstallWarning {
                 noticeBanner(warning).padding(.horizontal, 16).padding(.top, 6)
             }

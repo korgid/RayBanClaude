@@ -26,7 +26,12 @@ targets:
     type: application
     platform: iOS
     sources:
-      - RayBanClaude
+      # The models stay out of the install file: the iPhone fetches them once (EnginePack.swift). The build still gets them
+      # for its checks
+      - path: RayBanClaude
+        excludes:
+          - Resources/MeetingModel
+          - Resources/VoiceModel
     dependencies:
       - package: meta-wearables-dat-ios
         product: MWDATCore
@@ -65,7 +70,7 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: Engine/Bridging-Header.h
         HEADER_SEARCH_PATHS: $(SRCROOT)/Engine/out/include
         LIBRARY_SEARCH_PATHS: $(SRCROOT)/Engine/out/ios
-        OTHER_LDFLAGS: "$(inherited) -lsherpa-onnx -lonnxruntime -lc++"
+        OTHER_LDFLAGS: "$(inherited) -lsherpa-onnx -lonnxruntime -lc++ -lbz2"
 
 schemes:
   RayBanClaude:

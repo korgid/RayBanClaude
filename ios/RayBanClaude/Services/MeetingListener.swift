@@ -34,8 +34,8 @@ final class MeetingListener: @unchecked Sendable {
     var onText: ((String) -> Void)?
     /// The model could not be opened. Called on the main thread, once.
     var onFailure: (() -> Void)?
-    /// For checks: makes the recognizer (the app takes the one that lies in the app)
-    var makeTranscriber: () -> MeetingTranscriber? = { MeetingTranscriber.bundled(threads: MeetingListener.threads) }
+    /// For checks: makes the recognizer (the app takes the one it has fetched)
+    var makeTranscriber: () -> MeetingTranscriber? = { MeetingTranscriber.fetched(threads: MeetingListener.threads) }
 
     var counts: MeetingEngineCounts {
         lock.lock()
@@ -136,6 +136,11 @@ final class MeetingListener: @unchecked Sendable {
         let number = meeting
         lock.unlock()
         work.async { [weak self] in self?.write(piece, of: number) }
+    }
+
+    /// The model was fetched (again)
+    func tryAgain() {
+        work.async { [weak self] in self?.loadFailed = false }
     }
 
     private func load() {

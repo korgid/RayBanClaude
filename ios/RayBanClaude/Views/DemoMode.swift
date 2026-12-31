@@ -22,5 +22,7 @@ enum DemoMode {
     static var showLatestPhoto: Bool { isActive && arguments.contains("-demoLatestPhoto") }
     /// Listening on the other Bluetooth device
     static var showOtherDevice: Bool { isActive && arguments.contains("-demoOtherDevice") }
+    /// Really fetches the models: the only way to see iOS's own download at work without an iPhone
+    static var fetchesEngines: Bool { isActive && arguments.contains("-demoEngines") }
     static var showPowerSave: Bool { isActive && arguments.contains("-demoPowerSave") }
 }

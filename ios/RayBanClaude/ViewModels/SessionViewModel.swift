@@ -290,11 +290,47 @@ final class SessionViewModel: ObservableObject {
                 self?.transcript.append(TranscriptMessage(role: .system, text: tr("👓 “Hey Meta” channel: \(reason)", "👓 메타 호출 연결: \(reason)")))
             }
             metaLaunch.follow(enabled: config.metaLaunch)
+            setupEngines()
             startMusicWatch()
             // The glasses take priority: if paired, they are the camera (iPhone only as a fallback)
             if rayBanManager.isRegistered { activeFrameSource = .rayBan }
             refreshReinstallReminder()
         }
+    }
+
+    // MARK: - The models the iPhone fetches once
+
+    let engines = EngineStore()
+    /// nil: everything is there
+    @Published private(set) var engineStatus: EngineStatus?
+
+    private func setupEngines() {
+        engines.isInFront = { MainActor.assumeIsolated { UIApplication.shared.applicationState == .active } }
+        engines.keepAlive = {
+            MainActor.assumeIsolated {
+                let work = BackgroundWork()
+                work.begin()
+                return { MainActor.assumeIsolated { work.end() } }
+            }
+        }
+        engines.onReady = { [weak self] kind, folder, isNew in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.speechManager.modelArrived(kind, folder: folder, isNew: isNew)
+                guard isNew else { return }
+                self.transcript.append(TranscriptMessage(role: .system, text: kind == .voice
+                    ? tr("✅ The new voice is there.", "✅ 새 목소리를 다 받았어요.\(self.reading == nil ? "" : " 이번 독서가 끝나면 새 목소리로 말할게요.")")
+                    : tr("✅ Meeting listening and translation are ready.", "✅ 받아쓰기 엔진을 다 받았어요. 이제 회의듣기와 번역을 쓸 수 있어요.")))
+            }
+        }
+        engines.onChange = { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.engineStatus != self.engines.status else { return }
+                self.engineStatus = self.engines.status
+            }
+        }
+        speechManager.onModelUnopened = { [weak self] in self?.engines.verify($0) }
+        engines.start(suspects: speechManager.suspectModels)
     }
 
     /// The app's interface language follows the speech language
@@ -701,6 +737,7 @@ final class SessionViewModel: ObservableObject {
                 ? tr("Live translation is running. End it first.", "실시간 번역 중이에요. 먼저 끝내 주세요.")
                 : tr("Meeting listening is running. End it first.", "회의듣기 중이에요. 먼저 끝내 주세요.")
         }
+        if !DemoMode.isActive, let reason = engines.whyNoMeeting { return reason }
         // The user's decision: meeting speech never goes to Apple's servers. Without on-device transcription
         // there is no meeting listening
         guard speechManager.canHearMeetings else {
@@ -953,6 +990,7 @@ final class SessionViewModel: ObservableObject {
         state = .idle
         if DemoMode.showOtherDevice { listeningPlace = .other }
         if DemoMode.showPowerSave { config.powerSave = true }
+        if DemoMode.fetchesEngines { setupEngines() }
         guard !DemoMode.showEmpty else { return }
         transcript = demoTranscript
         if DemoMode.showConfirmation {
@@ -1600,6 +1638,7 @@ final class SessionViewModel: ObservableObject {
                 if state == .standby || state == .listening { state = .idle }
             }
         case .active:
+            engines.revive()
             checkHandoffOnReturn()
             if !callWatch.inProgress, callPause == nil { resumeReading() }
             // The user has opened this app: the meeting may have the microphone again
@@ -2825,10 +2864,12 @@ final class SessionViewModel: ObservableObject {
         let shootsAtOnce = config.readingMode == .aloud && config.readingWait <= ReadingPlanner.standardWait
         let soon = byHand ? tr("Bring the whole book into view and press the button.", "책 전체가 보이게 맞추고 촬영 버튼을 눌러 주세요.") : shootsAtOnce ? tr("I take the picture as soon as the camera is ready.", "카메라가 준비되면 바로 찍을게요.")
             : tr("I take the picture in \(config.readingWait) seconds.", "\(config.readingWait)초 뒤에 찍을게요.")
-        let line = config.readingMode == .aloud
+        // The voice does not change in the middle of a book, so it is said before
+        let voice = config.naturalVoice && usesKorean && !DemoMode.isActive && !engines.isReady(.voice) ? " 새 목소리를 아직 받는 중이라 이번에는 아이폰 목소리로 말할게요." : ""
+        let line = (config.readingMode == .aloud
             ? !resumed.isEmpty ? tr("We stopped at \(resumed). Open the book there.", "지난번에 \(resumed)까지 읽었어요. 그다음을 펴 주세요.\(recap) \(soon)") : tr("Open the book. \(soon)", "책을 펴 주세요. \(soon)")
             : byHand ? tr("Starting the reading. Press the camera button at every page.", "독서를 시작할게요. 쪽마다 촬영 버튼으로 찍으면 어려운 말을 설명할게요.")
-            : tr("Starting the reading. I take \(photos) picture(s) every \(minutes) minute(s). Just go on reading.", "독서를 시작할게요. \(minutes)분마다 \(photos)장씩 찍고 어려운 말을 설명할게요. 그대로 읽고 계시면 돼요.")
+            : tr("Starting the reading. I take \(photos) picture(s) every \(minutes) minute(s). Just go on reading.", "독서를 시작할게요. \(minutes)분마다 \(photos)장씩 찍고 어려운 말을 설명할게요. 그대로 읽고 계시면 돼요.")) + voice
         transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
         // Wakes up while this is being said; with a long wait `readingStep` does it later
         if config.readingMode == .explain || TimeInterval(config.readingWait) <= ReadingSession.cameraLead { wakeCamera() }

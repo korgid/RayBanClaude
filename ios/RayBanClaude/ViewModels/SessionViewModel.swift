@@ -2496,6 +2496,14 @@ final class SessionViewModel: ObservableObject {
             return true
         }
         guard !isProcessing else { return false }
+        if !stallAnswerPending, ReadingPlanner.asksToExplainNow(text) {
+            heldQuestion = nil
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            if reading == nil {
+                sayHere(tr("No book is being read. Start with “start reading”.", "지금은 독서 중이 아니에요. 먼저 “독서시작”이라고 말해 주세요."))
+            } else { explainNow() }
+            return true
+        }
         if !stallAnswerPending, let style = ReadingPlanner.style(askedBy: text, reading: reading != nil) {
             heldQuestion = nil
             transcript.append(TranscriptMessage(role: .user, text: text))
@@ -2579,7 +2587,7 @@ final class SessionViewModel: ObservableObject {
                 takesTalk = false
                 asksGoingOn = false
                 readingWaitsUntil = .distantPast
-                if photographs { hasTurned = ReadingPlanner.compact(text).contains("넘겼") || ReadingPlanner.compact(text).contains("다음"); if byHand { handTurns = hasTurned }; analyzePage() } else if again, pagePlace != nil { movePage(to: 0) }
+                if photographs { hasTurned = ReadingPlanner.saysTurned(text); if byHand { handTurns = hasTurned }; analyzePage() } else if again, pagePlace != nil { movePage(to: 0) }
                 if state != .idle || reading?.isPaused == true { restForReading() }
                 return true
             }
@@ -2892,6 +2900,8 @@ final class SessionViewModel: ObservableObject {
         lastPagePicture = nil
         openPages = []
         hasTurned = false
+        wantsNotesNow = false
+        explainsAtOnce = false
         wantsBookCamera = false
         handPicture = nil
         handTurned = false
@@ -2981,6 +2991,14 @@ final class SessionViewModel: ObservableObject {
            now.timeIntervalSince(microphoneTried) >= Self.microphoneGap {
             microphoneTried = now
             restForReading()
+        }
+        // "설명 시작": before the text goes on, and before the question behind the page
+        if wantsNotesNow {
+            // The first sentences are still on their way
+            guard pageReader == nil || pageRequest == nil || !unread.isEmpty else { return }
+            wantsNotesNow = false
+            await sayNotesNow(session.id)
+            return
         }
         // Called away in the middle of a page: first the rest of it
         if pageReader != nil {
@@ -3141,7 +3159,8 @@ final class SessionViewModel: ObservableObject {
             guard reading?.id == id else { return }
             guard level == config.readingLevel else { continue }
             readingWork = nil
-            let later = byHand ? config.readingDelay : min(config.readingDelay, config.readingMinutes)
+            let later = explainsAtOnce ? 0 : byHand ? config.readingDelay : min(config.readingDelay, config.readingMinutes)
+            explainsAtOnce = false
             if !again, later > 0, case .notes(let notes) = ReadingPlanner.answer(reply, explained: known) {
                 // The answer is there; the user reads on undisturbed until it is time
                 await closeRound(id, .explained(notes), saying: nil)
@@ -3296,7 +3315,7 @@ final class SessionViewModel: ObservableObject {
     /// with the same piece (`readingStep`)
     private func readOn(_ id: UUID) async {
         while !unread.isEmpty || pageRequest != nil || waitsForNotes {
-            guard readingGoesOn(id) else { return }
+            guard readingGoesOn(id), !wantsNotesNow || unread.isEmpty else { return }
             if pageRead.isEmpty { pageNotes = config.readingNotes }
             if pageNotes == .none { unread = ReadingPlanner.withoutNotesOnPage(unread) }
             if !placeChecked, let reader = pageReader, !unread.isEmpty {
@@ -3494,7 +3513,10 @@ final class SessionViewModel: ObservableObject {
             reading?.answered()
             let turned = ReadingPlanner.asksToPhotograph(text)
             if again { reading?.readAgain(againPages) }
-            if again, byHand, let lastPagePicture { (handPicture, reading?.hasPicture) = (lastPagePicture, true) }
+            if again, byHand, let lastPagePicture {
+                handPicture = lastPagePicture
+                reading?.hasPicture = true
+            }
             againPages = []
             restForReading()
             // Not turned yet: asked as after every page
@@ -3793,6 +3815,118 @@ final class SessionViewModel: ObservableObject {
         reading?.hurry()
         readingWaitsUntil = .distantPast
     }
+
+    // MARK: "설명 시작" (user, 2027-01-01: explanations at the moment they are needed)
+
+    private var wantsNotesNow = false
+    /// The next answer is not kept back until the time chosen in Settings
+    private var explainsAtOnce = false
+
+    /// By voice or by the button. Reading aloud: what was read of this page. Explaining only: what waits, otherwise the open page
+    func explainNow() {
+        guard let session = reading else { return }
+        speechManager.dropBriefs()
+        if config.readingMode == .aloud {
+            wantsNotesNow = true
+            hasMoved = true
+            readingWaitsUntil = .distantPast
+            if state != .idle || session.isPaused { restForReading() }
+            return
+        }
+        if held != nil {
+            held?.due = .distantPast
+            readingWaitsUntil = .distantPast
+            if state != .idle || session.isPaused { restForReading() }
+            return
+        }
+        explainsAtOnce = true
+        // The pictures are taken or worked out already
+        guard !takesPictures, readingWork == nil else {
+            if state != .idle { restForReading() }
+            return
+        }
+        analyzePage()
+    }
+
+    /// The text goes on afterwards at the sentence that was cut off, or the question is asked again
+    private func sayNotesNow(_ id: UUID) async {
+        var pieces = ReadingPlanner.notesNow(read: pageRead.map(\.piece), unread: unread)
+        if pieces.isEmpty {
+            let passages = (pageRead.map(\.piece) + unread.prefix(1)).compactMap(\.text)
+            guard !passages.isEmpty else {
+                await sayReading(tr("Nothing has been read yet.", "아직 읽은 글이 없어요. 듣다가 필요할 때 “설명 시작”이라고 말해 주세요."))
+                return
+            }
+            guard let found = await notesFor(passages, id: id) else { return }
+            pieces = found
+            // A second "설명 시작" says them again without asking Claude
+            pageRead += ReadingStep.order(found, notes: .afterPage, complete: true)
+            writePages(found)
+        }
+        guard readingGoesOn(id) else { return }
+        let steps = ReadingStep.order(pieces, notes: .afterPage, complete: true)
+        prepare(steps[...])
+        await sayAndWait(ReadingStep.announcement(page: pieces.first?.note?.page ?? pageNow))
+        for step in steps {
+            guard readingGoesOn(id), !wantsNotesNow else { return }
+            hasMoved = false
+            sayingNow = step.piece
+            let said = await sayPiece(step)
+            sayingNow = nil
+            guard readingGoesOn(id), !hasMoved else { return }
+            if let place = unread.firstIndex(of: step.piece) {
+                unread.remove(at: place)
+                pageRead.append(step)
+            }
+            guard heard.insert(step.piece.shown).inserted, let note = step.piece.note else { continue }
+            keep(step.spoken, pace: said.pace, pause: said.pause)
+            notesSaid.append(note)
+            if config.readingKeeps { ReadingArchive.shared.add([note]) }
+        }
+        reading?.askAfresh()
+        if pageReader == nil { ReadingArchive.shared.closePart() } else if unread.contains(where: { !$0.isNote }) { await sayAndWait(tr("I read on.", "이어서 읽을게요.")) }
+    }
+
+    /// Read without explanations, or there were none so far: asked for with the text alone
+    private func notesFor(_ passages: [String], id: UUID) async -> [ReadingPiece]? {
+        refreshMonthlyLimit()
+        guard !costTracker.isOverBudget(config.monthlyBudgetUSD) else {
+            await sayReading(tr("This month's API limit is reached.", "이번 달 API 한도에 닿아서 새 설명은 만들 수 없어요."))
+            return nil
+        }
+        speechManager.sayBriefly(tr("Looking for what needs explaining.", "설명할 말을 찾고 있어요."))
+        let work = BackgroundWork()
+        work.begin()
+        defer { work.end() }
+        let known = (reading?.explained ?? []) + notesSaid.map(\.term)
+        let answer = try? await directClient.complete(system: ReadingPlanner.newLevelInstructions(level: config.readingLevel, fields: config.readingFields),
+                                                      user: ReadingPlanner.newLevelQuestion(passages, explained: known),
+                                                      model: ReadingPlanner.model(careful: config.readingCareful),
+                                                      apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokens)
+        while speechManager.isBriefSpeaking { try? await Task.sleep(nanoseconds: Self.noticeStep) }
+        guard reading?.id == id else { return nil }
+        guard let answer else {
+            await sayReading(tr("No explanation came.", "설명을 받지 못했어요. 잠시 뒤에 “설명 시작”이라고 다시 말해 주세요."))
+            return nil
+        }
+        let found = ReadingPlanner.newLevelNotes(answer, passages: passages.count, explained: known).sorted { $0.key < $1.key }
+        let pieces = found.flatMap { entry in
+            entry.value.map { note -> ReadingPiece in
+                var note = polite(note)
+                note.place = pageReader?.place(of: note.term, in: passages[entry.key])
+                note.page = pageNow
+                return .note(note, opens: false)
+            }
+        }
+        guard !pieces.isEmpty else {
+            await sayReading(tr("I found nothing to explain here.", "지금까지 읽은 글에서는 따로 설명할 말을 찾지 못했어요."))
+            return nil
+        }
+        return pieces
+    }
+
+    /// The number of the page that is being read
+    private var pageNow: Int? { openPages.count == 2 ? openPages[readsRight ? 1 : 0] : openPages.first }
 
     // MARK: Photographed by hand with the iPhone (user, 2027-01-01: to listen with other earphones)
 

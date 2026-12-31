@@ -420,6 +420,16 @@ hand.finished([160, 161], openEnd: nil)
 check(ReadingPages.covered(hand.pagesRead) == "158쪽부터 161쪽까지" && ReadingPages.covered([12, 13, 20]) == "12쪽과 13쪽, 20쪽" && ReadingPages.covered([]).isEmpty, "at the end the numbers in the book")
 check(ReadingEdge.again([.bottom], byHand: true) == "책 아래쪽이 잘렸어요. 다시 찍어야 해요. 책 전체가 보이게 조금 멀리서 찍어 주세요.", "advice for the hand, not for the head")
 
+print("Explanations when they are needed")
+for text in ["설명 시작", "설명 시작해 줘", "이제 설명 시작", "민자야, 설명 시작", "160쪽 설명 읽어 줘", "설명 들려줘요"] {
+    check(ReadingPlanner.asksToExplainNow(text) && ReadingPlanner.isCommand(text) && !ReadingPlanner.asksToStart(text) && ReadingPlanner.mode(switchedBy: text) == nil && ReadingPlanner.style(askedBy: text, reading: true) == nil && ReadingPlanner.reply(text) == nil && !ReadingPlanner.asksToStop(text), "explains now: \(text)")
+}
+for text in ["독서 설명 시작", "설명만 시작", "설명으로 바꿔 줘", "설명 빼 줘", "설명은 더 천천히 읽어 줘", "바로 설명해 줘", "설명 없이 읽어 줘", "설명은 한 쪽 다 읽고 해 줘", "설명서 읽어 줘", "설명해 줘"] { check(!ReadingPlanner.asksToExplainNow(text), "something else: \(text)") }
+func said(_ term: String, _ kind: ReadingNote.Kind = .word) -> ReadingPiece { .note(ReadingNote(kind: kind, term: term, explanation: "뜻이에요."), opens: false) }
+check(ReadingPlanner.notesNow(read: [.text("가")], unread: [said("하나"), .text("나"), said("둘"), .text("다"), said("셋")]) == [said("하나"), said("둘")], "what was read and what is being read, not what is still to come")
+check(ReadingPlanner.notesNow(read: [.text("가"), said("하나")], unread: [.text("나"), .text("다"), said("셋")]) == [said("하나")], "nothing waits: once more")
+check(ReadingPlanner.notesNow(read: [.text("가")], unread: [.nextPage, said("오른쪽")]).isEmpty && ReadingPlanner.notesNow(read: [], unread: [said("쪽", .gist), .text("나")]).isEmpty, "not from the next page, no summary")
+
 print("The whole page on the picture, and no footnotes (user, 2026-12-31 and 2027-01-01)")
 let cutAnswer = "N|152|153\nC|both|bottom\nP|left\nT|이 전쟁을 통해서 국가의 탄탄한 토대를 쌓았습니다.\nT|우선 무엇보다도 그는 이 전쟁을, 사태가 평온하\nP|right\nT|그는 교회와 인민들에게서 각출한 돈으로 군대를 유지할 수 있었습니다.\n"
 var refusing = PageReader(last: [], explained: [], refusesCut: true)

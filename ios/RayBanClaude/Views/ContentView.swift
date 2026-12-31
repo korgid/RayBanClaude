@@ -657,9 +657,10 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let place = viewModel.pagePlace, place.steps > 1 { PageSlider(place: place) { viewModel.movePage(to: $0) } }
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 readingButton(reading.isByHand ? "camera" : "doc.text.viewfinder", reading.isByHand ? tr("Take picture", "촬영") : tr("Analyze page", "페이지 분석")) { viewModel.analyzePage() }
                     .disabled(viewModel.takesPictures)
+                readingButton("lightbulb", tr("Explain", "설명 시작")) { viewModel.explainNow() }
                 readingButton("arrow.counterclockwise", tr("Read again", "다시 읽기")) { viewModel.movePage(to: 0) }
                     .disabled(viewModel.takesPictures || (viewModel.pagePlace?.step ?? 0) == 0)
             }
@@ -672,7 +673,10 @@ struct ContentView: View {
     private func readingButton(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
+                .labelStyle(.titleOnly)
                 .font(.system(size: 15, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, minHeight: 40)
         }
         .buttonStyle(.bordered)

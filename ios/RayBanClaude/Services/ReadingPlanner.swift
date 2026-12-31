@@ -400,6 +400,12 @@ enum ReadingPlanner {
         matches(compact(text), "^(민자야)?(이)?((페이지|쪽|책)(사진)?(를|을)?(다시)?(분석|분석해|분석해줘|찍어|찍어줘|촬영해줘)|다시(찍어|찍어줘|촬영해|촬영해줘|분석해줘)|다음(페이지|쪽|장)(으로|읽어줘|찍어줘|넘어가|넘어가자)?|(책장|페이지|책)?(을|를)?넘겼어)(요)?$")
     }
 
+    /// The picture asked for is one of the next page
+    static func saysTurned(_ text: String) -> Bool {
+        let words = compact(text)
+        return words.contains("넘겼") || words.contains("다음")
+    }
+
     /// Answer to "다시 읽을까요?": true = read on, false = wait, nil = something else was said
     static func goesOn(_ text: String) -> Bool? {
         if asksToGoOn(text) || matches(compact(text), "^(책)?읽어(줘)?(요)?$") { return true }
@@ -410,9 +416,27 @@ enum ReadingPlanner {
         }
     }
 
+    /// "설명 시작": what is to be explained on this page, now (user, 2027-01-01). Not "독서 설명 시작", which begins a reading
+    /// (examples: 설명시작 and 이쪽설명읽어줘, https://regex101.com)
+    static func asksToExplainNow(_ text: String) -> Bool {
+        matches(compact(text), "^(민자야)?(이제|지금|여기|여기까지)?(이쪽|이페이지|[0-9]+쪽)?설명(을|좀)?(시작|시작해|시작해줘|시작해주세요|시작하자|읽어|읽어줘|들려줘)(요)?$")
+    }
+
+    /// For "설명 시작": explanations that wait for what was read or is being read; there are none = those of this page once more
+    /// - Parameters:
+    ///   - read: said already on this page
+    ///   - unread: in the order of the book; the first text is the one that was cut off
+    static func notesNow(read: [ReadingPiece], unread: [ReadingPiece]) -> [ReadingPiece] {
+        let page = unread.prefix { $0 != .nextPage }
+        let waiting = page.prefix(while: \.isNote)
+        let cut = page.dropFirst(waiting.count)
+        let now = (waiting + cut.dropFirst().prefix(while: \.isNote)).filter { $0.note?.isExplanation == true }
+        return now.isEmpty ? read.filter { $0.note?.isExplanation == true } : now
+    }
+
     /// One of the reading's own commands, said into the reading
     static func isCommand(_ text: String) -> Bool {
-        asksToGoOn(text) || asksToPhotograph(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil || noteSpeed(askedBy: text, reading: true) != nil
+        asksToExplainNow(text) || asksToGoOn(text) || asksToPhotograph(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil || noteSpeed(askedBy: text, reading: true) != nil
             || gap(askedBy: text, reading: true) != nil || style(askedBy: text, reading: true) != nil || level(askedBy: text) != nil
             || wait(askedBy: text, reading: true) != nil
     }

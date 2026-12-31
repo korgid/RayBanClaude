@@ -3,6 +3,9 @@ import SwiftUI
 
 /// What the reading aide has kept: listen again, read the notes, share or delete them, and the way to Google Drive
 struct ReadingRecordsView: View {
+    /// A book is being read: its sound goes first
+    let isReading: Bool
+    @StateObject private var player = RecordPlayer()
     @ObservedObject private var drive = GoogleDriveStore.shared
     @State private var readings: [Reading] = []
     @State private var shown: URL?
@@ -16,6 +19,25 @@ struct ReadingRecordsView: View {
 
     var body: some View {
         List {
+            if readings.isEmpty { Text(tr("Nothing kept yet.", "아직 저장된 기록이 없어요.")) }
+            ForEach(readings) { reading in
+                Section(reading.folder.lastPathComponent) {
+                    ForEach(reading.files.filter { $0.pathExtension == "m4a" }, id: \.self) { file in
+                        RecordRow(file: file, title: Self.title(file, in: reading.folder), isBlocked: isReading, player: player)
+                    }
+                    ForEach(reading.files.filter { $0.pathExtension != "m4a" }, id: \.self) { file in
+                        HStack {
+                            Button { shown = file } label: {
+                                Label(Self.title(file, in: reading.folder), systemImage: Self.icon(file))
+                            }
+                            Spacer()
+                            ShareLink(item: file) { Image(systemName: "square.and.arrow.up") }.labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    Button(tr("Delete from the iPhone", "아이폰에서 지우기"), role: .destructive) { delete(reading) }.font(.footnote)
+                }
+            }
             Section {
                 if drive.isSignedIn {
                     Button(tr("Send now", "지금 올리기")) { Task { await drive.sync() } }.disabled(drive.isBusy)
@@ -34,26 +56,18 @@ struct ReadingRecordsView: View {
                 Text(tr("Free. Google wants a client ID of your own once; then you sign in once. The app sees only the files it has made itself, in the folder “민자 독서 기록”. Without it the records stay on the iPhone: Files, On My iPhone, this app.",
                         "무료예요. 구글에서 내 클라이언트 ID를 한 번 만들고, 로그인도 한 번만 하면 돼요. 이 앱은 스스로 만든 파일만 볼 수 있고 ‘민자 독서 기록’ 폴더에 저장해요. 연결하지 않아도 기록은 아이폰의 파일 앱, 나의 iPhone, 이 앱 폴더에 있어요."))
             }
-            ForEach(readings) { reading in
-                Section(reading.folder.lastPathComponent) {
-                    ForEach(reading.files, id: \.self) { file in
-                        HStack {
-                            Button { shown = file } label: {
-                                Label(Self.title(file, in: reading.folder), systemImage: file.pathExtension == "m4a" ? "play.circle" : "doc.text")
-                            }
-                            Spacer()
-                            ShareLink(item: file) { Image(systemName: "square.and.arrow.up") }.labelStyle(.iconOnly)
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                    Button(tr("Delete from the iPhone", "아이폰에서 지우기"), role: .destructive) { delete(reading) }.font(.footnote)
-                }
-            }
-            if readings.isEmpty { Text(tr("Nothing kept yet.", "아직 저장된 기록이 없어요.")) }
         }
-        .navigationTitle(tr("Records of readings", "독서 기록"))
+        .navigationTitle(tr("Listen again", "다시 듣기"))
         .quickLookPreview($shown)
         .onAppear(perform: load)
+        .onDisappear { player.stop() }
+    }
+
+    private static func icon(_ file: URL) -> String {
+        switch file.pathExtension {
+        case "jpg": return "photo"
+        default: return "doc.text"
+        }
     }
 
     /// The folder's name stands above already
@@ -72,6 +86,7 @@ struct ReadingRecordsView: View {
 
     /// What was sent to Google Drive stays there
     private func delete(_ reading: Reading) {
+        if let file = player.file, reading.files.contains(file) { player.stop() }
         try? FileManager.default.removeItem(at: reading.folder)
         load()
     }

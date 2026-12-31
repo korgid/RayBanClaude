@@ -114,6 +114,17 @@ struct ClaudeConfig: Codable, Equatable {
     var readingPhotos: Int = ReadingPlanner.standardPhotos
     /// Reading aloud: one picture, because every further one makes the wait before the first sentence longer
     var readingAloudPhotos: Int = ReadingPlanner.standardPhotosAloud
+    /// Which picture of the glasses is read, and what can be tuned about it
+    var readingPictures: ReadingPictures = .automatic
+    var readingSmallPhotos: Int = ReadingPlanner.standardSmallPhotos
+    /// Seconds to wait for a sharp picture
+    var readingTransfer: Int = ReadingPlanner.standardTransfer
+    /// The sharp picture is compressed as much as possible: arrives sooner, very small print may suffer
+    var readingCompresses: Bool = false
+    /// Shadows are taken off the page before it is read
+    var readingEvensLight: Bool = true
+    /// The pictures are kept with sound and notes
+    var readingKeepsPictures: Bool = true
     /// Sound and notes of a reading are kept as files
     var readingKeeps: Bool = true
     /// Reading aloud: seconds before a picture, to open the book or to turn the page
@@ -179,7 +190,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful
+        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingKeepsPictures
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -374,6 +385,12 @@ extension ClaudeConfig {
         readingKeeps = try c.decodeIfPresent(Bool.self, forKey: .readingKeeps) ?? defaults.readingKeeps
         readingWait = ReadingPlanner.offeredWait(try c.decodeIfPresent(Int.self, forKey: .readingWait))
         readingCareful = try c.decodeIfPresent(Bool.self, forKey: .readingCareful) ?? defaults.readingCareful
+        readingPictures = (try? c.decodeIfPresent(ReadingPictures.self, forKey: .readingPictures)) ?? defaults.readingPictures
+        readingSmallPhotos = ReadingPlanner.offeredSmallPhotos(try c.decodeIfPresent(Int.self, forKey: .readingSmallPhotos))
+        readingTransfer = ReadingPlanner.offeredTransfer(try c.decodeIfPresent(Int.self, forKey: .readingTransfer))
+        readingCompresses = try c.decodeIfPresent(Bool.self, forKey: .readingCompresses) ?? defaults.readingCompresses
+        readingEvensLight = try c.decodeIfPresent(Bool.self, forKey: .readingEvensLight) ?? defaults.readingEvensLight
+        readingKeepsPictures = try c.decodeIfPresent(Bool.self, forKey: .readingKeepsPictures) ?? defaults.readingKeepsPictures
         lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes
         darkFromMinutes = try c.decodeIfPresent(Int.self, forKey: .darkFromMinutes) ?? defaults.darkFromMinutes
     }

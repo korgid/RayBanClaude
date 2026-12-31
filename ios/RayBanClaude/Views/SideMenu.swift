@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Pages that open over the main screen
 enum AppPage: String, Identifiable {
-    case settings, meetings, places, playlists
+    case settings, meetings, places, playlists, readings
 
     var id: String { rawValue }
 }
@@ -116,6 +116,7 @@ struct SideMenu: View {
             ForEach(ReadingStyle.allCases) { style in
                 child(viewModel.config.readingStyle == style ? "checkmark.circle" : "play.circle", tr(style.english, style.korean)) { onTap(.read(style)) }
             }
+            child("headphones", tr("Listen again", "다시 듣기")) { onTap(.open(.readings)) }
         }
         row(viewModel.listeningPlace == .glasses ? "eyeglasses" : "hifispeaker", color: .hudOK,
             title: viewModel.listeningPlace == .glasses ? tr("Sound: glasses", "안경으로 듣는 중")

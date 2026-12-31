@@ -210,9 +210,24 @@ final class NaturalVoice: @unchecked Sendable {
     private let lock = NSLock()
     private var broken = false
     private var report: (sound: TimeInterval, work: TimeInterval)?
+    private var stays = false
+    private var problem = ""
+
+    /// While a book is read the voice is not given back in the pauses: afterwards there may be too little memory for it, and
+    /// the iPhone's voice would suddenly read on (user, 2026-12-31)
+    var staysLoaded: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return stays }
+        set { lock.lock(); stays = newValue; lock.unlock(); if !newValue { work.async { [self] in releaseLater() } } }
+    }
+
+    /// Why it gave no sound the last time, for the conversation
+    var lastProblem: String { lock.lock(); defer { lock.unlock() }; return problem }
+    private func note(problem text: String) { lock.lock(); problem = text; lock.unlock() }
 
     /// About 330 MB are needed; less than this free and the iPhone could end the app
-    private static let memoryNeeded = 600_000_000
+    private static let memoryNeeded = 450_000_000
+    /// With this much left a warning of the iPhone is no reason to give the voice up: loading it again would need far more
+    private static let memorySpare = 200_000_000
     /// The memory is given back when nothing was said for this long
     private static let idleSeconds: TimeInterval = 90
     /// The voice uses the two fast cores of the iPhone SE
@@ -286,7 +301,11 @@ final class NaturalVoice: @unchecked Sendable {
     }
 
     /// Give the memory back (the iPhone is short of it)
-    func release() { work.async { [self] in engine = nil } }
+    func release() {
+        guard !(staysLoaded && Self.freeMemory > Self.memorySpare) else { return }
+        note(problem: "메모리 경고, \(Self.freeMemory / 1_000_000)MB 남음")
+        work.async { [self] in engine = nil }
+    }
 
     private func note(sound: TimeInterval, work: TimeInterval) {
         lock.lock()
@@ -296,7 +315,11 @@ final class NaturalVoice: @unchecked Sendable {
 
     private func loaded() -> NaturalVoiceEngine? {
         if let engine { return engine }
-        guard isUsable, Self.hasMemory else { return nil }
+        guard isUsable else { return nil }
+        guard Self.freeMemory > Self.memoryNeeded else {
+            note(problem: "메모리 부족, \(Self.freeMemory / 1_000_000)MB 남음")
+            return nil
+        }
         engine = risky { NaturalVoiceEngine(folder: folder, threads: Self.threads) }
         if engine == nil {
             lock.lock()
@@ -310,16 +333,16 @@ final class NaturalVoice: @unchecked Sendable {
         releaseToken += 1
         let token = releaseToken
         work.asyncAfter(deadline: .now() + Self.idleSeconds) { [weak self] in
-            guard let self, self.releaseToken == token else { return }
+            guard let self, self.releaseToken == token, !self.staysLoaded else { return }
             self.engine = nil
         }
     }
 
-    private static var hasMemory: Bool {
+    private static var freeMemory: Int {
         #if os(iOS)
-        return os_proc_available_memory() > memoryNeeded
+        return os_proc_available_memory()
         #else
-        return true
+        return .max
         #endif
     }
 }

@@ -260,7 +260,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private let briefSynthesizer = AVSpeechSynthesizer()
 
     /// The app's own voice (Supertonic, on the iPhone). The iPhone's voice steps in wherever it cannot speak
-    private let naturalVoice = NaturalVoice(folder: Bundle.main.resourcePath ?? "", attemptsKey: "RayBanClaudeNaturalVoiceAttempts")
+    private let naturalVoice = NaturalVoice(folder: Bundle.main.resourcePath ?? "", attemptsKey: "RayBanClaudeNaturalVoiceAttempts." + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))
     private var naturalVoiceOn = false
     private var naturalVoiceInterprets = false
 
@@ -701,6 +701,14 @@ final class SpeechManager: NSObject, ObservableObject {
         naturalVoiceInterprets = interpreting
     }
 
+    /// While a book is read: one voice from beginning to end, even if it takes a little longer
+    var readsBook = false {
+        didSet {
+            naturalVoice.staysLoaded = readsBook && speaksNaturally
+            if readsBook, speaksNaturally { naturalVoice.prepare() }
+        }
+    }
+
     /// The user switched it on by hand: try again even if it failed before
     func retryNaturalVoice() { naturalVoice.retry() }
 
@@ -719,7 +727,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private func noteNaturalVoiceFailed() {
         guard !naturalVoiceTold else { return }
         naturalVoiceTold = true
-        onVoiceNote?(tr("The new voice could not speak in time – the iPhone's voice goes on.", "새 목소리가 제때 나오지 않아 아이폰 목소리로 이어서 말해요."))
+        onVoiceNote?(tr("The new voice could not speak in time – the iPhone's voice goes on.", "새 목소리가 제때 나오지 않아 아이폰 목소리로 이어서 말해요. (\(naturalVoice.lastProblem.isEmpty ? "시간 초과" : naturalVoice.lastProblem))"))
     }
 
     private func observeNaturalVoice() {
@@ -1532,7 +1540,7 @@ final class SpeechManager: NSObject, ObservableObject {
             }
         }
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64((patient ? Self.readingPatience : Self.naturalVoicePatience) * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64((patient || self?.readsBook == true ? Self.readingPatience : Self.naturalVoicePatience) * 1_000_000_000))
             guard let self, let job = self.briefJobs[id] else { return }
             job.cancel()
             self.briefMade(id, wave: nil, text: text, brisk: brisk, pace: pace)
@@ -1540,7 +1548,21 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     private func briefMade(_ id: UUID, wave: Data?, text: String, brisk: Bool, pace: ReadingPace?) {
-        guard briefJobs.removeValue(forKey: id) != nil else { return }
+        guard briefJobs[id] != nil else { return }
+        // Once more after a moment: memory that was short is often free again by then
+        if wave == nil, readsBook, speaksNaturally, !retried.contains(id) {
+            retried.insert(id)
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: Self.retryPause)
+                guard let self, self.briefJobs[id] != nil else { return }
+                self.briefJobs[id] = self.naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest) { [weak self] wave in
+                    MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk, pace: pace) }
+                }
+            }
+            return
+        }
+        retried.remove(id)
+        briefJobs[id] = nil
         if wave == nil { noteNaturalVoiceFailed() }
         lastWave = wave
         // While it was being made the sound may have gone to a call or been given back, or an answer has begun
@@ -1564,6 +1586,8 @@ final class SpeechManager: NSObject, ObservableObject {
 
     private var briefQueue: [Brief] = []
     private var briefJobs: [UUID: NaturalVoice.Job] = [:]
+    private var retried: Set<UUID> = []
+    private static let retryPause: UInt64 = 1_000_000_000
     private var briefPlaying = false
     private var briefUtteranceId: ObjectIdentifier?
     private var briefToken = 0
@@ -1620,6 +1644,7 @@ final class SpeechManager: NSObject, ObservableObject {
     func dropBriefs() {
         briefJobs.values.forEach { $0.cancel() }
         briefJobs.removeAll()
+        retried.removeAll()
         ahead.values.forEach { $0.job?.cancel() }
         ahead.removeAll()
         briefQueue.removeAll()

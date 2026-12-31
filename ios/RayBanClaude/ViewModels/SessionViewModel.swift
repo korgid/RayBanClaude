@@ -55,6 +55,8 @@ final class SessionViewModel: ObservableObject {
     private var soundHold = SoundHold()
     @Published var errorMessage: String?
     @Published var notice: String?
+    /// A page asked for by voice; the main screen opens it
+    @Published var wantedPage: AppPage?
 
     @Published var config: ClaudeConfig {
         didSet {
@@ -2368,6 +2370,8 @@ final class SessionViewModel: ObservableObject {
     private static let readingTick: UInt64 = 250_000_000
     /// Between two pictures of the same pages: a small movement of the head makes different letters blurred
     private static let readingPause: UInt64 = 1_000_000_000
+    /// Small pictures follow each other quickly, but not so quickly that they are all alike
+    private static let smallPause: UInt64 = 400_000_000
     /// After the microphone's link has closed the first word would be lost
     private static let readingSoundSettle: UInt64 = 1_200_000_000
 
@@ -2476,6 +2480,12 @@ final class SessionViewModel: ObservableObject {
             await changeReadingGap(wish)
             return true
         }
+        if !stallAnswerPending, reading == nil, ReadingPlanner.asksForRecords(text) {
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            wantedPage = .readings
+            sayHere(tr("Here are the records. Tap one to hear it.", "독서 기록을 열었어요. 듣고 싶은 것을 누르면 돼요."))
+            return true
+        }
         if reading == nil, ReadingPlanner.asksToStop(text) {
             transcript.append(TranscriptMessage(role: .user, text: text))
             sayHere(tr("No reading is running.", "진행 중인 독서가 없어요."))
@@ -2566,6 +2576,8 @@ final class SessionViewModel: ObservableObject {
         pageReader = nil
         unread = []
         pageRead = []
+        pagePlace = nil
+        repeated = []
         sayingNow = nil
         notesAsked = []
         levelRequest = nil
@@ -2673,13 +2685,14 @@ final class SessionViewModel: ObservableObject {
         state = .idle
         AppNotices.clearReading()
         if config.readingKeeps { ReadingArchive.shared.begin(level: config.readingLevel) }
-        let (minutes, photos) = (config.readingMinutes, config.readingMode == .aloud ? config.readingAloudPhotos : config.readingPhotos)
+        let (minutes, photos) = (config.readingMinutes, triesSharp ? config.readingPhotos : config.readingSmallPhotos)
         let line = config.readingMode == .aloud
-            ? tr("I will read the book to you. Open it, I take \(photos) picture(s) in \(config.readingWait) seconds.", "책을 읽어 드릴게요. 책을 펴 주세요. \(config.readingWait)초 뒤에 \(photos)장 찍을게요.")
+            ? tr("Open the book, I take the picture in \(config.readingWait) seconds.", "책을 펴 주세요. \(config.readingWait)초 뒤에 찍을게요.")
             : tr("Starting the reading. I take \(photos) picture(s) every \(minutes) minute(s). Just go on reading.", "독서를 시작할게요. \(minutes)분마다 \(photos)장씩 찍고 어려운 말을 설명할게요. 그대로 읽고 계시면 돼요.")
         transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
         // Wakes up while this is being said; with a long wait `readingStep` does it later
-        if config.readingMode == .explain || TimeInterval(config.readingWait) <= ReadingSession.cameraLead { rayBanManager.prepareForPhotos(sharp: true) }
+        if config.readingMode == .explain || TimeInterval(config.readingWait) <= ReadingSession.cameraLead { rayBanManager.prepareForPhotos(sharp: triesSharp) }
+        speechManager.readsBook = true
         if config.readingMode == .aloud { speechManager.prepareAnswers() }
         await sayAndWait(line)
         guard reading?.id == session.id else { return }
@@ -2735,6 +2748,7 @@ final class SessionViewModel: ObservableObject {
         guard let ended = reading else { return }
         reading = nil
         dropPages()
+        speechManager.readsBook = false
         AppNotices.clearReading()
         speechManager.dropBriefs()
         awaitsReader = false
@@ -2792,7 +2806,7 @@ final class SessionViewModel: ObservableObject {
         let awaitsPage = session.question == .turnPage && now.timeIntervalSince(askedAt) < Self.cameraWaits
         if !session.isPaused, !callWatch.inProgress, !isProcessing, pageReader == nil,
            awaitsPage || session.isDueSoon(at: now, minutes: minutes, mode: mode, wait: wait) {
-            rayBanManager.prepareForPhotos(sharp: sharpPictures != false)
+            rayBanManager.prepareForPhotos(sharp: triesSharp)
         }
         guard !readerAnswers, now >= readingWaitsUntil else { return }
         guard isFreeForReading else { return }
@@ -2839,11 +2853,12 @@ final class SessionViewModel: ObservableObject {
         work.begin()
         defer { work.end() }
         // "촬영할게요" comes only when the camera is ready, and the shot right behind it (user, 2026-12-31)
-        let shooting = tr("Taking the picture.", "촬영할게요.")
+        let shooting = triesSharp ? tr("Taking the picture.", "촬영할게요.")
+            : tr("Taking \(config.readingSmallPhotos) pictures.", "\(config.readingSmallPhotos)장 찍을게요.")
         if !rayBanManager.isReadyToShoot {
             speechManager.sayBriefly(tr("Waking the camera.", "안경 카메라를 켜고 있어요."))
             speechManager.prepareToSay(shooting)
-            await rayBanManager.finishPreparing(sharp: sharpPictures != false)
+            await rayBanManager.finishPreparing(sharp: triesSharp)
             while speechManager.isBriefSpeaking { try? await Task.sleep(nanoseconds: Self.noticeStep) }
         }
         if readingGoesOn(id), rayBanManager.isReadyToShoot { await sayAndWait(shooting) }
@@ -2851,7 +2866,9 @@ final class SessionViewModel: ObservableObject {
             reading?.finishedSpeaking(at: Date()) // called away: the wait before a page begins anew
             return
         }
+        takesPictures = true
         let photos = await readingPictures(id)
+        takesPictures = false
         guard reading?.id == id, reading?.isPaused == false else {
             reading?.finishedSpeaking(at: Date())
             return
@@ -2872,7 +2889,7 @@ final class SessionViewModel: ObservableObject {
         // Of the largest file only: blurred pictures are smaller, and every enlargement costs
         let sharpest = photos.indices.max { photos[$0].count < photos[$1].count }
         for (index, photo) in photos.enumerated() {
-            let ready = await ReadingPhoto.prepared(photo)
+            let ready = await ReadingPhoto.prepared(photo, evensLight: config.readingEvensLight)
             prepared.append(ready.page)
             if index == sharpest { fold = ready.fold }
         }
@@ -2928,6 +2945,7 @@ final class SessionViewModel: ObservableObject {
         let last = reading?.lastSpoken ?? []
         pageReader = PageReader(last: last, explained: known)
         notesSaid = []
+        heard = []
         dropsOldNotes = false
         let notes = config.readingNotes
         askedWithoutNotes = notes == .none
@@ -2998,21 +3016,27 @@ final class SessionViewModel: ObservableObject {
             if unread.contains(.nextPage), next.count < Self.piecesAhead { speechManager.prepareToSay(askLine(.rightPage, again: false)) }
             prepare(next)
             if pageRequest == nil, !unread.contains(.nextPage), next.reduce(0, { $0 + $1.spoken.count }) <= Self.lettersBeforePicture {
-                rayBanManager.prepareForPhotos(sharp: sharpPictures != false)
+                rayBanManager.prepareForPhotos(sharp: triesSharp)
                 speechManager.prepareToSay(askLine(.turnPage, again: false))
             }
+            hasMoved = false
+            showPlace(rest: steps)
             // Explanations after the page are announced once
             if pageNotes == .afterPage, piece.isNote, pageRead.last?.piece.isNote == false { await sayAndWait(ReadingStep.announcement) }
             guard readingGoesOn(id) else { return }
+            guard !hasMoved else { continue }
             sayingNow = piece
             let said = await sayPiece(step)
             sayingNow = nil
+            if hasMoved, readingGoesOn(id) { continue }
             guard readingGoesOn(id), let place = unread.firstIndex(of: piece) else {
                 noteReadText(piece)
                 return
             }
             unread.remove(at: place)
             pageRead.append(step)
+            // Read again after the slider was moved: neither written down nor kept twice
+            guard heard.insert(piece.shown).inserted else { continue }
             if let text = piece.text { reading?.spoke(text) }
             keep(step.spoken, pace: said.pace, pause: said.pause)
             if case .note(let note, _) = piece {
@@ -3076,8 +3100,10 @@ final class SessionViewModel: ObservableObject {
         let line = askLine(question, again: again)
         if question == .turnPage { toldToAnswer = true }
         transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
+        showPlace(rest: [])
         await sayAndWait(line)
-        guard readingGoesOn(id) else { return }
+        // A button was pressed meanwhile
+        guard readingGoesOn(id), reading?.question == question else { return }
         hearReader(for: ReadingSession.answerWait)
     }
 
@@ -3122,6 +3148,7 @@ final class SessionViewModel: ObservableObject {
             reading?.answered()
             // The question stands behind it again
             repeated = pageRead
+            repeatedBefore = question
             pageRead = []
             restForReading()
             await repeatPage(session.id, then: question)
@@ -3151,14 +3178,89 @@ final class SessionViewModel: ObservableObject {
     private func repeatPage(_ id: UUID, then question: ReadingSession.Question) async {
         while let step = repeated.first, readingGoesOn(id) {
             prepare(repeated.dropFirst())
+            hasMoved = false
+            showPlace(rest: repeated)
             _ = await sayPiece(step)
             guard readingGoesOn(id) else { break }
+            guard !hasMoved else { continue }
             repeated.removeFirst()
             pageRead.append(step)
         }
+        // Called away in between: the question comes again later (`readingStep`), and the slider still knows the whole page
+        pageRead += repeated
         repeated = []
+        repeatedBefore = nil
         await askReader(question, for: id)
     }
+
+    // MARK: Buttons and slider (user, 2026-12-31)
+
+    /// Where the voice is on this page; nil = there is no page
+    struct PagePlace: Equatable {
+        let step: Int
+        let steps: Int
+    }
+    @Published private(set) var pagePlace: PagePlace?
+    /// Moved while a sentence was being said: it does not count as heard
+    private var hasMoved = false
+    private var heard: Set<String> = []
+    /// Pictures are being taken: nothing can be begun anew right now
+    @Published private(set) var takesPictures = false
+
+    private func showPlace(rest: [ReadingStep]) {
+        let place = PagePlace(step: pageRead.count, steps: pageRead.count + rest.filter { $0.piece != .nextPage }.count)
+        if pagePlace != place { pagePlace = place }
+    }
+
+    /// The slider, or "다시 읽기" (0)
+    func movePage(to index: Int) {
+        guard let session = reading, pagePlace != nil, !takesPictures else { return }
+        if session.isPaused { restForReading() }
+        // The page is over and the question behind it is open, or it is being repeated already
+        if let question = session.question ?? repeatedBefore {
+            let all = pageRead + repeated
+            let at = min(max(index, 0), all.count)
+            guard at < all.count else { return }
+            let isRunning = !repeated.isEmpty
+            pageRead = Array(all[..<at])
+            repeated = Array(all[at...])
+            hasMoved = true
+            speechManager.dropBriefs()
+            guard !isRunning else { return }
+            reading?.answered()
+            repeatedBefore = question
+            readerAnswers = true
+            restForReading()
+            Task { [weak self] in
+                await self?.repeatPage(session.id, then: question)
+                self?.readerAnswers = false
+            }
+            return
+        }
+        guard pageReader != nil else { return }
+        let steps = ReadingStep.order(unread, notes: pageNotes, complete: pageRequest == nil).filter { $0.piece != .nextPage }
+        (pageRead, unread) = ReadingStep.moved(read: pageRead, steps: steps, unread: unread, to: index)
+        hasMoved = true
+        speechManager.dropBriefs()
+    }
+
+    /// "페이지 분석": these pages are photographed and worked out once more, at once
+    func analyzePage() {
+        guard let session = reading else { toggleReading(); return }
+        guard !takesPictures else { return }
+        speechManager.dropBriefs()
+        hasMoved = true
+        dropPages()
+        repeatedBefore = nil
+        reading?.forgetSpoken()
+        restForReading()
+        guard reading?.id == session.id else { return }
+        reading?.hurry()
+        readingWaitsUntil = .distantPast
+    }
+
+    /// The question that comes again when the page has been repeated
+    private var repeatedBefore: ReadingSession.Question?
 
     /// "이 문장 무슨 뜻이야?": a question to Claude knows what was just read
     private func noteReadText(_ current: ReadingPiece? = nil) {
@@ -3217,53 +3319,82 @@ final class SessionViewModel: ObservableObject {
         return nil
     }
 
-    /// Full resolution first; when the glasses do not deliver it, the usual photo – and then for the rest of this reading
+    /// What the glasses did with sharp pictures before; `forgetCamera` in Settings starts anew
+    private static let cameraKey = "RayBanClaudeReadingCamera"
+    private var readingCamera: ReadingCamera {
+        get { UserDefaults.standard.data(forKey: Self.cameraKey).flatMap { try? JSONDecoder().decode(ReadingCamera.self, from: $0) } ?? ReadingCamera() }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.cameraKey) }
+    }
+    var readingCameraHasGivenUp: Bool { readingCamera.hasGivenUp }
+    func forgetReadingCamera() {
+        objectWillChange.send()
+        readingCamera = ReadingCamera()
+        sharpPictures = nil
+    }
+    /// Full resolution is tried for the next page
+    private var triesSharp: Bool { readingCamera.triesSharp(config.readingPictures, missed: sharpPictures == false) }
+
+    /// Full resolution first; when the glasses do not deliver it in time, several small photos – and then for the rest of this
+    /// reading, after two such readings from the start (user, 2026-12-31: as quickly as possible)
     private func readingPictures(_ id: UUID) async -> [Data] {
         let count = config.readingMode == .aloud ? config.readingAloudPhotos : config.readingPhotos
         let begun = Date()
         var firstShot: Date?
-        func shutter() {
-            if firstShot == nil { firstShot = Date() }
+        // One sound, however many pictures: how many was said before
+        func shutter(_ number: Int) {
+            guard number == 0 else { return }
+            firstShot = Date()
             Chime.shared.playShutter()
         }
         var photos: [Data] = []
-        let triedSharp = sharpPictures != false
-        if triedSharp {
-            photos = await rayBanManager.captureSharpPhotos(count, pause: Self.readingPause, onShot: { number in
-                shutter()
+        let isSharpTried = triesSharp
+        if isSharpTried {
+            let isCompressed = config.readingCompresses || readingCamera.compressesMore
+            photos = await rayBanManager.captureSharpPhotos(count, pause: Self.readingPause, compressed: isCompressed, patience: TimeInterval(config.readingTransfer), onShot: { number in
+                shutter(number)
                 // Receiving takes seconds; the head and the book are free as soon as the last one is taken
                 if number + 1 == count { speechManager.sayBriefly(tr("Got it.", "다 찍었어요.")) }
             })
             guard reading?.id == id, reading?.isPaused == false else { return photos }
-            if !photos.isEmpty { sharpPictures = true }
+            if !photos.isEmpty {
+                sharpPictures = true
+                readingCamera.arrived(after: rayBanManager.sharpSeconds)
+            }
         }
-        if photos.isEmpty {
-            // Taken but never arrived: without a word the second shutter would sound like a mistake (user, 2026-12-31)
+        let isSmall = photos.isEmpty
+        if isSmall {
+            let several = config.readingSmallPhotos
+            // Taken but never arrived: without a word the next shutter would sound like a mistake (user, 2026-12-31)
             if firstShot != nil {
                 transcript.append(TranscriptMessage(role: .system, text: rayBanManager.sharpArrivedLate
                     ? tr("📸 The sharp picture came too slowly.", "📸 선명한 사진이 너무 느리게 넘어와서 멈췄어요.")
                     : tr("📸 Nothing of the sharp picture came.", "📸 선명한 사진이 전혀 넘어오지 않았어요.")))
-                await sayAndWait(tr("The picture did not arrive. Please hold still, I am taking it once more.", "사진이 넘어오지 않았어요. 한 번 더 찍을게요."))
+                speechManager.sayBriefly(tr("The picture did not arrive. Please hold still, I am taking \(several) small ones.", "사진이 늦어서 작은 사진 \(several)장으로 찍을게요. 잠깐만 그대로 계세요."))
+                // The camera starts anew while this is being said
+                rayBanManager.prepareForPhotos(sharp: false)
+                while speechManager.isBriefSpeaking { try? await Task.sleep(nanoseconds: Self.noticeStep) }
+                await rayBanManager.finishPreparing(sharp: false)
             }
-            while photos.count < count {
-                if !photos.isEmpty { try? await Task.sleep(nanoseconds: Self.readingPause) }
-                guard readingGoesOn(id) else { break }
-                // The sound comes with the shot when the camera runs, otherwise when it has worked
-                let ready = rayBanManager.isReadyToShoot
-                if ready { shutter() }
-                guard let photo = await rayBanManager.capturePhoto() else { break }
-                if !ready { shutter() }
-                photos.append(photo)
-            }
+            guard readingGoesOn(id) else { return [] }
+            photos = await rayBanManager.captureStills(several, pause: Self.smallPause, onShot: { shutter($0) })
+            if photos.isEmpty, readingGoesOn(id), let photo = await rayBanManager.capturePhoto() { photos = [photo] }
             // The glasses do work, only not in full resolution
-            if triedSharp, sharpPictures == nil, !rayBanManager.sharpArrivedLate, !photos.isEmpty { sharpPictures = false }
+            if isSharpTried, !photos.isEmpty {
+                sharpPictures = false
+                readingCamera.missed()
+            }
+            if !photos.isEmpty { speechManager.sayBriefly(tr("Got it.", "다 찍었어요.")) }
         }
         if !photos.isEmpty {
-            let sizes = photos.map(ReadingPhoto.size).joined(separator: ", ")
+            let sizes = photos.map(ReadingPhoto.size).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", ")
             let shot = firstShot ?? Date()
-            let (waking, receiving) = (Int(shot.timeIntervalSince(begun).rounded()), Int(Date().timeIntervalSince(shot).rounded()))
-            transcript.append(TranscriptMessage(role: .system, text: tr("📸 \(photos.count) picture(s) of the book (\(sizes), camera ready after \(waking) s, received in \(receiving) s)",
-                                                                        "📸 책 사진 \(photos.count)장 (\(sizes), 카메라 준비 \(waking)초, 사진 받기 \(receiving)초)")))
+            let receiving = Int(Date().timeIntervalSince(shot).rounded())
+            let whole = Int(Date().timeIntervalSince(begun).rounded())
+            let waking = isSmall ? "" : rayBanManager.wakingSeconds.map { ", 카메라 켜기 \(Int($0.camera.rounded()))초 + 사진 기능 \(Int($0.sharp.rounded()))초" } ?? ""
+            let bytes = photos.reduce(0) { $0 + $1.count } / 1000
+            transcript.append(TranscriptMessage(role: .system, text: tr("📸 \(photos.count) picture(s) of the book (\(sizes), \(bytes) KB, received in \(receiving) s, \(whole) s altogether)",
+                                                                        "📸 책 사진 \(photos.count)장 (\(sizes), \(bytes)KB, 받기 \(receiving)초, 모두 \(whole)초\(waking))")))
+            if config.readingKeeps, config.readingKeepsPictures { ReadingArchive.shared.add(pictures: photos) }
         }
         return photos
     }

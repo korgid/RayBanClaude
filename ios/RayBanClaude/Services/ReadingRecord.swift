@@ -26,6 +26,7 @@ enum ReadingRecord {
     static func name(startedAt date: Date, in zone: TimeZone = .current) -> String { stamp(date, "yyyy-MM-dd HH.mm.ss", in: zone) }
 
     static func soundName(_ number: Int, of reading: String) -> String { "\(reading) 소리 \(number < 10 ? "0" : "")\(number).m4a" }
+    static func pictureName(_ number: Int, of reading: String) -> String { "\(reading) 사진 \(number < 10 ? "0" : "")\(number).jpg" }
     static func noteName(of reading: String) -> String { "\(reading) 노트.txt" }
 
     /// Written anew after every round, so that an app that was ended loses nothing
@@ -81,7 +82,7 @@ enum DrivePlanner {
         data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 
-    static func mimeType(_ name: String) -> String { name.hasSuffix(".m4a") ? "audio/mp4" : "text/plain; charset=UTF-8" }
+    static func mimeType(_ name: String) -> String { name.hasSuffix(".m4a") ? "audio/mp4" : name.hasSuffix(".jpg") ? "image/jpeg" : "text/plain; charset=UTF-8" }
 
     /// Name and content in one request
     static func upload(name: String, parent: String?, content: Data, boundary: String) -> Data {

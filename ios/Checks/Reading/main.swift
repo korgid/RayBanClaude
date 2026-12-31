@@ -343,6 +343,50 @@ check(ReadingPiece.note(lamp, opens: true).pause(after: .text(first), pace: Read
 check(ReadingPiece.text(next, opens: true).pause(after: nil, pace: ReadingPace()) == 0, "none in front of the first one")
 check(read("BT|\(first)\nT|\(next)").said == [.text(first, opens: true), .text(next)], "Claude marks a new paragraph")
 
+print("Which picture, and what the glasses did before")
+var camera = ReadingCamera()
+check(camera.triesSharp(.automatic, missed: false) && !camera.triesSharp(.automatic, missed: true) && !camera.triesSharp(.small, missed: false), "sharp first, after a miss quickly for the rest of the reading")
+camera.missed()
+check(camera.compressesMore && camera.triesSharp(.automatic, missed: false), "the next reading tries it once more, compressed")
+camera.missed()
+check(camera.hasGivenUp && !camera.triesSharp(.automatic, missed: false) && camera.triesSharp(.sharp, missed: false), "then small at once, unless chosen in Settings")
+camera.arrived(after: 5)
+check(!camera.hasGivenUp && !camera.compressesMore, "it came quickly: everything as before")
+camera.arrived(after: 12)
+check(camera.compressesMore, "it came slowly: compressed from now on")
+check((try? JSONDecoder().decode(ReadingCamera.self, from: JSONEncoder().encode(camera))) == camera, "kept until the next reading")
+check(ReadingPlanner.offeredSmallPhotos(nil) == 3 && ReadingPlanner.offeredSmallPhotos(9) == 3 && ReadingPlanner.offeredTransfer(12) == 12 && ReadingPlanner.offeredTransfer(0) == 20, "only values that are in Settings")
+for text in ["독서 다시 듣기", "읽어 준 거 다시 들려줘", "독서 기록 보여 줘", "책 다시 들려줘", "민자야 독서 노트 열어 줘"] {
+    check(ReadingPlanner.asksForRecords(text) && !ReadingPlanner.asksToStart(text), text)
+}
+for text in ["다시 들려줘", "다시 읽어 줘", "책 읽어 줘", "회의 기록 보여 줘", "독서시작"] { check(!ReadingPlanner.asksForRecords(text), "not: \(text)") }
+check(DrivePlanner.mimeType(ReadingRecord.pictureName(3, of: "a")) == "image/jpeg" && ReadingRecord.pictureName(3, of: "a") == "a 사진 03.jpg", "a picture in Google Drive")
+
+print("Slider and buttons")
+let four = [ReadingPiece.text(first), .text(next), .note(lamp, opens: true), .text("끝이에요.")].map { ReadingStep(piece: $0, spoken: $0.spoken) }
+let waiting = Array(four[2...]).map(\.piece) + [.nextPage, .text("오른쪽")]
+let back = ReadingStep.moved(read: Array(four[..<2]), steps: Array(four[2...]), unread: waiting, to: 0)
+check(back.read.isEmpty && back.unread == four.map(\.piece) + [.nextPage, .text("오른쪽")], "read again from the first sentence, the right page stays")
+let ahead = ReadingStep.moved(read: Array(four[..<2]), steps: Array(four[2...]), unread: waiting, to: 3)
+check(ahead.read == Array(four[..<3]) && ahead.unread == [four[3].piece, .nextPage, .text("오른쪽")], "skipped forward")
+check(ReadingStep.moved(read: four, steps: [], unread: [], to: 99).read == four, "beyond the end: nothing happens")
+check(!ReadingPlanner.aloudInstructions(level: .middle).contains("Never guess") && ReadingPlanner.aloudInstructions(level: .middle).contains("every sentence of both pages"), "the whole page counts")
+check(read("T|등불 [?] 책을 읽었다.").said == [.text("등불 … 책을 읽었다.")], "a hole does not cost the sentence")
+
+print("Shadows")
+let (wide, high) = (640, 480)
+// Paper with a stroke every 16 dots, the right half in a shadow
+let shaded = (0..<wide * high).map { index -> UInt8 in
+    let light = index % wide >= wide / 2 ? 80.0 : 220.0
+    return UInt8(index % wide % 16 < 3 ? light * 0.25 : light)
+}
+let even = EvenLight.evened(shaded, width: wide, height: high)
+let (bright, dim) = (240 * wide + 90, 240 * wide + 570)
+check(abs(Int(even[bright]) - Int(even[dim])) <= 5 && even[dim] > 225, "the paper is as bright in the shadow as beside it")
+check(even[240 * wide + 80] < 80 && even[240 * wide + 560] < 80, "the ink stays dark")
+check(EvenLight.evened(shaded, width: 10, height: 10) == shaded && EvenLight.evened([], width: 0, height: 0).isEmpty, "numbers that do not fit change nothing")
+check(EvenLight.evened([UInt8](repeating: 10, count: 6400), width: 80, height: 80).allSatisfy { $0 < 60 }, "a dark room stays dark")
+
 print("Pause and end")
 var paused = ReadingSession(startedAt: start)
 paused.beginRound(at: at(0))

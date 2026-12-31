@@ -318,15 +318,50 @@ struct SettingsView: View {
                    selection: viewModel.config.readingMode == .aloud ? $viewModel.config.readingAloudPhotos : $viewModel.config.readingPhotos) {
                 ForEach(ReadingPlanner.photoChoices, id: \.self) { Text(tr("\($0)", "\($0)장")).tag($0) }
             }
+            NavigationLink(tr("Pictures and light", "사진과 그림자 세부 설정")) { readingPictureSettings }
             Toggle(tr("Read carefully", "정확한 모델로 읽기"), isOn: $viewModel.config.readingCareful)
             Toggle(tr("Keep sound and notes", "소리와 노트 저장"), isOn: $viewModel.config.readingKeeps)
-            NavigationLink(tr("Records of readings", "독서 기록 보기")) { ReadingRecordsView() }
+            NavigationLink(tr("Listen again and notes", "다시 듣기와 노트")) { ReadingRecordsView(isReading: viewModel.reading != nil) }
         } header: {
             HUDLabel(tr("Reading aide", "독서"))
         } footer: {
             Text(tr("“Explanations only”: you read, the glasses take pictures of the book every few minutes, and difficult words and sentences are explained. “Read all”: a few seconds after the start a picture is taken and the left page is read to you, with explanations in between, after the page or without. After every page you are asked: say “yes” to go on, “no” to end, “wait” or “read it again”. Meanwhile the iPhone's own microphone is on, also behind a locked screen; the glasses' microphone stays free for Meta. By voice: “start reading”, “read to me”, “stop reading”. The reading speed counts for the book and its explanations only. The pictures go to the Claude API; estimated cost an hour: explaining every 5 minutes about 0.4 dollars, reading aloud without a break about 0.5 to 0.8, with “Read carefully” off about a twentieth. Letters that are too small or blurred are left out, not guessed. Sound takes about 30 MB an hour.",
                     "‘설명만’은 직접 읽으시는 동안 정한 간격으로 책을 찍어 어려운 단어와 문장을 설명해요. ‘전체 읽기’는 시작하고 정한 시간 뒤에 찍어 왼쪽부터 모두 읽어 줘요. 어려운 말은 읽는 중간에 바로 설명하거나, 한 쪽을 다 읽고 “둘째 문단 첫 문장의 …”처럼 위치를 말하며 모아서 설명하거나, 설명하지 않게 고를 수 있어요. 한 쪽을 읽을 때마다 물어보니 “네”라고 하면 이어 가고, “아니”라고 하면 끝나요. “잠깐만”, “다시 읽어 줘”도 돼요. 읽어 주는 동안에는 화면이 잠겨도 아이폰 마이크가 켜져 있고, 안경 마이크는 메타가 쓸 수 있게 비워 둬요. 말로는 “독서시작”, “책 읽어 줘”, “독서종료”, “설명 수준 고1로 바꿔 줘”, “조금 천천히 읽어 줘”, “설명은 한 쪽 다 읽고 해 줘”라고 하면 돼요. 사진은 클로드 API로 보내요. 1시간 추정 요금은 ‘설명만’이 5분 간격일 때 약 0.4달러, 전체 읽기를 쉬지 않고 쓰면 약 0.5~0.8달러예요. ‘정확한 모델로 읽기’를 끄면 약 20분의 1이에요. 너무 작거나 흐린 글자는 추측하지 않고 빼요. 소리 파일은 1시간에 약 30MB예요."))
         }
+    }
+
+    /// Everything about the pictures that may have to be tried out with the glasses
+    private var readingPictureSettings: some View {
+        Form {
+            Section {
+                Picker(tr("Pictures", "사진 방식"), selection: $viewModel.config.readingPictures) {
+                    ForEach(ReadingPictures.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
+                }
+                Picker(tr("Wait for the sharp picture", "선명한 사진 기다리기"), selection: $viewModel.config.readingTransfer) {
+                    ForEach(ReadingPlanner.transferChoices, id: \.self) { Text(tr("\($0) s", "\($0)초까지")).tag($0) }
+                }
+                Toggle(tr("Compress the sharp picture more", "선명한 사진 더 압축하기"), isOn: $viewModel.config.readingCompresses)
+                Picker(tr("Small pictures", "작은 사진 장수"), selection: $viewModel.config.readingSmallPhotos) {
+                    ForEach(ReadingPlanner.smallPhotoChoices, id: \.self) { Text(tr("\($0)", "\($0)장")).tag($0) }
+                }
+                if viewModel.readingCameraHasGivenUp {
+                    Button(tr("Try sharp pictures again", "선명한 사진 다시 시도하기")) { viewModel.forgetReadingCamera() }
+                }
+            } footer: {
+                Text(tr("The sharp picture (3024×4032) shows small print far better but takes longer to arrive. Automatic: if it is not here in time, the small pictures are taken instead; after two such readings they are taken at once.",
+                        "선명한 사진(3024×4032)은 작은 글자가 훨씬 잘 보이지만 넘어오는 데 시간이 걸려요. ‘자동’은 정한 시간 안에 안 오면 작은 사진 여러 장을 찍어 함께 읽고, 두 번의 독서에서 이어서 안 오면 다음부터 바로 작은 사진을 찍어요."))
+            }
+            Section {
+                Toggle(tr("Take shadows off", "그림자 없애고 읽기"), isOn: $viewModel.config.readingEvensLight)
+                Toggle(tr("Keep the pictures", "찍은 사진도 저장"), isOn: $viewModel.config.readingKeepsPictures)
+                    .disabled(!viewModel.config.readingKeeps)
+            } footer: {
+                Text(tr("The pictures are kept with sound and notes, also in your Google Drive when it is connected.",
+                        "찍은 사진은 소리, 노트와 같은 폴더에 남고, 구글 드라이브를 연결했으면 거기에도 올라가요."))
+            }
+        }
+        .hudList()
+        .navigationTitle(tr("Pictures and light", "사진과 그림자"))
     }
 
     // MARK: - Cost guard

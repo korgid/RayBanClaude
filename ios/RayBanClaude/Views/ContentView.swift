@@ -36,6 +36,11 @@ struct ContentView: View {
             } message: {
                 Text(pairingMessage)
             }
+            .onChange(of: viewModel.wantedPage) { _, wanted in
+                guard let wanted else { return }
+                page = wanted
+                viewModel.wantedPage = nil
+            }
             .onChange(of: viewModel.notice) { _, notice in hideNoticeLater(notice) }
             .onAppear {
                 // Default: the iPhone may lock – the app keeps listening through the glasses (pocket mode)
@@ -300,6 +305,8 @@ struct ContentView: View {
             sheetPage { PlacesView(store: viewModel.places) }
         case .playlists:
             sheetPage { YouTubePlaylistsView(playlists: .shared) }
+        case .readings:
+            sheetPage { ReadingRecordsView(isReading: viewModel.reading != nil) }
         }
     }
 
@@ -600,24 +607,43 @@ struct ContentView: View {
 
     private func readingBanner(_ reading: ReadingSession) -> some View {
         let (minutes, photos) = (viewModel.config.readingMinutes, viewModel.config.readingPhotos)
-        return HStack(spacing: 8) {
-            Image(systemName: "book").foregroundStyle(Color.hudViolet)
-            Text(reading.isPaused
-                 ? tr("Reading paused", "독서 잠시 멈춤")
-                 : viewModel.config.readingMode == .aloud
-                    ? tr("\(viewModel.config.readingStyle.english) · \(viewModel.config.readingAloudPhotos) picture(s) per page", "\(viewModel.config.readingStyle.korean) · 쪽마다 \(viewModel.config.readingAloudPhotos)장")
-                    : tr("Reading · \(photos) picture(s) every \(minutes) min · \(reading.words + reading.sentences) explained",
-                      "독서 중 · \(minutes)분마다 \(photos)장 · 설명 \(reading.words + reading.sentences)개"))
-                .font(.hudMono(11, weight: .medium))
-                .foregroundStyle(Color.hudInk)
-            Spacer()
-            Button(tr("End", "끝내기")) { viewModel.toggleReading() }
-                .font(.hudMono(11, weight: .medium))
-                .foregroundStyle(Color.hudViolet)
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "book").foregroundStyle(Color.hudViolet)
+                Text(reading.isPaused
+                     ? tr("Reading paused", "독서 잠시 멈춤")
+                     : viewModel.config.readingMode == .aloud
+                        ? tr("\(viewModel.config.readingStyle.english) · \(viewModel.config.readingAloudPhotos) picture(s) per page", "\(viewModel.config.readingStyle.korean) · 쪽마다 \(viewModel.config.readingAloudPhotos)장")
+                        : tr("Reading · \(photos) picture(s) every \(minutes) min · \(reading.words + reading.sentences) explained",
+                          "독서 중 · \(minutes)분마다 \(photos)장 · 설명 \(reading.words + reading.sentences)개"))
+                    .font(.hudMono(11, weight: .medium))
+                    .foregroundStyle(Color.hudInk)
+                Spacer()
+                Button(tr("End", "끝내기")) { viewModel.toggleReading() }
+                    .font(.hudMono(11, weight: .medium))
+                    .foregroundStyle(Color.hudViolet)
+            }
+            if let place = viewModel.pagePlace, place.steps > 1 { PageSlider(place: place) { viewModel.movePage(to: $0) } }
+            HStack(spacing: 10) {
+                readingButton("doc.text.viewfinder", tr("Analyze page", "페이지 분석")) { viewModel.analyzePage() }
+                    .disabled(viewModel.takesPictures)
+                readingButton("arrow.counterclockwise", tr("Read again", "다시 읽기")) { viewModel.movePage(to: 0) }
+                    .disabled(viewModel.takesPictures || (viewModel.pagePlace?.step ?? 0) == 0)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .hudPanel(border: .hudViolet)
+    }
+
+    private func readingButton(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 15, weight: .medium))
+                .frame(maxWidth: .infinity, minHeight: 40)
+        }
+        .buttonStyle(.bordered)
+        .tint(Color.hudViolet)
     }
 
     private func noticeBanner(_ text: String) -> some View {

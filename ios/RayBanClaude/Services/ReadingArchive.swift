@@ -14,6 +14,7 @@ final class ReadingArchive {
         var parts: [ReadingRecordPart] = []
         /// The last part still takes sound and notes
         var isOpen = false
+        var pictures = 0
     }
 
     private var running: Running?
@@ -62,6 +63,22 @@ final class ReadingArchive {
     func add(_ notes: [ReadingNote]) {
         guard !notes.isEmpty, let number = openPart() else { return }
         running?.parts[number].notes += notes
+    }
+
+    /// What the glasses delivered, unchanged: shows later why a page was read badly (switch in Settings)
+    func add(pictures: [Data]) {
+        guard !pictures.isEmpty, openPart() != nil, let current = running else { return }
+        running?.pictures += pictures.count
+        let files = pictures.indices.map { current.folder.appendingPathComponent(ReadingRecord.pictureName(current.pictures + $0 + 1, of: current.name)) }
+        let before = chain
+        chain = Task {
+            await before?.value
+            await Task.detached(priority: .utility) {
+                for (picture, file) in zip(pictures, files) {
+                    do { try picture.write(to: file, options: .atomic) } catch { print("[Reading] Picture not written: \(error)") }
+                }
+            }.value
+        }
     }
 
     /// The pages of one picture are over: the sound file is closed, the note is written, both go to Google Drive

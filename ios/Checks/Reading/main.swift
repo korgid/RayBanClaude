@@ -328,7 +328,7 @@ check(ReadingPlanner.speed(askedBy: "책 천천히 읽어 줘", reading: false) 
 check(ReadingSpeed.normal.changed(by: .slower) == .calmer && ReadingSpeed.fastest.changed(by: .faster) == nil && ReadingSpeed.slowest.changed(by: .slower) == nil, "step by step, up to the ends")
 check(ReadingPace(speed: .fastest).rest < ReadingPace().rest && ReadingPace().rest < ReadingPace(speed: .slowest).rest, "the pauses follow the speed")
 let longRest = ReadingPace().longRest
-check(ReadingGap.allCases.map(\.seconds) == ReadingGap.allCases.map(\.seconds).sorted() && ReadingPace().rest < 0.2, "four pauses, short unless chosen")
+check(ReadingGap.allCases.map(\.seconds) == ReadingGap.allCases.map(\.seconds).sorted() && ReadingPace().rest == 0.28, "four pauses, the one the user chose from the start")
 check(ReadingGap.short.changed(by: .shorter) == .shortest && ReadingGap.shortest.changed(by: .shorter) == nil && ReadingGap.long.changed(by: .longer) == nil, "pauses step by step")
 for text in ["마침표 뒤에 짧게 쉬어 줘", "마침표에서 더 짧게 쉬어 줘", "문장 사이 쉬는 시간 줄여 줘", "문장 사이를 짧게 해 줘", "쉬는 시간 좀 줄여 줘", "끊어 읽는 시간 짧게 해 줘"] {
     check(ReadingPlanner.gap(askedBy: text, reading: true) == .shorter && ReadingPlanner.speed(askedBy: text, reading: true) == nil && ReadingPlanner.reply(text) == nil, text)

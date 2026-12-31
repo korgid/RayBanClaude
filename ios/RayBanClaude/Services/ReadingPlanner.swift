@@ -1030,7 +1030,8 @@ enum ReadingGap: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The voice itself pauses 0.41 to 0.47 s, slowed down to 80 up to 1.8 s. 0.28 was still too long for the user
+    /// The voice itself pauses 0.41 to 0.47 s, slowed down to 80 up to 1.8 s. 0.28 without a gap behind it was the
+    /// user's choice out of three samples (2026-12-31)
     var seconds: TimeInterval {
         switch self {
         case .shortest: return 0.08
@@ -1073,7 +1074,7 @@ enum ReadingGap: String, Codable, CaseIterable, Identifiable {
 /// How the book is read: the speed of the voice and the pauses
 struct ReadingPace: Hashable {
     var speed: ReadingSpeed = .normal
-    var gap: ReadingGap = .short
+    var gap: ReadingGap = .medium
 
     var rate: Float { speed.rate }
     var appleFactor: Float { speed.appleFactor }

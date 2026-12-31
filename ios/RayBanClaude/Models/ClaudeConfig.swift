@@ -99,7 +99,7 @@ struct ClaudeConfig: Codable, Equatable {
     var readingLevel: ReadingLevel = .standard
     /// Only the voice that reads the book and its explanations, not notices and not the interpretation
     var readingSpeed: ReadingSpeed = .normal
-    var readingGap: ReadingGap = .short
+    var readingGap: ReadingGap = .medium
     var readingPace: ReadingPace { ReadingPace(speed: readingSpeed, gap: readingGap) }
     /// Reading aloud: when the explanations come
     var readingNotes: ReadingNotes = .between

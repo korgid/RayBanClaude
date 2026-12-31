@@ -122,6 +122,8 @@ struct ClaudeConfig: Codable, Equatable {
         }
     }
     var readingMinutes: Int = ReadingPlanner.standardMinutes
+    /// "설명만": minutes from the picture to its explanation
+    var readingDelay = 0
     var readingPhotos: Int = ReadingPlanner.standardPhotos
     /// Reading aloud: one picture, because every further one makes the wait before the first sentence longer
     var readingAloudPhotos: Int = ReadingPlanner.standardPhotosAloud
@@ -203,7 +205,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingKeepsPictures, readingHears, readingPlaceRest, readingNoteSpeed, readingFields, readingGist
+        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingKeepsPictures, readingHears, readingPlaceRest, readingNoteSpeed, readingFields, readingGist
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -397,6 +399,7 @@ extension ClaudeConfig {
         readingGap = (try? c.decodeIfPresent(ReadingGap.self, forKey: .readingGap)) ?? defaults.readingGap
         readingNotes = (try? c.decodeIfPresent(ReadingNotes.self, forKey: .readingNotes)) ?? defaults.readingNotes
         readingMinutes = ReadingPlanner.offeredMinutes(try c.decodeIfPresent(Int.self, forKey: .readingMinutes))
+        readingDelay = ReadingPlanner.offeredDelay(try? c.decodeIfPresent(Int.self, forKey: .readingDelay))
         readingPhotos = ReadingPlanner.offeredPhotos(try c.decodeIfPresent(Int.self, forKey: .readingPhotos))
         readingAloudPhotos = ReadingPlanner.offeredPhotos(try c.decodeIfPresent(Int.self, forKey: .readingAloudPhotos), standard: ReadingPlanner.standardPhotosAloud)
         readingKeeps = try c.decodeIfPresent(Bool.self, forKey: .readingKeeps) ?? defaults.readingKeeps

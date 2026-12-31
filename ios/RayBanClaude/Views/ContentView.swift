@@ -27,6 +27,7 @@ struct ContentView: View {
                     .ignoresSafeArea()
             }
             .sheet(item: $page) { pageView($0) }
+            .fullScreenCover(isPresented: $viewModel.wantsBookCamera) { BookCameraView { viewModel.bookPhotographed($0) } }
             .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
                           maxSelectionCount: SessionViewModel.maxAttachedPhotos, matching: .images)
             .onChange(of: pickedPhotos) { _, items in attach(items) }
@@ -287,9 +288,12 @@ struct ContentView: View {
 
     @ViewBuilder
     private var cameraPreview: some View {
-        if viewModel.activeFrameSource == .rayBan {
+        // While reading it would lie over the text
+        if viewModel.reading != nil {
+            EmptyView()
+        } else if viewModel.activeFrameSource == .rayBan {
             GlassesPreview(rayBanManager: viewModel.rayBanManager)
-        } else if viewModel.frameSourceStatus.isConnected {
+        } else if !AppFeatures.essentialsOnly, viewModel.frameSourceStatus.isConnected {
             CameraPreviewView(session: viewModel.cameraManager.captureSession).cameraCard()
         }
     }
@@ -629,6 +633,7 @@ struct ContentView: View {
                      ? tr("Reading paused", "독서 잠시 멈춤")
                      : viewModel.config.readingMode == .aloud
                         ? tr(viewModel.config.readingStyle.english, viewModel.config.readingStyle.korean)
+                        : reading.isByHand ? tr("Reading · iPhone camera · \(reading.explanations) explained", "독서 중 · 아이폰으로 촬영 · 설명 \(reading.explanations)개")
                         : tr("Reading · \(photos) picture(s) every \(minutes) min · \(reading.explanations) explained",
                           "독서 중 · \(minutes)분마다 \(photos)장 · 설명 \(reading.explanations)개"))
                     .font(.hudMono(11, weight: .medium))
@@ -645,9 +650,15 @@ struct ContentView: View {
                     Spacer()
                 }
             }
+            if let share = viewModel.readingLegibility {
+                Text(tr("Legible (estimate): \(share)", "인식률(추정) · \(share)"))
+                    .font(.hudMono(11))
+                    .foregroundStyle(Color.hudMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let place = viewModel.pagePlace, place.steps > 1 { PageSlider(place: place) { viewModel.movePage(to: $0) } }
             HStack(spacing: 10) {
-                readingButton("doc.text.viewfinder", tr("Analyze page", "페이지 분석")) { viewModel.analyzePage() }
+                readingButton(reading.isByHand ? "camera" : "doc.text.viewfinder", reading.isByHand ? tr("Take picture", "촬영") : tr("Analyze page", "페이지 분석")) { viewModel.analyzePage() }
                     .disabled(viewModel.takesPictures)
                 readingButton("arrow.counterclockwise", tr("Read again", "다시 읽기")) { viewModel.movePage(to: 0) }
                     .disabled(viewModel.takesPictures || (viewModel.pagePlace?.step ?? 0) == 0)
@@ -926,11 +937,12 @@ struct PermissionCard: View {
 
 struct CameraPreviewView: UIViewRepresentable {
     let session: AVCaptureSession
+    var shows = AVLayerVideoGravity.resizeAspectFill
 
     func makeUIView(context: Context) -> PreviewContainerView {
         let view = PreviewContainerView()
         view.previewLayer.session = session
-        view.previewLayer.videoGravity = .resizeAspectFill
+        view.previewLayer.videoGravity = shows
         return view
     }
 

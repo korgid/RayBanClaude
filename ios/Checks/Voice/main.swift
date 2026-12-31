@@ -181,6 +181,17 @@ if arguments.count >= 4 {
     check(engine.speak("会議を始めます", speed: 1) == nil, "another language is left to the iPhone's voice")
     check(engine.speak("🙂", speed: 1) == nil, "nothing sayable gives no sound")
 
+    func tempo(_ text: String, _ speed: Float) -> Double {
+        guard let sound = engine.speak(text, speed: speed, rest: 0.28) else { return 0 }
+        let step = sound.rate / 50
+        let voiced = stride(from: 0, to: sound.samples.count - step, by: step).filter { NaturalVoiceEngine.loudness(Array(sound.samples[$0..<($0 + step)])) > 0.01 }.count
+        return Double(KoreanReading.spoken(text).unicodeScalars.filter { (0xAC00...0xD7A3).contains($0.value) }.count) * 50 / Double(max(voiced, 1))
+    }
+    for speed: Float in [1, 0.8] {
+        let tempos = ["째는 무용지물입니다.", "그는 왔다.", "제22장 군주의 측근 신하들", "그리고 대신은 자신이 군주를 속일 수 없다는 점을 알기 때문에 처신을 잘하려고 노력하게 됩니다."].map { tempo($0, speed) / Double(speed) }
+        check(tempos.allSatisfy { (5.6...7.3).contains($0) }, "short sentences of a book are no faster than long ones: \(tempos.map { String(format: "%.1f", $0) })")
+    }
+
     print("5. The voice as the app uses it: made in the background, the iPhone's voice steps in")
     let voice = NaturalVoice(folder: arguments[1])
     var got: [String] = []

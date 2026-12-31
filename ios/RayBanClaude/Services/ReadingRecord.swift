@@ -9,6 +9,10 @@ struct ReadingRecordPart: Equatable {
     var notes: [ReadingNote] = []
     /// Name of its sound file, once there is one
     var sound: String?
+    /// Numbers in the book
+    var pages: [Int] = []
+    /// How much was legible, estimated
+    var legibility: String?
 }
 
 enum ReadingRecord {
@@ -25,7 +29,14 @@ enum ReadingRecord {
     /// One folder for each reading; no colon, Files does not like it
     static func name(startedAt date: Date, in zone: TimeZone = .current) -> String { stamp(date, "yyyy-MM-dd HH.mm.ss", in: zone) }
 
-    static func soundName(_ number: Int, of reading: String) -> String { "\(reading) 소리 \(number < 10 ? "0" : "")\(number).m4a" }
+    static func soundName(_ number: Int, of reading: String, pages: [Int] = []) -> String {
+        "\(reading) 소리 \(number < 10 ? "0" : "")\(number)\(pages.isEmpty ? "" : " (\(span(pages)))").m4a"
+    }
+    /// "160쪽", "160~161쪽"
+    static func span(_ pages: [Int]) -> String {
+        guard let first = pages.first, let last = pages.last else { return "" }
+        return first == last ? "\(first)쪽" : "\(first)~\(last)쪽"
+    }
     /// - Parameter picture: the glasses deliver HEIC in full resolution and JPEG out of the stream; under the wrong name nothing opens it
     static func pictureName(_ number: Int, of reading: String, picture: Data = Data()) -> String {
         "\(reading) 사진 \(number < 10 ? "0" : "")\(number).\(picture.dropFirst(4).starts(with: Array("ftyp".utf8)) ? "heic" : "jpg")"
@@ -35,9 +46,11 @@ enum ReadingRecord {
     /// Written anew after every round, so that an app that was ended loses nothing
     static func note(startedAt date: Date, levels: [ReadingLevel], parts: [ReadingRecordPart], in zone: TimeZone = .current) -> String {
         let head = "독서 노트\n\(stamp(date, "yyyy-MM-dd HH:mm", in: zone)) 시작, 설명 수준: \(levels.map(\.korean).joined(separator: ", 그다음 "))"
-        let body = parts.enumerated().compactMap { index, part -> String? in
+        let body = parts.compactMap { part -> String? in
             guard !part.notes.isEmpty || part.sound != nil else { return nil }
-            let title = "[\(index + 1)] \(stamp(part.time, "HH:mm", in: zone))" + (part.sound.map { " (\($0))" } ?? "")
+            // The number in the book, never which picture it was (user, 2027-01-01)
+            let title = (part.pages.isEmpty ? "" : "[\(span(part.pages))] ") + stamp(part.time, "HH:mm", in: zone) + (part.sound.map { " (\($0))" } ?? "")
+                + (part.legibility.map { "\n인식률(추정): \($0)" } ?? "")
             let lines = part.notes.isEmpty ? ["설명한 말이 없어요."] : part.notes.map { "- " + ($0.field.map { "[\($0.korean)] " } ?? "") + $0.kept.replacingOccurrences(of: "\n", with: "\n  ") }
             return ([title] + lines).joined(separator: "\n")
         }

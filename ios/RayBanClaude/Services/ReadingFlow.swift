@@ -60,6 +60,14 @@ struct ReadingPages: Equatable {
     }
     mutating func forgetLast() { forget(last) }
 
+    /// For the end of a reading: "158쪽부터 163쪽까지", "158쪽과 159쪽"; pages far apart are not a stretch
+    static func covered(_ pages: [Int]) -> String {
+        let runs = pages.sorted().reduce(into: [[Int]]()) { runs, page in
+            if let last = runs.last?.last, page <= last + 1 { runs[runs.count - 1].append(page) } else { runs.append([page]) }
+        }
+        return runs.map { $0.count > 2 ? named($0) + "까지" : named($0) }.joined(separator: ", ")
+    }
+
     /// "118쪽과 119쪽", "120쪽", "120쪽부터 123쪽"
     static func named(_ pages: [Int]) -> String {
         guard let first = pages.first, let last = pages.last, first != last else { return pages.first.map { "\($0)쪽" } ?? "" }
@@ -132,15 +140,16 @@ enum ReadingEdge: String, CaseIterable {
     }
 
     /// "책 아래쪽이 잘렸어요. 다시 찍어야 해요. …"
-    static func again(_ edges: Set<ReadingEdge>) -> String {
+    static func again(_ edges: Set<ReadingEdge>, byHand: Bool = false) -> String {
         let cut = sorted(edges).filter { $0 != .covered }.map(\.name)
         let what = cut.isEmpty ? "글이 손에 가렸어요." : "책 \(cut.joined(separator: "과 "))이 잘렸어요."
+        if byHand { return "\(what) 다시 찍어야 해요. \(edges == [.covered] ? advice(edges) : "책 전체가 보이게 조금 멀리서 찍어 주세요.")" }
         return "\(what) 다시 찍어야 해요. \(advice(edges))"
     }
 
     /// Read all the same: which part was missing
-    static func missing(_ edges: Set<ReadingEdge>, side: String) -> String {
-        "\(side) \(sorted(edges).map(\.name).joined(separator: "과 "))은 사진에 없어서 보이는 데까지만 읽었어요. \(advice(edges)) “다시 찍어 줘”라고 하시면 다시 읽을게요."
+    static func missing(_ edges: Set<ReadingEdge>, side: String, byHand: Bool = false) -> String {
+        "\(side) \(sorted(edges).map(\.name).joined(separator: "과 "))은 사진에 없어서 보이는 데까지만 읽었어요. \(byHand ? "책 전체가 보이게 조금 멀리서 찍으면 돼요." : advice(edges)) “다시 찍어 줘”라고 하시면 다시 읽을게요."
     }
 }
 

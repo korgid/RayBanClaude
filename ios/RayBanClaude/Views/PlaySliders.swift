@@ -20,7 +20,8 @@ struct PageSlider: View {
             }
             .tint(Color.hudViolet)
             .accessibilityLabel(tr("Place on the page", "페이지에서 읽는 위치"))
-            Text("\(Int(shown) + 1)/\(place.steps)")
+            // The place on the page, not a page number
+            Text((place.page.map { "\($0)쪽 · " } ?? "") + "\(Int(shown) + 1)/\(place.steps)")
                 .font(.system(size: 13).monospacedDigit())
                 .foregroundStyle(Color.hudMuted)
         }

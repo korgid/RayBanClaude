@@ -159,8 +159,8 @@ let utc = TimeZone(identifier: "UTC")!
 let begun = Date(timeIntervalSince1970: 1_800_000_000)
 let recordName = ReadingRecord.name(startedAt: begun, in: utc)
 check(recordName == "2027-01-15 08.00.00" && ReadingRecord.soundName(3, of: recordName) == "2027-01-15 08.00.00 소리 03.m4a", "names in order of time")
-let noteText = ReadingRecord.note(startedAt: begun, levels: [.high1, .adult], parts: [ReadingRecordPart(time: begun, notes: [lamp, daily], sound: "a.m4a"), ReadingRecordPart(time: begun), ReadingRecordPart(time: begun, sound: "b.m4a")], in: utc)
-check(noteText.contains("고등학교 1학년, 그다음 일반 성인") && noteText.contains("[1] 08:00 (a.m4a)\n- [낱말] 등불: 기름으로") && noteText.hasSuffix("분야별로 모아 보기\n독해: 그 사람은 날마다\n낱말: 등불\n") && !noteText.contains("[2]") && noteText.contains("[3] 08:00 (b.m4a)\n설명한 말이 없어요."), "the note")
+let noteText = ReadingRecord.note(startedAt: begun, levels: [.high1, .adult], parts: [ReadingRecordPart(time: begun, notes: [lamp, daily], sound: "a.m4a", pages: [160, 161], legibility: "160쪽 99% 이상"), ReadingRecordPart(time: begun), ReadingRecordPart(time: begun, sound: "b.m4a")], in: utc)
+check(noteText.contains("고등학교 1학년, 그다음 일반 성인") && noteText.contains("[160~161쪽] 08:00 (a.m4a)\n인식률(추정): 160쪽 99% 이상\n- [낱말] 등불: 기름으로") && noteText.hasSuffix("분야별로 모아 보기\n독해: 그 사람은 날마다\n낱말: 등불\n") && !noteText.contains("[1]") && noteText.contains("\n\n08:00 (b.m4a)\n설명한 말이 없어요."), "the note")
 
 print("Google Drive")
 let client = "123456-abc1def.apps.googleusercontent.com"
@@ -388,6 +388,37 @@ camera.arrived(after: 12)
 check(camera.compressesMore, "it came slowly: compressed from now on")
 check((try? JSONDecoder().decode(ReadingCamera.self, from: JSONEncoder().encode(camera))) == camera, "kept until the next reading")
 check((try? JSONDecoder().decode(ReadingCamera.self, from: Data(#"{"misses":0,"isSlow":true}"#.utf8)))?.compressesMore == true, "what build 2227 has stored is still understood")
+
+print("Page numbers as printed, legibility, explained later (user, 2027-01-01)")
+var numbered = PageReader(last: [], explained: [])
+_ = numbered.take("N|160|161\nP|left\nBT|그는 사람들을 속였고 그 일로 신뢰를 잃었습니다.\nW|속이다|신뢰와 맞서는 말이에요.\nG|page|저자는 신뢰가 먼저라고 해요.\nP|right\nT|바람이 [?] 불었다.\nG|page|저자는 바람을 말해요.\n")
+check(numbered.notes[0].kept.hasPrefix("(160쪽 첫 문단 첫 문장)") && numbered.notes[1].spoken.hasPrefix("160쪽을 정리할게요.") && numbered.notes[2].spoken.hasPrefix("161쪽을 정리할게요."), "the number in the book: \(numbered.notes.map(\.kept))")
+check(numbered.legibility.map(\.page) == ["160쪽", "161쪽"] && numbered.legibility[0].percent == 100 && numbered.legibility[1].percent < 60 && numbered.legibilityText?.hasPrefix("160쪽 99% 이상, 161쪽 약 ") == true, "how much was legible: \(numbered.legibilityText ?? "-")")
+var guessed = PageReader(last: [], explained: [], expected: [162, 163])
+_ = guessed.take("N|?|?\nP|right\nT|그는 왔다.\nG|page|저자는 왔다고 해요.\n")
+check(guessed.numbers.isEmpty && guessed.notes[0].page == 163, "no number on the picture: it follows from the pages before")
+var unknown = PageReader(last: [], explained: [])
+_ = unknown.take("N|?|?\nP|left\nT|그는 왔다.\n")
+check(unknown.legibilityText == "왼쪽 99% 이상", "nothing known: the side")
+check(ReadingStep.announcement(page: 160) == "이제 160쪽에 나온 말을 설명할게요." && ReadingRecord.soundName(2, of: "a", pages: [160, 161]) == "a 소리 02 (160~161쪽).m4a", "said and written with the number")
+check(ReadingPlanner.reply("161쪽 읽어 줘") == .yes && ReadingPlanner.reply("161쪽") == .yes, "answered with the number")
+check(ReadingPlanner.aloudInstructions(level: .middle).contains("Leave out the short headings printed in the margin"), "no headings out of the margin")
+for (text, minutes) in [("3분 뒤에 설명해 줘", 3), ("십 분 후에 설명해줘", 10), ("바로 설명해 줘", 0), ("4분 있다가 설명해 줘", 3)] { check(ReadingPlanner.delay(askedBy: text) == minutes, "explained after: \(text)") }
+for text in ["3분 뒤에 찍어 줘", "설명해 줘", "3분 뒤에 깨워 줘"] { check(ReadingPlanner.delay(askedBy: text) == nil, "not: \(text)") }
+check(ReadingPlanner.delayChoices(within: 5) == [0, 1, 2, 3, 5] && ReadingPlanner.offeredDelay(nil) == 0, "never longer than to the next picture")
+
+var hand = ReadingSession(startedAt: begun)
+hand.isByHand = true
+hand.finishedSpeaking(at: begun)
+check(!hand.isDue(at: begun.addingTimeInterval(3600), minutes: 5, mode: .aloud) && !hand.isDue(at: begun.addingTimeInterval(3600), minutes: 5) && !hand.isDueSoon(at: begun.addingTimeInterval(3600), minutes: 5, mode: .aloud, wait: 10), "with the iPhone nothing is photographed by itself")
+hand.hasPicture = true
+check(hand.isDue(at: begun, minutes: 5, mode: .aloud), "the button starts the page")
+hand.beginRound(at: begun)
+check(!hand.isDue(at: begun.addingTimeInterval(3600), minutes: 5), "one picture, one page")
+hand.finished([158, 159], openEnd: nil)
+hand.finished([160, 161], openEnd: nil)
+check(ReadingPages.covered(hand.pagesRead) == "158쪽부터 161쪽까지" && ReadingPages.covered([12, 13, 20]) == "12쪽과 13쪽, 20쪽" && ReadingPages.covered([]).isEmpty, "at the end the numbers in the book")
+check(ReadingEdge.again([.bottom], byHand: true) == "책 아래쪽이 잘렸어요. 다시 찍어야 해요. 책 전체가 보이게 조금 멀리서 찍어 주세요.", "advice for the hand, not for the head")
 
 print("The whole page on the picture, and no footnotes (user, 2026-12-31 and 2027-01-01)")
 let cutAnswer = "N|152|153\nC|both|bottom\nP|left\nT|이 전쟁을 통해서 국가의 탄탄한 토대를 쌓았습니다.\nT|우선 무엇보다도 그는 이 전쟁을, 사태가 평온하\nP|right\nT|그는 교회와 인민들에게서 각출한 돈으로 군대를 유지할 수 있었습니다.\n"

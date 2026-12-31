@@ -143,6 +143,8 @@ enum ReadingStyle: String, CaseIterable, Identifiable {
 struct ReadingPlace: Equatable {
     enum Page: Equatable { case left, right }
     var page: Page?
+    /// As it is printed in the book
+    var number: Int?
     /// 0 = a heading
     var paragraph = 1
     /// nil: the paragraph is known, the sentence is not
@@ -159,7 +161,10 @@ struct ReadingPlace: Equatable {
     /// A comma, so that paragraph and sentence are heard apart
     var spokenSlowly: String { spoken.replacingOccurrences(of: "문단 ", with: "문단, ") }
 
-    var written: String { (page.map { $0 == .left ? "왼쪽 " : "오른쪽 " } ?? "") + spoken }
+    /// "160쪽" (user, 2027-01-01: always the number in the book); only without one the side
+    static func name(_ page: Page?, _ number: Int?) -> String? { number.map { "\($0)쪽" } ?? page.map { $0 == .left ? "왼쪽" : "오른쪽" } }
+
+    var written: String { (Self.name(page, number).map { $0 + " " } ?? "") + spoken }
 }
 
 /// What reading is to improve (user, 2026-12-31: "문해력 독해력 문법 맞춤법 지식등을 두루 향상"). Each can be switched off in Settings
@@ -232,6 +237,9 @@ struct ReadingNote: Equatable {
     /// A corrected sentence as it is printed, and as it was read
     var printed = ""
     var corrected = ""
+    /// The number of its page in the book, when that is known
+    var page: Int?
+    private var pageName: String { page.map { "\($0)쪽" } ?? "이 쪽" }
 
     static let chapter = "chapter"
 
@@ -266,7 +274,7 @@ struct ReadingNote: Equatable {
         case .language: return "‘\(term)’, 우리말 규칙이에요. \(explanation)"
         case .sentence: return "“\(term)” 이 문장은요, \(explanation)"
         case .correction: return (place.map { "\($0.spokenSlowly)은 고쳐 읽었어요." } ?? "“\(term)”로 시작하는 문장은 고치면 더 잘 읽혀요.") + " \(change) \(explanation)"
-        case .gist: return (term == Self.chapter ? "이 장을 정리할게요. " : "이 쪽을 정리할게요. ") + explanation
+        case .gist: return (term == Self.chapter ? "이 장을 정리할게요. " : "\(pageName)을 정리할게요. ") + explanation
         case .question: return "생각해 볼 물음이에요. " + explanation
         }
     }
@@ -276,7 +284,7 @@ struct ReadingNote: Equatable {
         case .word, .language, .knowledge: return "\(term): \(explanation)"
         case .sentence: return "“\(term) …” \(explanation)"
         case .correction: return "고쳐 읽은 문장\n책: \(printed)\n고침: \(corrected)\n\(explanation)"
-        case .gist: return (term == Self.chapter ? "이 장: " : "이 쪽: ") + explanation
+        case .gist: return (term == Self.chapter ? "이 장: " : "\(pageName): ") + explanation
         case .question: return "생각해 볼 물음: " + explanation
         }
     }
@@ -340,7 +348,7 @@ enum ReadingPlanner {
     /// The recognition sometimes writes a noise in front of a short word as "그" (measured, 2026-12-31: "그 응?")
     private static let noise = "^(그|어|음|아)?"
     /// (example: 네넘겼어요, https://regex101.com)
-    private static let yesPattern = noise + "((네|넵|넹|예|옙|응|엉|어|내|4|그래|좋아|오케이|ok|okay|yes|자|이제|다|됐어|됐다|어서|빨리|계속|다음|다음쪽|다음장|다음페이지|오른쪽|오른쪽도|넘겨|넘겼어|넘겼습니다|넘겼다|넘어가|읽어|읽어줘|읽어주세요|읽자|찍어|찍어줘|찍어도돼|해|해줘|준비됐어|준비완료)(요)?){1,4}$"
+    private static let yesPattern = noise + "((네|넵|넹|예|옙|응|엉|어|내|4|그래|좋아|오케이|ok|okay|yes|자|이제|다|됐어|됐다|어서|빨리|계속|다음|다음쪽|다음장|다음페이지|오른쪽|오른쪽도|[0-9]+쪽(을|도)?|넘겨|넘겼어|넘겼습니다|넘겼다|넘어가|읽어|읽어줘|읽어주세요|읽자|찍어|찍어줘|찍어도돼|해|해줘|준비됐어|준비완료)(요)?){1,4}$"
     /// Not alone "아": the beginning of anything (example: 아니그만할래, https://regex101.com)
     private static let noPattern = noise + "(아니|아니야|아냐|아뇨|아니오|안돼|안해|안읽어|됐고|싫어|노|no|그만|그만해|그만해줘|그만할래|그만할게|그만읽어|꺼|꺼줘|끝|끝내|끝내줘|종료|종료해|종료해줘|중지|멈춰|나중에|나중에할게|여기까지|여기까지만|오늘은여기까지){1,3}(요|만)?$"
     /// (example: 잠깐만기다려줘, https://regex101.com)
@@ -548,7 +556,25 @@ enum ReadingPlanner {
 
     // MARK: - Settings
 
-    static let minuteChoices = [1, 3, 5, 10, 15]
+    static let minuteChoices = [1, 3, 5, 10, 15, 20, 30]
+
+    /// "설명만": so many minutes to read before what was photographed is explained (user, 2027-01-01); 0 = at once
+    static let delayChoices = [0, 1, 2, 3, 5, 7, 10, 15, 20]
+    /// Never longer than the time to the next picture
+    static func delayChoices(within minutes: Int) -> [Int] { delayChoices.filter { $0 <= minutes } }
+    static func offeredDelay(_ stored: Int?) -> Int { stored.flatMap { delayChoices.contains($0) ? $0 : nil } ?? 0 }
+
+    /// "3분 뒤에 설명해 줘", "바로 설명해 줘" (examples: 3분뒤에설명해줘 and 바로설명해줘, https://regex101.com)
+    /// - Returns: minutes, brought to the nearest one that is offered
+    static func delay(askedBy text: String) -> Int? {
+        let words = compact(text)
+        if matches(words, "^(민자야)?(이제)?(독서|책)?(바로|곧바로|지금|즉시|찍고바로|찍자마자)설명(해|해줘|해주세요|시작)?(요)?$") { return 0 }
+        guard matches(words, "^(민자야)?(이제)?(독서|책)?(찍고)?([0-9]+|[일이삼사오육칠팔구십]+)분(뒤|뒤에|후|후에|있다가|지나서)(에)?설명(해|해줘|해주세요|하게해줘|으로바꿔줘)?(요)?$"),
+              let end = words.firstIndex(of: "분") else { return nil }
+        let number = String(words[..<end].reversed().prefix { $0.isNumber || koreanDigits[$0] != nil || $0 == "십" }.reversed())
+        guard let minutes = Int(number) ?? koreanNumber(number) else { return nil }
+        return delayChoices.min { abs($0 - minutes) < abs($1 - minutes) }
+    }
     static let standardMinutes = 5
     static let photoChoices = [1, 2, 3]
     static let standardPhotos = 2
@@ -718,11 +744,11 @@ enum ReadingPlanner {
         the corrected sentence and the E line behind it the printed one. Printed lines are joined; a word divided \
         at the end of a line is written as one word. A sentence that goes on across the two pages is written as one, on the left page.
         - Before you begin, go around both pages: are the first and the last line of the running text there, and the beginning and the end of \
-        the lines? If not, a C line. No C line for a missing margin, page number, running title or footnote, and none for the fold.
+        the lines? If not, a C line. No C line for a missing margin, a heading in it, page number, running title or footnote, and none for the fold.
         - A page that is cut off (C line): write what can be seen, also the beginning of its last sentence, and never join \
         it to the other page as if nothing were missing.
         - Leave out page numbers, running titles and the little footnote numbers inside the text. A chapter heading is an HT line of its own. \
-        So is a short heading printed in the margin; it comes directly before the paragraph it stands beside.
+        Leave out the short headings printed in the margin beside the paragraphs; a heading between the paragraphs stays.
         - Leave out the footnotes: the smaller print at the foot of a page, below a short rule, beginning with a number or a mark. They may \
         help you to explain, but they are not read.
         - Several photos usually show the same pages: use them together, a letter blurred on one may be clear on another, and write every page once.
@@ -1140,7 +1166,7 @@ struct ReadingStep: Equatable {
         return (read + passed, rest)
     }
 
-    static let announcement = "이제 이 쪽에 나온 말을 설명할게요."
+    static func announcement(page: Int?) -> String { "이제 \(page.map { "\($0)쪽" } ?? "이 쪽")에 나온 말을 설명할게요." }
 }
 
 /// Takes Claude's answer while it is still being written, so that the voice begins with the first sentences
@@ -1156,6 +1182,41 @@ struct PageReader {
     private var afterText = false
     /// The right page begins, but nothing of it has been said yet
     private var turnsPage = false
+    /// The page that is being read, and what had been counted when it began
+    private var marks: [(page: ReadingPlace.Page?, letters: Int, gaps: Int)] = []
+    /// The numbers in the book; those that are to be expected when none can be seen on the picture
+    private let expected: [Int]
+    var pageNumbers: [Int] { numbers.isEmpty ? expected : numbers }
+    func number(of page: ReadingPlace.Page?) -> Int? {
+        let known = pageNumbers
+        switch page {
+        case .left?: return known.count == 2 ? known[0] : known.first
+        case .right?: return known.last
+        case nil: return known.count == 1 ? known[0] : nil
+        }
+    }
+
+    /// How much of each page was legible, in percent (user, 2027-01-01). An estimate from the places that had to be left out:
+    /// nobody knows the right text, so a misread word does not count
+    var legibility: [(page: String, percent: Int)] {
+        let starts = marks.isEmpty ? [(page: nil, letters: 0, gaps: 0)] : marks
+        return starts.enumerated().compactMap { index, start in
+            let end = index + 1 < starts.count ? starts[index + 1] : (page: nil, letters: letters, gaps: gaps)
+            let (read, missing) = (end.letters - start.letters, (end.gaps - start.gaps) * Self.lettersInGap)
+            guard read + missing > 0 else { return nil }
+            let name = number(of: start.page).map { "\($0)쪽" } ?? start.page.map { $0 == .left ? "왼쪽" : "오른쪽" } ?? "이 쪽"
+            return (name, read * 100 / (read + missing))
+        }
+    }
+
+    /// "160쪽 99% 이상, 161쪽 약 94%"
+    var legibilityText: String? {
+        let pages = legibility
+        guard !pages.isEmpty else { return nil }
+        return pages.map { "\($0.page) " + ($0.percent >= Self.nearlyAll ? "\(Self.nearlyAll)% 이상" : "약 \($0.percent)%") }.joined(separator: ", ") + (cutPages.isEmpty ? "" : " (사진에 없는 부분은 빼고)")
+    }
+    private static let nearlyAll = 99
+
     /// Places that could not be read
     private(set) var gaps = 0
     /// Letters that were read, also those of sentences that are not said
@@ -1208,7 +1269,7 @@ struct PageReader {
         }.first
         if let found { return found }
         guard inside.count > 1 else { return first.place }
-        return ReadingPlace(page: first.place.page, paragraph: first.place.paragraph)
+        return ReadingPlace(page: first.place.page, number: first.place.number, paragraph: first.place.paragraph)
     }
     private static let sureStem = 2
 
@@ -1216,8 +1277,10 @@ struct PageReader {
     ///   - last: sentences read aloud before; the same page once more is not read twice
     ///   - explained: words and sentences explained before
     ///   - refusesCut: a page that runs out of the picture is not read; a new picture is taken first
-    init(last: [String], explained: [String], refusesCut: Bool = false) {
+    ///   - expected: page numbers when the picture shows none
+    init(last: [String], explained: [String], refusesCut: Bool = false, expected: [Int] = []) {
         self.refusesCut = refusesCut
+        self.expected = expected
         known = Set(last.map(ReadingPlanner.compact).filter { $0.count >= Self.sureLetters })
         self.explained = Set(explained.map(ReadingPlanner.compact))
     }
@@ -1272,6 +1335,7 @@ struct PageReader {
             // Not corrected in the text that is being read: saying so would be wrong
             if note.kind == .correction, !ReadingPlanner.compact(lastLine).contains(ReadingPlanner.compact(note.corrected)) { return [] }
             note.place = note.isExplanation ? place(of: note.term, in: lastLine) : note.kind == .correction ? place(of: note.corrected, in: lastLine) : nil
+            note.page = number(of: marks.last?.page)
             notes.append(note)
             defer { if note.isExplanation { afterText = false } }
             return [.note(note, opens: afterText)]
@@ -1304,7 +1368,9 @@ struct PageReader {
             // Asked only between two pages that are both read: nothing said yet, or nothing to come, is no page
             let isRight = parts[1].lowercased().hasPrefix("right")
             turnsPage = isRight && pieces > 0
-            place = ReadingPlace(page: isRight ? .right : .left)
+            let page: ReadingPlace.Page = isRight ? .right : .left
+            place = ReadingPlace(page: page, number: number(of: page))
+            marks.append((page, letters, gaps))
             return []
         }
         if parts.count == 2, parts[0].uppercased() == "R" {
@@ -1338,8 +1404,9 @@ struct PageReader {
     /// Every printed sentence counts, also one that is not read out
     private mutating func counted(_ sentences: [String], opens: Bool, heading: Bool) -> [ReadingPlace?] {
         guard var now = place else { return sentences.map { _ in nil } }
-        if heading { return sentences.map { _ in ReadingPlace(page: now.page, paragraph: 0) } }
-        if opens, now.sentence != nil { now = ReadingPlace(page: now.page, paragraph: now.paragraph + 1) }
+        now.number = number(of: now.page)
+        if heading { return sentences.map { _ in ReadingPlace(page: now.page, number: now.number, paragraph: 0) } }
+        if opens, now.sentence != nil { now = ReadingPlace(page: now.page, number: now.number, paragraph: now.paragraph + 1) }
         return sentences.map { _ in
             now.sentence = (now.sentence ?? 0) + 1
             place = now
@@ -1698,6 +1765,12 @@ struct ReadingSession: Equatable {
     private var lastFailed = false
     private var failures: (kind: Ending, count: Int)?
 
+    /// Pages of this reading, for the last words of it
+    private(set) var pagesRead: [Int] = []
+    /// The user takes the pictures with the iPhone: nothing is due before there is one
+    var isByHand = false
+    var hasPicture = false
+
     init(startedAt: Date) { self.startedAt = startedAt }
 
     static func == (one: ReadingSession, other: ReadingSession) -> Bool {
@@ -1731,6 +1804,7 @@ struct ReadingSession: Equatable {
     ///   - wait: these seconds
     func isDue(at now: Date, minutes: Int, mode: ReadingMode = .explain, wait: Int = ReadingPlanner.standardWait) -> Bool {
         guard !isPaused else { return false }
+        if isByHand { return hasPicture && question == nil }
         if mode == .aloud {
             guard question == nil else { return false } // the user decides when it goes on
             guard let lastEnd else { return false } // the start line or a page is still being said
@@ -1744,11 +1818,12 @@ struct ReadingSession: Equatable {
 
     /// Time to wake the camera
     func isDueSoon(at now: Date, minutes: Int, mode: ReadingMode, wait: Int) -> Bool {
-        isDue(at: now.addingTimeInterval(Self.cameraLead), minutes: minutes, mode: mode, wait: wait)
+        !isByHand && isDue(at: now.addingTimeInterval(Self.cameraLead), minutes: minutes, mode: mode, wait: wait)
     }
 
     mutating func beginRound(at now: Date) {
         rounds += 1
+        hasPicture = false
         lastStart = now
         lastEnd = nil
     }
@@ -1808,6 +1883,7 @@ struct ReadingSession: Equatable {
     private(set) var openEnd: String?
     mutating func finished(_ numbers: [Int], openEnd: String?) {
         pages.finished(numbers)
+        pagesRead += numbers.filter { !pagesRead.contains($0) }
         self.openEnd = openEnd
     }
     /// The photographed pages were read earlier, and the user wants to hear them again

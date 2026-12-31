@@ -34,6 +34,13 @@ final class ReadingArchive {
         running = Running(name: name, folder: root.appendingPathComponent(name, isDirectory: true), startedAt: now, levels: [level])
     }
 
+    /// The pages that are being read, and how legible they were
+    var pages: [Int] = []
+    func note(legibility: String?) {
+        guard let current = running, current.isOpen, !current.parts.isEmpty else { return }
+        running?.parts[current.parts.count - 1].legibility = legibility
+    }
+
     /// Another level in the middle of the reading
     func change(to level: ReadingLevel) {
         guard running?.levels.last != level else { return }
@@ -45,7 +52,8 @@ final class ReadingArchive {
     /// - Parameter pause: silence that was heard in front of it
     func add(_ text: String, wave: Data?, voice: AVSpeechSynthesisVoice?, pace: ReadingPace, pause: TimeInterval) {
         guard let number = openPart(), let running else { return }
-        let sound = running.parts[number].sound ?? ReadingRecord.soundName(number + 1, of: running.name)
+        let sound = running.parts[number].sound ?? ReadingRecord.soundName(number + 1, of: running.name, pages: pages)
+        self.running?.parts[number].pages = pages
         self.running?.parts[number].sound = sound
         let file = running.folder.appendingPathComponent(sound)
         let writer = self.writer
@@ -63,6 +71,7 @@ final class ReadingArchive {
     func add(_ notes: [ReadingNote]) {
         guard !notes.isEmpty, let number = openPart() else { return }
         running?.parts[number].notes += notes
+        running?.parts[number].pages = pages
     }
 
     /// What the glasses delivered, unchanged: shows later why a page was read badly (switch in Settings)

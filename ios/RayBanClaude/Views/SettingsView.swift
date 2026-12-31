@@ -327,6 +327,15 @@ struct SettingsView: View {
                     ForEach(ReadingPlanner.minuteChoices, id: \.self) { Text(tr("\($0) min", "\($0)분")).tag($0) }
                 }
             }
+            if viewModel.config.readingMode == .explain {
+                Picker(tr("Explain after", "찍고 나서 설명까지"), selection: Binding(
+                    get: { min(viewModel.config.readingDelay, viewModel.config.readingMinutes) },
+                    set: { viewModel.config.readingDelay = $0 })) {
+                    ForEach(Set(ReadingPlanner.delayChoices(within: viewModel.config.readingMinutes) + [min(viewModel.config.readingDelay, viewModel.config.readingMinutes)]).sorted(), id: \.self) {
+                        Text($0 == 0 ? tr("at once", "바로") : tr("\($0) min", "\($0)분 뒤")).tag($0)
+                    }
+                }
+            }
             if viewModel.config.readingMode == .aloud {
                 Picker(tr("Picture after", "촬영까지 기다리는 시간"), selection: $viewModel.config.readingWait) {
                     ForEach(ReadingPlanner.waitChoices(with: viewModel.config.readingWait), id: \.self) { Text(tr("\($0) s", "\($0)초")).tag($0) }
@@ -347,7 +356,7 @@ struct SettingsView: View {
             HUDLabel(tr("Reading aide", "독서"))
         } footer: {
             Text(tr("“Explanations only”: you read, the glasses take pictures of the book every few minutes, and difficult words and sentences are explained. “Read all”: a few seconds after the start a picture is taken and the left page is read to you, with explanations in between, after the page or without. After every page you are asked: say “yes” to go on, “no” to end, “wait” or “read it again”. Meanwhile the iPhone's own microphone is on, also behind a locked screen; the glasses' microphone stays free for Meta. By voice: “start reading”, “read to me”, “stop reading”. The reading speed counts for the book and its explanations only. The pictures go to the Claude API; estimated cost an hour: explaining every 5 minutes about 0.4 dollars, reading aloud without a break about 0.5 to 0.8, with “Read carefully” off about a twentieth. Letters that are too small or blurred are left out, not guessed. Sound takes about 30 MB an hour.",
-                    "‘설명만’은 직접 읽으시는 동안 정한 간격으로 책을 찍어 어려운 단어와 문장을 설명해요. ‘전체 읽기’는 시작하고 정한 시간 뒤에 찍어 왼쪽부터 모두 읽어 줘요. 어려운 말은 읽는 중간에 바로 설명하거나, 한 쪽을 다 읽고 “둘째 문단 첫 문장의 …”처럼 위치를 말하며 모아서 설명하거나, 설명하지 않게 고를 수 있어요. 한 쪽을 읽을 때마다 물어보니 “네”라고 하면 이어 가고, “아니”라고 하면 끝나요. “잠깐만”, “다시 읽어 줘”도 돼요. 읽어 주는 동안에는 화면이 잠겨도 아이폰 마이크가 켜져 있고, 안경 마이크는 메타가 쓸 수 있게 비워 둬요. 말로는 “독서시작”, “책 읽어 줘”, “독서종료”, “설명 수준 고1로 바꿔 줘”, “조금 천천히 읽어 줘”, “설명은 한 쪽 다 읽고 해 줘”라고 하면 돼요. 사진은 클로드 API로 보내요. 1시간 추정 요금은 ‘설명만’이 5분 간격일 때 약 0.4달러, 전체 읽기를 쉬지 않고 쓰면 약 0.5~0.8달러예요. ‘정확한 모델로 읽기’를 끄면 약 20분의 1이에요. 너무 작거나 흐린 글자는 추측하지 않고 빼요. 소리 파일은 1시간에 약 30MB예요."))
+                    "‘설명만’은 직접 읽으시는 동안 정한 간격으로 책을 찍어 어려운 단어와 문장을 설명해요. 카메라를 아이폰으로 고르면 촬영 버튼으로 직접 찍고, 소리는 연결한 이어폰으로 들려요. 찍고 나서 몇 분 뒤에 설명할지도 정할 수 있고, 그동안에는 조용히 있어요. “3분 뒤에 설명해 줘”라고 말해도 돼요. ‘전체 읽기’는 시작하고 정한 시간 뒤에 찍어 왼쪽부터 모두 읽어 줘요. 어려운 말은 읽는 중간에 바로 설명하거나, 한 쪽을 다 읽고 “둘째 문단 첫 문장의 …”처럼 위치를 말하며 모아서 설명하거나, 설명하지 않게 고를 수 있어요. 한 쪽을 읽을 때마다 물어보니 “네”라고 하면 이어 가고, “아니”라고 하면 끝나요. “잠깐만”, “다시 읽어 줘”도 돼요. 읽어 주는 동안에는 화면이 잠겨도 아이폰 마이크가 켜져 있고, 안경 마이크는 메타가 쓸 수 있게 비워 둬요. 말로는 “독서시작”, “책 읽어 줘”, “독서종료”, “설명 수준 고1로 바꿔 줘”, “조금 천천히 읽어 줘”, “설명은 한 쪽 다 읽고 해 줘”라고 하면 돼요. 사진은 클로드 API로 보내요. 1시간 추정 요금은 ‘설명만’이 5분 간격일 때 약 0.4달러, 전체 읽기를 쉬지 않고 쓰면 약 0.5~0.8달러예요. ‘정확한 모델로 읽기’를 끄면 약 20분의 1이에요. 너무 작거나 흐린 글자는 추측하지 않고 빼요. 인식률은 읽지 못한 곳이 얼마나 되는지로 어림한 값이에요. 잘못 읽은 글자는 앱이 알 수 없어서 들어 있지 않아요. 소리 파일은 1시간에 약 30MB예요."))
         }
     }
 

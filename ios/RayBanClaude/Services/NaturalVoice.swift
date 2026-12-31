@@ -62,6 +62,31 @@ final class NaturalVoiceEngine {
         guard let (reading, isKorean) = KoreanReading.sayable(text) else { return nil }
         // Cut at a comma: with the comma the voice stays up, without it the model ends the sentence there
         let spoken = isKorean ? reading + (KoreanReading.goesOn(text) ? "," : "") : reading
+        guard let first = sound(spoken, isKorean: isKorean, speed: speed) else { return nil }
+        guard let rest else { return Self.levelled(first) }
+        // In a book: a short sentence at the same tempo as the long ones before it
+        let even = isKorean ? Self.evened(speed, syllables: reading, in: first).flatMap { sound(spoken, isKorean: true, speed: $0) } ?? first : first
+        return Self.levelled(Self.paced(even, rest: rest))
+    }
+
+    /// Suddenly faster (user, 2027-01-01). Measured with this voice: sentences of 30 to 107 syllables 6.2 to 6.8 syllables a second,
+    /// "째는 무용지물입니다." 8.0, "그는 왔다." 8.3. Short ones are made once more at the speed that brings them to the same tempo
+    /// - Returns: nil when it is even enough, or long
+    static func evened(_ speed: Float, syllables text: String, in sound: SpokenSound) -> Float? {
+        let count = text.unicodeScalars.filter { (0xAC00...0xD7A3).contains($0.value) }.count
+        guard shortSentence.contains(count) else { return nil }
+        let step = sound.rate / 50
+        let voiced = stride(from: 0, to: sound.samples.count - step, by: step).filter { loudness(Array(sound.samples[$0..<($0 + step)])) > quiet }.count
+        guard voiced > 0 else { return nil }
+        let off = Float(count) * 50 / Float(voiced) / (tempo * speed)
+        return abs(off - 1) <= evenEnough ? nil : speed / min(max(off, 1 / mostChange), mostChange)
+    }
+    private static let shortSentence = 3...28
+    private static let tempo: Float = 6.5
+    private static let evenEnough: Float = 0.07
+    private static let mostChange: Float = 1.35
+
+    private func sound(_ spoken: String, isKorean: Bool, speed: Float) -> SpokenSound? {
         var config = SherpaOnnxGenerationConfig()
         config.sid = Self.voice
         config.num_steps = Self.steps
@@ -74,8 +99,7 @@ final class NaturalVoiceEngine {
         defer { SherpaOnnxDestroyOfflineTtsGeneratedAudio(audio) }
         guard let samples = audio.pointee.samples, audio.pointee.n > 0, audio.pointee.sample_rate > 0 else { return nil }
         let sound = SpokenSound(samples: Array(UnsafeBufferPointer(start: samples, count: Int(audio.pointee.n))), rate: Int(audio.pointee.sample_rate))
-        guard let trimmed = Self.trimmed(sound) else { return nil }
-        return Self.levelled(rest.map { Self.paced(trimmed, rest: $0) } ?? trimmed)
+        return Self.trimmed(sound)
     }
 
     // MARK: Sound

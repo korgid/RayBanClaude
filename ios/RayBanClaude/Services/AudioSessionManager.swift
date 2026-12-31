@@ -44,6 +44,14 @@ final class AudioSessionManager {
         try? configureForVoiceChat()
     }
 
+    /// Asked every second while reading. With a locked iPhone iOS stops the whole app – timer, camera and voice – as soon as
+    /// it makes no sound, so a silence that has stopped (route change, failed start) is started again.
+    func keepQuiet() {
+        guard quiet, !interrupted, silence?.isPlaying != true || !sessionActive else { return }
+        silence = nil
+        try? configureForVoiceChat()
+    }
+
     /// The microphone is wanted again (or everything is let go)
     func leaveQuiet() {
         quiet = false

@@ -2427,6 +2427,7 @@ final class SessionViewModel: ObservableObject {
     /// Once a second: is anything due?
     private func readingStep() async {
         guard let session = reading else { return }
+        if !session.isPaused { AudioSessionManager.shared.keepQuiet() }
         let now = Date()
         if let ending = session.ending(at: now), isFreeForReading {
             switch ending {

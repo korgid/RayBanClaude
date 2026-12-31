@@ -36,6 +36,9 @@ enum ReadingPhoto {
     /// Where lines of text are, from 0 to 1 with the origin at the top left (Vision counts from the bottom left)
     private static func textLines(_ data: Data) -> [CGRect] {
         let request = VNDetectTextRectanglesRequest()
+        // iOS refuses the graphics chip to an app behind a locked screen; without the lines the whole room would be sent
+        // and the print would be half as large
+        request.usesCPUOnly = true
         // Made from the file, it turns the picture upright by itself
         try? VNImageRequestHandler(data: data).perform([request])
         return (request.results ?? []).map {

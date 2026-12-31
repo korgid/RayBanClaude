@@ -190,6 +190,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - The app icon still says "Meta Adventurer" (the picture is the user's).
 - `MetaLaunch.swift`: "Hey Meta, open the Minja app" through Meta's experimental `VoiceInvocationsStream`; answered at once, listening starts when the app is in front (iOS allows no microphone before). Switch in Settings, on. No glasses session, microphone or camera is held. Reports of others: works sometimes, Meta advises English and "open the … app"; no report of success in Korean was found; "Minja" may be heard as "ninja".
 - Meta AI may keep the old name until the app is registered again. Do not unregister lightly: since 2026-12-09 Meta wants a verified developer account for Developer Mode, and whether a new registration still works then is not known – without it there are no pictures from the glasses.
+- Another way without hands and without the glasses' microphone, not tried: "헤이 메타, 민자에게 문자 보내 줘 …" to the user's own number, a message automation in Shortcuts (contains a word, runs at once, also locked) hands the text to "질문하기", and "텍스트 말하기" reads the answer. `AskIntent` returns its answer as a value for that. Open: whether Meta sends such messages in Korean from this iPhone.
 - Not tested on the iPhone.
 
 ## Goal

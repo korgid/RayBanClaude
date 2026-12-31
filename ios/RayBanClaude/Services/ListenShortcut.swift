@@ -102,9 +102,10 @@ struct AskIntent: AppIntent {
     var question: String
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let answer = await ShortcutBridge.shared.ask(question)
-        return .result(dialog: IntentDialog(stringLiteral: answer))
+        // The value is for shortcuts that go on with the answer, such as "텍스트 말하기" after a message automation
+        return .result(value: answer, dialog: IntentDialog(stringLiteral: answer))
     }
 }
 

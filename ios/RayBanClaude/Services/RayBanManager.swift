@@ -285,28 +285,87 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     /// Pictures in the camera's full resolution, for the print of a book. A photo out of the video stream has only
     /// 1440×1080 dots for the whole room. Meta's standalone photo is experimental: the stream wakes the camera, the photo
     /// function starts, then the stream has to stop, because both want the camera (as in Meta's BirdSpotter example).
-    /// - Parameter onShot: a picture has arrived
+    /// Waking the camera and changing to the photo function takes several seconds: `prepareForPhotos` does it beforehand.
+    /// - Parameter onShot: called at the moment a picture is taken, before it has arrived
     /// - Returns: empty when the glasses do not deliver such a picture in time – then `capturePhoto()` is the way
     func captureSharpPhotos(_ count: Int, pause: UInt64, onShot: () -> Void) async -> [Data] {
-        guard isArmed, !takingSharp else { return [] }
+        guard isArmed else { return [] }
+        await preparing?.value
+        // Tried a moment ago while preparing: not again, the user is holding the book still
+        guard !sharpRefused else {
+            sharpRefused = false
+            return []
+        }
+        let cam: Camera
+        if let ready = sharpCamera {
+            cam = ready
+        } else {
+            guard !takingSharp, let armed = await armSharp() else { return [] }
+            cam = armed
+        }
+        idleStopTask?.cancel()
+        defer { disarmSharp(cam) }
+        var shots: [Data] = []
+        while shots.count < count {
+            if !shots.isEmpty { try? await Task.sleep(nanoseconds: pause) }
+            sharpPhoto = nil
+            sharpFailed = false
+            guard camera === cam else { break }
+            cam.photo.capturePhoto(resolution: .full, quality: .high)
+            onShot()
+            guard await waitForSharp(cam, timeout: sharpTransferTimeout, until: { self.sharpPhoto != nil }), let shot = sharpPhoto,
+                  !Self.isNearlyBlack(shot) else { break }
+            shots.append(shot)
+        }
+        sharpPhoto = nil
+        return shots
+    }
+
+    /// The next picture can be taken at once
+    var isReadyToShoot: Bool { sharpCamera != nil || (isRunning && !takingSharp) }
+
+    /// Pictures are due in a few seconds: wakes the camera now, so that nobody has to wait for it then. May be called
+    /// again and again. Not used after all: the camera is released by itself.
+    /// - Parameter sharp: false = these glasses have refused full resolution before
+    func prepareForPhotos(sharp: Bool) {
+        guard isArmed, preparing == nil, !takingSharp, !isReadyToShoot,
+              Date().timeIntervalSince(lastPreparation) >= preparationGap else { return }
+        lastPreparation = Date()
+        sharpRefused = false
+        let id = UUID()
+        preparation = id
+        preparing = Task { [weak self] in
+            guard let self else { return }
+            if sharp {
+                let armed = await self.armSharp()
+                // Released meanwhile (call, another app, end of the reading): do not open it again
+                if armed == nil, self.sharpWasTried, self.preparation == id {
+                    self.sharpRefused = true
+                    _ = await self.bringUpCamera()
+                }
+            } else {
+                _ = await self.bringUpCamera()
+            }
+            guard self.preparation == id else { return }
+            self.preparing = nil
+            self.scheduleIdleStop(after: self.preparedKeepAlive)
+        }
+    }
+
+    /// Camera on, photo function started, stream stopped
+    private func armSharp() async -> Camera? {
+        sharpWasTried = false
         if !isRunning {
             guard await bringUpCamera() else {
                 scheduleIdleStop()
-                return []
+                return nil
             }
             try? await Task.sleep(nanoseconds: exposureSettleDelay)
         }
         idleStopTask?.cancel()
-        guard let cam = camera else { return [] }
+        guard let cam = camera else { return nil }
+        sharpWasTried = true
         takingSharp = true
-        defer {
-            takingSharp = false
-            // The stream is down: the next photo starts the camera anew. Nothing to do if it was released meanwhile
-            if camera === cam {
-                cam.photo.stop()
-                if keepsSession { stopCamera(status: restingStatus) } else { teardown(status: .standby) }
-            }
-        }
         sharpState = .stopped
         cam.photo.statePublisher.listen { [weak self] state in
             Task { @MainActor [weak self] in
@@ -330,26 +389,37 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         }.store(in: streamTokens)
         sharpFailed = false
         cam.photo.start()
-        guard await waitForSharp(cam, timeout: sharpStartTimeout, until: { self.sharpState == .started }) else { return [] }
-        cam.stream.stop()
-        guard await waitForSharp(cam, timeout: sharpStartTimeout, until: { cam.stream.state == .stopped }) else { return [] }
-
-        var shots: [Data] = []
-        while shots.count < count {
-            if !shots.isEmpty { try? await Task.sleep(nanoseconds: pause) }
-            sharpPhoto = nil
-            sharpFailed = false
-            guard camera === cam else { break }
-            cam.photo.capturePhoto(resolution: .full, quality: .high)
-            guard await waitForSharp(cam, timeout: sharpTransferTimeout, until: { self.sharpPhoto != nil }), let shot = sharpPhoto,
-                  !Self.isNearlyBlack(shot) else { break }
-            shots.append(shot)
-            onShot()
+        guard await waitForSharp(cam, timeout: sharpStartTimeout, until: { self.sharpState == .started }) else {
+            disarmSharp(cam)
+            return nil
         }
-        sharpPhoto = nil
-        return shots
+        cam.stream.stop()
+        guard await waitForSharp(cam, timeout: sharpStartTimeout, until: { cam.stream.state == .stopped }), camera === cam else {
+            disarmSharp(cam)
+            return nil
+        }
+        sharpCamera = cam
+        return cam
     }
 
+    /// The stream is down: the next photo starts the camera anew. Nothing to do if it was released meanwhile
+    private func disarmSharp(_ cam: Camera) {
+        guard camera === cam else { return }
+        cam.photo.stop()
+        if keepsSession { stopCamera(status: restingStatus) } else { teardown(status: .standby) }
+    }
+
+    /// Ready for a picture in full resolution; ends with the camera (`stopCamera`)
+    private var sharpCamera: Camera?
+    private var preparing: Task<Void, Never>?
+    private var preparation: UUID?
+    private var lastPreparation = Date.distantPast
+    /// The camera ran, but its photo function did not start
+    private var sharpWasTried = false
+    private var sharpRefused = false
+    /// Glasses that cannot be reached are not asked every second
+    private let preparationGap: TimeInterval = 20
+    private let preparedKeepAlive: UInt64 = 45_000_000_000
     private var takingSharp = false
     private var sharpState = PhotoState.stopped
     private var sharpPhoto: Data?
@@ -420,10 +490,11 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     }
 
     /// After the grace period without another photo: release the camera (and the session too, without gestures)
-    private func scheduleIdleStop() {
+    private func scheduleIdleStop(after seconds: UInt64? = nil) {
         idleStopTask?.cancel()
-        idleStopTask = Task { [weak self, cameraKeepAlive] in
-            try? await Task.sleep(nanoseconds: cameraKeepAlive)
+        let wait = seconds ?? cameraKeepAlive
+        idleStopTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: wait)
             guard !Task.isCancelled, let self, self.isArmed else { return }
             self.startTask?.cancel()
             self.startTask = nil
@@ -781,6 +852,10 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     }
 
     private func cancelPendingWork() {
+        // Not cancelled: its waiting would turn into a busy loop. It sees that it is no longer wanted
+        preparation = nil
+        preparing = nil
+        lastPreparation = .distantPast
         idleStopTask?.cancel()
         idleStopTask = nil
         startTask?.cancel()
@@ -798,6 +873,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         streamTokens.clear()
         camera?.stop()
         camera = nil
+        sharpCamera = nil
+        takingSharp = false
         isRunning = false
         latestFrame = nil
         latestImage = nil

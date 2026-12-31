@@ -611,6 +611,8 @@ struct ReadingSession: Equatable {
     /// Opened again and quiet: goes on after this long
     static let settle: TimeInterval = 3
     static let remembered = 80
+    /// So long before a picture the glasses' camera is woken: it takes several seconds
+    static let cameraLead: TimeInterval = 12
     /// The same page or no picture again: 10, 30, 90 seconds
     private static let patience = 3.0
     private static let longestWait: TimeInterval = 90
@@ -633,6 +635,11 @@ struct ReadingSession: Equatable {
         guard let lastStart else { return true }
         let interval = lastFailed ? min(Self.retry, TimeInterval(minutes * 60)) : TimeInterval(minutes * 60)
         return now.timeIntervalSince(lastStart) >= interval && now.timeIntervalSince(lastEnd ?? lastStart) >= Self.breath
+    }
+
+    /// Time to wake the camera
+    func isDueSoon(at now: Date, minutes: Int, mode: ReadingMode, wait: Int) -> Bool {
+        isDue(at: now.addingTimeInterval(Self.cameraLead), minutes: minutes, mode: mode, wait: wait)
     }
 
     mutating func beginRound(at now: Date) {

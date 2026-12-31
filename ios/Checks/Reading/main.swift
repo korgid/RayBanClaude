@@ -173,6 +173,8 @@ check(ReadingPlanner.offeredWait(nil) == 10 && ReadingPlanner.offeredWait(0) == 
 var quick = ReadingSession(startedAt: second(0))
 quick.finishedSpeaking(at: second(0))
 check(!quick.isDue(at: second(4), minutes: 5, mode: .aloud, wait: 5) && quick.isDue(at: second(5), minutes: 5, mode: .aloud, wait: 5), "the chosen time counts")
+check(quick.isDueSoon(at: second(0), minutes: 5, mode: .aloud, wait: 10) && !quick.isDueSoon(at: second(47), minutes: 5, mode: .aloud, wait: 60)
+      && quick.isDueSoon(at: second(48), minutes: 5, mode: .aloud, wait: 60), "the camera is woken twelve seconds before, not earlier")
 _ = quick.finishRound(.samePage, at: second(0))
 check(!quick.isDue(at: second(89), minutes: 5, mode: .aloud, wait: 60) && quick.isDue(at: second(90), minutes: 5, mode: .aloud, wait: 60), "never more than a minute and a half")
 

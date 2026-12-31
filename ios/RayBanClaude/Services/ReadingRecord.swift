@@ -29,8 +29,8 @@ enum ReadingRecord {
     static func noteName(of reading: String) -> String { "\(reading) 노트.txt" }
 
     /// Written anew after every round, so that an app that was ended loses nothing
-    static func note(startedAt date: Date, level: ReadingLevel, parts: [ReadingRecordPart], in zone: TimeZone = .current) -> String {
-        let head = "독서 노트\n\(stamp(date, "yyyy-MM-dd HH:mm", in: zone)) 시작, 설명 수준: \(level.korean)"
+    static func note(startedAt date: Date, levels: [ReadingLevel], parts: [ReadingRecordPart], in zone: TimeZone = .current) -> String {
+        let head = "독서 노트\n\(stamp(date, "yyyy-MM-dd HH:mm", in: zone)) 시작, 설명 수준: \(levels.map(\.korean).joined(separator: ", 그다음 "))"
         let body = parts.enumerated().compactMap { index, part -> String? in
             guard !part.notes.isEmpty || part.sound != nil else { return nil }
             let title = "[\(index + 1)] \(stamp(part.time, "HH:mm", in: zone))" + (part.sound.map { " (\($0))" } ?? "")

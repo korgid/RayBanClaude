@@ -120,6 +120,19 @@ for text in ["고1 수학 알려 줘", "수준이 어때", "중학생 수준이 
 check(Set(ReadingLevel.allCases.map { ReadingPlanner.instructions(level: $0) }).count == ReadingLevel.allCases.count, "every level asks differently")
 check(["elementary", "middle", "high", "adult"].allSatisfy { ReadingLevel(rawValue: $0) != nil }, "levels stored before are still known")
 
+print("Another level in the middle of a page")
+let waiting: [ReadingPiece] = [.nextPage, .text(first), .note(lamp, opens: true), .text(next), .note(daily, opens: true)]
+let bare = ReadingPlanner.withoutNotes(waiting)
+check(bare == [.nextPage, .text(first), .text(next)], "the right page, worked out before, loses the old explanations")
+check(ReadingPlanner.withoutNotes([.note(lamp, opens: true), .note(daily, opens: false), .text(next)]) == [.note(lamp, opens: true), .text(next)], "what is being said is not cut off")
+let anew = ReadingPlanner.newLevelNotes("N|2\nW|등불|옛 조명 기구를 말해요.\nS|그 사람은 날마다|습관이었다는 뜻이에요.\nN|7\nW|책|종이 묶음이에요.\nN|1\nW|참소|헐뜯어 일러바치는 일이에요.", passages: 2, explained: ["참소"])
+check(anew.keys.sorted() == [1] && anew[1]?.map(\.term) == ["등불", "그 사람은 날마다"], "to its passage; a wrong number and what was explained before are left out")
+check(ReadingPlanner.newLevelNotes("NONE", passages: 2, explained: []).isEmpty && ReadingPlanner.newLevelNotes("W|등불|등이에요.", passages: 2, explained: []).isEmpty && ReadingPlanner.newLevelNotes("N|1", passages: 0, explained: []).isEmpty, "nothing to explain, no number")
+let placed = ReadingPlanner.inserted(anew, for: [first, next], into: bare)
+check(placed.count == 5 && placed[2] == .text(next) && placed[3] == .note(anew[1]![0], opens: true) && placed[4] == .note(anew[1]![1], opens: false), "the new ones stand behind their passage")
+check(ReadingPlanner.inserted(anew, for: [first, next], into: [.nextPage]) == [.nextPage], "a passage that was read meanwhile is over")
+check(ReadingPlanner.newLevelInstructions(level: .adult) != ReadingPlanner.newLevelInstructions(level: .middle) && ReadingPlanner.newLevelQuestion([first, next], explained: ["참소"]).contains("2|\(next)\n\nAlready explained: 참소"), "the new level and the passages are asked")
+
 print("Asked after every page")
 var asker = ReadingSession(startedAt: Date(timeIntervalSince1970: 0))
 asker.beginRound(at: Date(timeIntervalSince1970: 10))
@@ -140,8 +153,8 @@ let utc = TimeZone(identifier: "UTC")!
 let begun = Date(timeIntervalSince1970: 1_800_000_000)
 let recordName = ReadingRecord.name(startedAt: begun, in: utc)
 check(recordName == "2027-01-15 08.00.00" && ReadingRecord.soundName(3, of: recordName) == "2027-01-15 08.00.00 소리 03.m4a", "names in order of time")
-let noteText = ReadingRecord.note(startedAt: begun, level: .high1, parts: [ReadingRecordPart(time: begun, notes: [lamp, daily], sound: "a.m4a"), ReadingRecordPart(time: begun), ReadingRecordPart(time: begun, sound: "b.m4a")], in: utc)
-check(noteText.contains("고등학교 1학년") && noteText.contains("[1] 08:00 (a.m4a)\n- 등불: 기름으로") && !noteText.contains("[2]") && noteText.contains("[3] 08:00 (b.m4a)\n설명한 말이 없어요."), "the note")
+let noteText = ReadingRecord.note(startedAt: begun, levels: [.high1, .adult], parts: [ReadingRecordPart(time: begun, notes: [lamp, daily], sound: "a.m4a"), ReadingRecordPart(time: begun), ReadingRecordPart(time: begun, sound: "b.m4a")], in: utc)
+check(noteText.contains("고등학교 1학년, 그다음 일반 성인") && noteText.contains("[1] 08:00 (a.m4a)\n- 등불: 기름으로") && !noteText.contains("[2]") && noteText.contains("[3] 08:00 (b.m4a)\n설명한 말이 없어요."), "the note")
 
 print("Google Drive")
 let client = "123456-abc1def.apps.googleusercontent.com"

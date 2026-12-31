@@ -10,7 +10,7 @@ final class ReadingArchive {
         let name: String
         let folder: URL
         let startedAt: Date
-        var level: ReadingLevel
+        var levels: [ReadingLevel]
         var parts: [ReadingRecordPart] = []
         /// The last part still takes sound and notes
         var isOpen = false
@@ -30,7 +30,13 @@ final class ReadingArchive {
         guard let root = Self.root else { return }
         let now = Date()
         let name = ReadingRecord.name(startedAt: now)
-        running = Running(name: name, folder: root.appendingPathComponent(name, isDirectory: true), startedAt: now, level: level)
+        running = Running(name: name, folder: root.appendingPathComponent(name, isDirectory: true), startedAt: now, levels: [level])
+    }
+
+    /// Another level in the middle of the reading
+    func change(to level: ReadingLevel) {
+        guard running?.levels.last != level else { return }
+        running?.levels.append(level)
     }
 
     /// Something was said to its end
@@ -61,7 +67,7 @@ final class ReadingArchive {
     func closePart() {
         guard let current = running, current.isOpen else { return }
         running?.isOpen = false
-        let note = ReadingRecord.note(startedAt: current.startedAt, level: current.level, parts: current.parts)
+        let note = ReadingRecord.note(startedAt: current.startedAt, levels: current.levels, parts: current.parts)
         let file = current.folder.appendingPathComponent(ReadingRecord.noteName(of: current.name))
         let writer = self.writer
         let before = self.chain

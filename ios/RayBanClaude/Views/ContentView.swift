@@ -375,9 +375,13 @@ struct ContentView: View {
         Task { await viewModel.sendText(text) }
     }
 
-    /// The row of round buttons at the bottom; a function that is switched on is wide and filled
+    /// The row of round buttons at the bottom; a function that is switched on is filled (seven fit on an iPhone SE only at one width)
     private var functionButtons: some View {
-        HStack(spacing: AppFeatures.youTube ? 16 : 24) {
+        HStack(spacing: 0) {
+            // First and with one tap: whoever sits down with a book opens the app only for this (user, 2026-12-31)
+            Button { run(.reading) } label: { roundIcon("book", on: viewModel.reading != nil) }
+                .accessibilityLabel(viewModel.reading != nil ? tr("End reading", "독서 끝내기") : tr("Start reading", "독서 시작"))
+            Spacer(minLength: 0)
             Menu {
                 Button { run(.route(.home)) } label: { Label(tr("Home", "집으로"), systemImage: "house") }
                 Button { run(.route(.work)) } label: { Label(tr("Work", "회사로"), systemImage: "building.2") }
@@ -385,9 +389,11 @@ struct ContentView: View {
                 Button { run(.routeElsewhere) } label: { Label(tr("Somewhere else", "다른 곳으로"), systemImage: "magnifyingglass") }
             } label: { roundIcon("location") }
                 .accessibilityLabel(tr("Directions", "길 안내"))
+            Spacer(minLength: 0)
             if AppFeatures.meetingListening {
                 Button { run(.meeting) } label: { roundIcon("waveform.badge.mic", on: viewModel.meetingActive && !viewModel.interpretingOnly) }
                     .accessibilityLabel(viewModel.meetingActive && !viewModel.interpretingOnly ? tr("End meeting listening", "회의듣기 끝내기") : tr("Start meeting listening", "회의듣기 시작"))
+                Spacer(minLength: 0)
                 if viewModel.interpretingOnly {
                     Button { run(.interpret) } label: { roundIcon("globe", on: true) }
                         .accessibilityLabel(tr("End live translation", "실시간 번역 끝내기"))
@@ -399,13 +405,18 @@ struct ContentView: View {
                     } label: { roundIcon("globe") }
                         .accessibilityLabel(tr("Start live translation", "실시간 번역 시작"))
                 }
+                Spacer(minLength: 0)
             }
             Menu {
                 Button { run(.photoWithGlasses) } label: { Label(tr("Take one and explain it", "찍어서 설명 듣기"), systemImage: "eyeglasses") }
                 Button { run(.photoFromLibrary) } label: { Label(tr("Choose from the library", "사진첩에서 고르기"), systemImage: "photo.on.rectangle") }
             } label: { roundIcon("camera") }
                 .accessibilityLabel(tr("Photos", "사진 분석"))
-            if AppFeatures.youTube { youTubeButton }
+            Spacer(minLength: 0)
+            if AppFeatures.youTube {
+                youTubeButton
+                Spacer(minLength: 0)
+            }
             Button { run(.listeningPlace) } label: {
                 roundIcon(viewModel.listeningPlace == .glasses ? "eyeglasses" : "hifispeaker", on: viewModel.listeningPlace == .glasses)
             }
@@ -413,6 +424,8 @@ struct ContentView: View {
             .accessibilityHint(viewModel.listeningPlace == .glasses ? tr("Switches to the other Bluetooth device", "누르면 다른 블루투스 기기로 바꿔요") : tr("Switches to the glasses", "누르면 안경으로 바꿔요"))
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: 420)
+        .padding(.horizontal, 14)
     }
 
     /// The registered playlists, each in order or shuffled; without one, straight to the page where they are registered
@@ -440,7 +453,7 @@ struct ContentView: View {
             .font(.system(size: 18, weight: on ? .semibold : .regular))
             .symbolVariant(on ? .fill : .none)
             .foregroundStyle(Color.hudInk)
-            .frame(width: on ? 62 : HUDMetrics.button, height: HUDMetrics.button)
+            .frame(width: HUDMetrics.button, height: HUDMetrics.button)
             .background(on ? Color.hudFillStrong : Color.hudFill, in: Capsule())
             .contentShape(Capsule())
     }

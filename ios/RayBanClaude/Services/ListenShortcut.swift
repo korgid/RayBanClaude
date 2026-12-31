@@ -70,6 +70,24 @@ final class ShortcutBridge {
         }
     }
 
+    /// "독서시작": kept until the session is ready, like the listening
+    var readingHandler: (() -> Void)? {
+        didSet {
+            guard readingPending, let readingHandler else { return }
+            readingPending = false
+            readingHandler()
+        }
+    }
+    private var readingPending = false
+
+    func requestReading() {
+        if let readingHandler {
+            readingHandler()
+        } else {
+            readingPending = true
+        }
+    }
+
     /// Power save from a shortcut – only if the app is running (nothing to put to sleep otherwise)
     var sleepHandler: (() -> Void)?
 
@@ -103,6 +121,20 @@ struct ExplainLatestPhotoIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         ShortcutBridge.shared.requestLatestPhoto()
+        return .result()
+    }
+}
+
+/// "독서시작": one tap on an icon on the Home Screen or Back Tap, and the reading begins. It opens the app, because iOS lets
+/// no app start the sound and the glasses' camera reliably from behind.
+struct StartReadingIntent: AppIntent {
+    static let title: LocalizedStringResource = "독서시작"
+    static let description = IntentDescription("앱을 열고 바로 독서를 시작해요. 읽는 방식은 설정에서 고른 대로예요.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        ShortcutBridge.shared.requestReading()
         return .result()
     }
 }
@@ -208,6 +240,16 @@ struct ClaudeShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "사진분석",
             systemImageName: "photo"
+        )
+        AppShortcut(
+            intent: StartReadingIntent(),
+            phrases: [
+                "\(.applicationName) 독서시작",
+                "\(.applicationName) 독서 시작",
+                "Start reading with \(.applicationName)",
+            ],
+            shortTitle: "독서시작",
+            systemImageName: "book"
         )
         AppShortcut(
             intent: AskIntent(),

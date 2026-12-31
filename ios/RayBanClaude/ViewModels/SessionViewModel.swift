@@ -231,6 +231,7 @@ final class SessionViewModel: ObservableObject {
     private static let quietWaitTries = 80
     private static let quietWaitStep: UInt64 = 100_000_000
     /// Shortcut right after launch: wait at most this often (× 150 ms) until the app is ready
+    private static let glassesKnownTries = 15
     private static let shortcutReadyTries = 60
     private static let shortcutReadyStep: UInt64 = 50_000_000
 
@@ -269,6 +270,7 @@ final class SessionViewModel: ObservableObject {
         // "듣기 시작" shortcut (Action button, Back Tap, Siri)
         ShortcutBridge.shared.attach { [weak self] in self?.listenFromShortcut() }
         ShortcutBridge.shared.photoHandler = { [weak self] in self?.explainLatestPhotoFromShortcut() }
+        ShortcutBridge.shared.readingHandler = { [weak self] in self?.startReadingFromShortcut() }
         ShortcutBridge.shared.askHandler = { [weak self] question in
             guard let self else { return await SiriAnswer.answerWithoutSession(question) }
             if let done = self.answerLocked(question) { return done }
@@ -2287,6 +2289,37 @@ final class SessionViewModel: ObservableObject {
             // A meeting goes on being listened to; the answer then only appears on the screen
             if !meeting.isActive { speechManager.stopListening() }
             await sendText(LatestPhoto.request)
+        }
+    }
+
+    /// "독서시작" shortcut. While a book is being read it only brings the app to the front: a second tap must not end it
+    func startReadingFromShortcut() {
+        guard reading == nil else { return }
+        Task {
+            var tries = 0
+            while !canTalk || state == .disconnected, tries < Self.shortcutReadyTries {
+                try? await Task.sleep(nanoseconds: Self.shortcutReadyStep)
+                tries += 1
+            }
+            await waitUntilSettled()
+            guard canTalk else {
+                notice = usesKorean ? "연결되지 않았어요 – 설정에서 API 키를 확인하세요" : "Not connected – check the API key in Settings"
+                return
+            }
+            guard !callWatch.inProgress else {
+                notice = tr("Not during a phone call", "통화 중에는 독서를 시작하지 않아요")
+                return
+            }
+            // Right after the start Meta's SDK may not have said yet that the glasses belong to this app
+            tries = 0
+            while !rayBanManager.isRegistered, tries < Self.glassesKnownTries {
+                try? await Task.sleep(nanoseconds: Self.shortcutReadyStep)
+                tries += 1
+            }
+            // Tapped twice while the app was starting
+            guard reading == nil else { return }
+            speechManager.stopSpeaking()
+            await sendText(tr("Start reading", "독서시작"))
         }
     }
 

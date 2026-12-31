@@ -37,7 +37,7 @@ struct SideMenu: View {
     @ObservedObject private var playlists = YouTubePlaylists.shared
     let onTap: (FunctionTap) -> Void
 
-    @State private var openGroups: Set<FunctionGroup> = DemoMode.showOtherGroups ? [.meeting, .photo, .youTube] : [.route]
+    @State private var openGroups: Set<FunctionGroup> = DemoMode.showOtherGroups ? [.photo, .reading, .youTube] : [.route]
     @State private var functionsShown = true
 
     private enum FunctionGroup { case route, meeting, interpret, photo, reading, youTube }

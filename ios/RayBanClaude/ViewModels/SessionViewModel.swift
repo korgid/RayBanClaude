@@ -2886,8 +2886,11 @@ final class SessionViewModel: ObservableObject {
             : tr("I take the picture in \(config.readingWait) seconds.", "\(config.readingWait)초 뒤에 찍을게요.")
         // The voice does not change in the middle of a book, so it is said before
         let voice = config.naturalVoice && usesKorean && !DemoMode.isActive && !engines.isReady(.voice) ? " 새 목소리를 아직 받는 중이라 이번에는 아이폰 목소리로 말할게요." : ""
+        // Until its model is here the app hears nothing by itself; from then on it does (`readingStep`)
+        let deaf = config.readingMode == .own && !DemoMode.isActive && !engines.isReady(.meeting)
+            ? tr(" The speech model is still being fetched: until then press the microphone button to ask.", " 말을 알아듣는 엔진을 아직 받는 중이라, 다 받을 때까지는 마이크 버튼을 누르고 물어봐 주세요.") : ""
         let line = (config.readingMode == .own
-            ? (resumed.isEmpty ? "" : tr("We stopped at \(resumed). ", "지난번에 \(resumed)까지 읽었어요.\(recap) ")) + Self.ownLine
+            ? (resumed.isEmpty ? "" : tr("We stopped at \(resumed). ", "지난번에 \(resumed)까지 읽었어요.\(recap) ")) + Self.ownLine + deaf
             : config.readingMode == .aloud
             ? !resumed.isEmpty ? tr("We stopped at \(resumed). Open the book there.", "지난번에 \(resumed)까지 읽었어요. 그다음을 펴 주세요.\(recap) \(soon)") : tr("Open the book. \(soon)", "책을 펴 주세요. \(soon)")
             : byHand ? tr("Starting the reading. Press the camera button at every page.", "독서를 시작할게요. 쪽마다 촬영 버튼으로 찍으면 어려운 말을 설명할게요.")

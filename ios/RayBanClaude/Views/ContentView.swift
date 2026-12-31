@@ -254,6 +254,7 @@ struct ContentView: View {
                 .foregroundStyle(Color.hudInk)
                 .accessibilityAddTraits(.isHeader)
             if !DemoMode.isActive && !viewModel.canTalk && !viewModel.config.isConfigured && !viewModel.config.hasDirectKey { pairingHint }
+            example("book", tr("Reading", "독서"), tr("“Start reading”", "“독서시작”"))
             example("location", tr("Directions", "길 안내"), tr("“Take me to work”", "“회사로 안내해 줘”"))
             example("calendar", tr("Calendar", "구글 일정"), tr("“Take me to my next appointment”", "“다음 일정 장소로 안내해 줘”"))
             if AppFeatures.meetingListening {

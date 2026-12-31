@@ -62,29 +62,59 @@ final class NaturalVoiceEngine {
         guard let (reading, isKorean) = KoreanReading.sayable(text) else { return nil }
         // Cut at a comma: with the comma the voice stays up, without it the model ends the sentence there
         let spoken = isKorean ? reading + (KoreanReading.goesOn(text) ? "," : "") : reading
-        guard let first = sound(spoken, isKorean: isKorean, speed: speed) else { return nil }
-        guard let rest else { return Self.levelled(first) }
-        // In a book: a short sentence at the same tempo as the long ones before it
-        let even = isKorean ? Self.evened(speed, syllables: reading, in: first).flatMap { sound(spoken, isKorean: true, speed: $0) } ?? first : first
-        return Self.levelled(Self.paced(even, rest: rest))
+        guard let rest else { return sound(spoken, isKorean: isKorean, speed: speed).map(Self.levelled) }
+        // In a book: every sentence at the same tempo. Slowly by stretching, see `evened`
+        guard let first = sound(spoken, isKorean: isKorean, speed: isKorean ? max(speed, 1) : speed) else { return nil }
+        return Self.levelled(Self.paced(isKorean ? Self.evened(speed, syllables: reading, in: first) : first, rest: rest))
     }
 
-    /// Suddenly faster (user, 2027-01-01). Measured with this voice: sentences of 30 to 107 syllables 6.2 to 6.8 syllables a second,
-    /// "째는 무용지물입니다." 8.0, "그는 왔다." 8.3. Short ones are made once more at the speed that brings them to the same tempo
-    /// - Returns: nil when it is even enough, or long
-    static func evened(_ speed: Float, syllables text: String, in sound: SpokenSound) -> Float? {
+    /// Suddenly faster (user, 2027-01-01). Measured with this voice, in syllables a second: at normal speed long sentences 6.2 to 6.8,
+    /// "그는 왔다." 8.3. Asked to speak slowly it mostly makes longer pauses: at 70 % 5.8 to 7.9 instead of 4.6. So the voice
+    /// speaks at normal speed or faster, and the sound is stretched to the tempo that was chosen
+    static func evened(_ speed: Float, syllables text: String, in sound: SpokenSound) -> SpokenSound {
         let count = text.unicodeScalars.filter { (0xAC00...0xD7A3).contains($0.value) }.count
-        guard shortSentence.contains(count) else { return nil }
         let step = sound.rate / 50
+        guard count >= fewestSyllables, step > 0, sound.samples.count > step else { return sound }
         let voiced = stride(from: 0, to: sound.samples.count - step, by: step).filter { loudness(Array(sound.samples[$0..<($0 + step)])) > quiet }.count
-        guard voiced > 0 else { return nil }
-        let off = Float(count) * 50 / Float(voiced) / (tempo * speed)
-        return abs(off - 1) <= evenEnough ? nil : speed / min(max(off, 1 / mostChange), mostChange)
+        guard voiced > 0 else { return sound }
+        let longer = Float(count) * 50 / Float(voiced) / (tempo * speed)
+        guard abs(longer - 1) > evenEnough else { return sound }
+        return SpokenSound(samples: stretched(sound.samples, rate: sound.rate, by: min(max(longer, 1 / mostChange), mostChange)), rate: sound.rate)
     }
-    private static let shortSentence = 3...28
+    private static let fewestSyllables = 3
     private static let tempo: Float = 6.5
     private static let evenEnough: Float = 0.07
-    private static let mostChange: Float = 1.35
+    private static let mostChange: Float = 1.7
+
+    /// Longer or shorter at the same pitch: short pieces are laid over each other where their waves fit best (WSOLA)
+    static func stretched(_ samples: [Float], rate: Int, by factor: Float) -> [Float] {
+        let half = rate * 15 / 1000, reach = rate * 8 / 1000, coarse = max(rate / 11_000, 1)
+        guard half > 0, samples.count > 4 * half + 2 * reach else { return samples }
+        let fade = (0..<half).map { 0.5 - 0.5 * cos(Float.pi * Float($0) / Float(half)) }
+        var result = Array(samples[..<half])
+        result.reserveCapacity(Int(Float(samples.count) * factor) + 2 * half)
+        // What would follow by itself on the piece laid down last
+        var next = half
+        samples.withUnsafeBufferPointer { wave in
+            while next + half <= wave.count {
+                let ideal = Int(Float(result.count) / factor)
+                guard ideal + half <= wave.count else { break }
+                var (best, score) = (min(max(ideal, 0), wave.count - half), -Float.infinity)
+                for start in stride(from: max(ideal - reach, 0), through: min(ideal + reach, wave.count - half), by: coarse) {
+                    var (product, energy) = (Float(0), Float(1e-6))
+                    for index in stride(from: 0, to: half, by: coarse) {
+                        product += wave[start + index] * wave[next + index]
+                        energy += wave[start + index] * wave[start + index]
+                    }
+                    let fit = product / energy.squareRoot()
+                    if fit > score { (best, score) = (start, fit) }
+                }
+                for index in 0..<half { result.append(wave[next + index] * (1 - fade[index]) + wave[best + index] * fade[index]) }
+                next = best + half
+            }
+        }
+        return result
+    }
 
     private func sound(_ spoken: String, isKorean: Bool, speed: Float) -> SpokenSound? {
         var config = SherpaOnnxGenerationConfig()

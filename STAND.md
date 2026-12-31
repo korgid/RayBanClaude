@@ -202,6 +202,14 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
   - The place of an explanation two steps slower, then a pause for looking there (`ReadingPlaceRest`, 1.5 s, Settings: 0.8 to 4 s), then the explanation.
   - Reading aloud takes one sharp picture whatever was set before. `ReadingWork` shows "사진 받는 중 43%" / "글을 읽어 내는 중" and says so after 9 s of silence (before, the screen said "ready" for half a minute).
   - Pictures are kept under their real type (.heic).
+- **Second goal of reading (user, 2026-12-31 23:25-23:28; not in 2227): "왜 독서하는가", and better 문해력, 독해력, 문법, 맞춤법, 지식.** No dictionary entries any more: an explanation says why the word or sentence stands there and what it does in the author's argument.
+  - `ReadingField`: S comprehension (first), W words, L grammar and spelling (only certain rules), K background; at most 3 a page, balanced over the pages (`ReadingSession.balance`), each can be switched off in Settings. About 2,500 letters read before go along as context.
+  - `E|printed|corrected|why`: a broken sentence is read corrected and named with its place; both versions stand in the note. "전체 읽기만" reads as printed. Tried: two broken sentences put into a made-up page were found, a long old-fashioned one was left alone; none on the user's pages.
+  - `G|page|`, `G|chapter|`, `Q|chapter|`: what the author says, a question at the end of a chapter (the coordinator's proposal, switch in Settings). "이어서 읽어 줘" recalls one thing.
+  - Explanations two steps slower than the book (`ReadingNoteSpeed`, Settings, "설명은 더 천천히 해 줘").
+  - Tried with the app's model on three real pictures. Estimated cost: about 0.6 cents more a page.
+- **First picture sooner (not in 2227):** the audio's two seconds, needed once after every start of the app, now run while the glasses connect; the permission is asked when the glasses are chosen; "독서시작" counts as complete after 0.5 s; the first picture comes as soon as the camera is ready instead of after ten seconds (a longer wait chosen in Settings stays). The 📸 line shows every step. Not measured on the iPhone.
+- A memory warning with enough memory free no longer takes the app's own voice away. The right page is written down when it is read.
 - Everything since build 202612311831 up to build 2052: checks on Linux passed; compiled on a Mac, all checks passed, install file `Minja_202612312052` (run 52957512221, commit 57ed0bb); nothing tested on the iPhone or with a real model answer.
 - Compiled on a Mac, all checks passed (run 52933866396, build 202612311831, with `claude/meta-first`, the quick change to Claude and the languages of the live translation). Not tested on the iPhone, no real model answer yet.
 

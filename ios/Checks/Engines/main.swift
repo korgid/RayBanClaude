@@ -2,6 +2,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 
 // Checks for the models the iPhone fetches once (EnginePack.swift, EngineStore.swift), run by the build before the app is
 // compiled. `engine-checks <port of server.py> <its folder, writable> [<voice archive> <meeting archive> [<folder> <folder>]]`
@@ -159,6 +162,9 @@ do {
     let always = one("bad")
     check(always.0.states[.voice] == .failed && requests("bad/x-bad") == 3, "always damaged: three times, then it stops instead of using up data")
     check(((try? files.contentsOfDirectory(atPath: always.1.path)) ?? ["?"]).isEmpty, "nothing damaged is kept")
+    always.0.revive()
+    _ = wait(0.5) { false }
+    check(always.0.states[.voice] == .failed && requests("bad/x-bad") == 3, "opening the app again does not fetch it once more")
     let never = one("never")
     check(never.0.states[.voice] == .failed && requests("never/x-never") == 5, "no answer: it stops after its tries")
     never.0.revive()

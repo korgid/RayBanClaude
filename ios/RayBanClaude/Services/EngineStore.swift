@@ -65,7 +65,7 @@ final class EngineStore: NSObject, @unchecked Sendable {
     private var isConnecting = false
     private var isWatching = false
     private var settled = false
-    private let work = DispatchQueue(label: "engines", qos: .utility)
+    private let work = DispatchQueue(label: "engines", qos: .userInitiated)
     private static let maxDamages = 3
 
     init(setup: Setup = Setup()) {
@@ -199,7 +199,8 @@ final class EngineStore: NSObject, @unchecked Sendable {
     /// The app is in front again, or the user wants to try again: all that has come to a stop begins anew
     func revive() {
         guard hasBegun, !isDone else { return }
-        for pack in setup.packs where tasks[pack.kind] == nil {
+        // What arrives damaged every time is only fetched again when the user asks for it
+        for pack in setup.packs where tasks[pack.kind] == nil && damages[pack.kind] ?? 0 < Self.maxDamages {
             switch states[pack.kind] {
             case .failed, .noSpace, .queued:
                 failures[pack.kind] = 0

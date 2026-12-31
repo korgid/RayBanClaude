@@ -2855,7 +2855,8 @@ final class SessionViewModel: ObservableObject {
         let (minutes, mode, wait) = (config.readingMinutes, config.readingMode, config.readingWait)
         // Awake when the picture is due, or as soon as the user says that the page is turned
         let awaitsPage = session.question == .turnPage && now.timeIntervalSince(askedAt) < Self.cameraWaits
-        if !session.isPaused, !callWatch.inProgress, !isProcessing, pageReader == nil,
+        // While it waits for the user or for Meta AI the camera stays off: Meta AI may want it, and the light would be on
+        if !session.isPaused, !callWatch.inProgress, !isProcessing, pageReader == nil, now >= readingWaitsUntil,
            awaitsPage || session.isDueSoon(at: now, minutes: minutes, mode: mode, wait: wait) {
             rayBanManager.prepareForPhotos(sharp: triesSharp)
         }

@@ -36,6 +36,7 @@ enum LockedRequest: Equatable {
     /// Works at once, locked or not
     case sleep
     case stopMeeting
+    case stopReading
     /// The Claude app's conversation cannot be ended from here
     case endClaude
 
@@ -48,6 +49,8 @@ enum LockedRequest: Equatable {
         case .endClaude: return .endClaude
         case nil: break
         }
+        if ReadingPlanner.asksToStop(text) { return .stopReading }
+        if ReadingPlanner.asksToStart(text) { return .later }
         let words = compact(text)
         if ["회의듣기", "회의", "미팅"].contains(where: words.hasPrefix), words.count <= 14,
            ["종료", "끝내", "그만", "중지", "꺼"].contains(where: words.contains) { return .stopMeeting }

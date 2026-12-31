@@ -29,6 +29,7 @@ struct SettingsView: View {
                     placesSection
                     InboxSection(inbox: viewModel.phoneActions.inbox)
                     meetingSection
+                    readingSection
                     if AppFeatures.youTube { youTubeSection }
                     routeSection
                     KakaoTalkSection(sender: viewModel.kakaoTalk)
@@ -283,6 +284,28 @@ struct SettingsView: View {
             if AppFeatures.meetingListening { Text(korean
                 ? "회의 중 어려운 용어를 한 문장으로 설명하고, 법 조항·수치·기준값 같은 말이 맞는지 바로 확인해 “맞아요 / 틀려요 / 확인이 필요해요”로 알려 줘요. 의견에는 끼어들지 않아요. 회의 중에는 아이폰 마이크로 들으니 아이폰을 탁자 위에 두세요. 설명은 안경으로만 들려요(안경이 없으면 화면에만 표시). 음성은 저장하지 않고 받아쓴 글만 이 아이폰에 남겨요. 90분이 지나면 자동으로 끝나요."
                 : "Explains difficult terms in one sentence and checks stated facts at once (correct / wrong / needs checking); opinions are left alone. The iPhone microphone listens during a meeting, so put the iPhone on the table; notes are spoken on the glasses only (shown on screen without them). No audio is stored, only the transcript on this iPhone. Ends by itself after 90 minutes.") }
+        }
+    }
+
+    // MARK: - Reading aide
+
+    private var readingSection: some View {
+        Section {
+            Picker(tr("Explain for", "설명 수준"), selection: $viewModel.config.readingLevel) {
+                ForEach(ReadingLevel.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
+            }
+            Picker(tr("Take pictures every", "사진 찍는 간격"), selection: $viewModel.config.readingMinutes) {
+                ForEach(ReadingPlanner.minuteChoices, id: \.self) { Text(tr("\($0) min", "\($0)분")).tag($0) }
+            }
+            Picker(tr("Pictures each time", "한 번에 찍는 장수"), selection: $viewModel.config.readingPhotos) {
+                ForEach(ReadingPlanner.photoChoices, id: \.self) { Text(tr("\($0)", "\($0)장")).tag($0) }
+            }
+            Toggle(tr("Read carefully", "정확한 모델로 읽기"), isOn: $viewModel.config.readingCareful)
+        } header: {
+            HUDLabel(tr("Reading aide", "독서"))
+        } footer: {
+            Text(tr("Say “start reading”: the glasses take pictures of your book again and again, and difficult words and sentences are explained aloud. Say “stop reading” to end. The pictures go to the Claude API; two every 5 minutes cost about 0.4 dollars an hour (estimate), with “Read carefully” off about a twentieth. Changes count from the next pictures on. Letters that are too small or blurred are left out, not guessed.",
+                    "“독서시작”이라고 말하면 안경이 정한 간격으로 책을 찍고, 어려운 단어와 문장을 소리로 설명해요. “독서종료”라고 하면 끝나요. 사진은 클로드 API로 보내요. 5분마다 2장이면 1시간에 약 0.4달러로 추정하고, ‘정확한 모델로 읽기’를 끄면 약 20분의 1이에요. 바꾼 설정은 다음 사진부터 적용돼요. 너무 작거나 흐린 글자는 추측하지 않고 빼요."))
         }
     }
 

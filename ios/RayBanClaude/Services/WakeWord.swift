@@ -76,6 +76,8 @@ final class Chime {
     /// How long the ending tones take, with a little room
     static let endLength: UInt64 = 450_000_000
     private let shutterWav = Chime.makeShutterWAV()
+    /// One second of nothing, to be repeated
+    static let silence = Chime.makeWAV(tones: [(0, 1)])
 
     // Working beep: a short "띠" repeated like a ringing tone until the answer starts
     private let beepWav = Chime.makeWAV(tones: [(880, 0.08)])

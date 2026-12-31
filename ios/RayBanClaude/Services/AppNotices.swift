@@ -5,6 +5,7 @@ import UserNotifications
 /// If the user has not allowed notifications, nothing appears and everything still goes on when the app is opened.
 enum AppNotices {
     private static let waitingId = "raybanclaude.waiting"
+    private static let readingId = "raybanclaude.reading-paused"
     private static let meetingId = "raybanclaude.meeting-paused"
     /// Siri takes the sound for a few seconds, too: only a longer pause is worth a message
     private static let meetingDelay: TimeInterval = 20
@@ -19,6 +20,12 @@ enum AppNotices {
              after: meetingDelay)
     }
 
+    static func readingPaused() {
+        post(id: readingId, title: tr("Reading has paused", "독서가 멈춰 있어요"),
+             body: tr("Tap to go on with pictures and explanations.", "누르면 사진 찍기와 설명을 이어서 해요."), after: meetingDelay)
+    }
+
+    static func clearReading() { clear(readingId) }
     static func clearWaiting() { clear(waitingId) }
     static func clearMeeting() { clear(meetingId) }
 

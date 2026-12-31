@@ -695,6 +695,7 @@ final class SessionViewModel: ObservableObject {
         }
         wakeFromPowerSave() // otherwise the next change of a setting would switch the microphone off again
         soundHold.givenBack()
+        forgetReading() // one of the two: a meeting needs the microphone all the time
         meeting.korean = korean
         meeting.interpretOnly = interpretOnly
         interpretingOnly = interpretOnly
@@ -1017,6 +1018,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Stop everything that drains the battery; the app stays open but quiet
     private func enterPowerSave() {
+        forgetReading()
         dropTurn()
         callPause = nil
         Chime.shared.stopWorkingBeep()
@@ -1099,6 +1101,11 @@ final class SessionViewModel: ObservableObject {
                     self.pauseForCall()
                     return
                 }
+                // A call or Siri between two explanations: the reading waits, with everything it knows
+                if self.reading != nil {
+                    self.pauseReading()
+                    return
+                }
                 self.speechManager.stopListening()
                 self.speechManager.stopSpeaking()
                 // Another app took the audio (music, a call): step back until it is done – do not fight for it
@@ -1126,6 +1133,7 @@ final class SessionViewModel: ObservableObject {
                 }
                 self.soundHold.givenBack()
                 AppNotices.clearMeeting()
+                self.resumeReading()
                 // Siri reports that it is done after the listening has already begun: that must not end it
                 guard !self.speechManager.isTakingCommand else { return }
                 if self.musicYield { self.leaveMusicYield() } else { self.goIdle() }
@@ -1336,6 +1344,8 @@ final class SessionViewModel: ObservableObject {
     /// microphone, audio and glasses. The app itself stays open in the background, holding nothing.
     private func endConversation(_ reason: EndReason) {
         guard !isProcessing, !meeting.isActive, !speechManager.isSpeaking else { goIdle(); return }
+        // The reading goes on: nothing is switched off that would have to be announced
+        if reading != nil { endQuietly(); return }
         speechManager.stopListening()
         state = canTalk ? .idle : .disconnected
         let line = endLine(reason)
@@ -1399,7 +1409,10 @@ final class SessionViewModel: ObservableObject {
             }
             return await self.takePhoto()
         }
-        phoneActions.beforeOpening = { [weak self] neighbour in await self?.prepareListeningBeside(neighbour) }
+        phoneActions.beforeOpening = { [weak self] neighbour in
+            self?.pauseReading() // no pictures on the road or during a video
+            await self?.prepareListeningBeside(neighbour)
+        }
         phoneActions.onNaviStarted = { [weak self] in
             guard let self, !self.meeting.isActive, !AudioSessionManager.shared.beside else { return }
             self.releaseEverything()
@@ -1445,6 +1458,9 @@ final class SessionViewModel: ObservableObject {
             // A question is on its way: stay as we are until the answer is spoken
             if alwaysListening, !musicAround { speechManager.enterStandby() }
             state = .thinking
+        } else if let reading {
+            // Away from the screen the reading only goes on when nobody else has the sound
+            if reading.isPaused, UIApplication.shared.applicationState != .active { releaseEverything() } else { restForReading() }
         } else if alwaysListening, !musicAround {
             speechManager.enterStandby()
             state = restingState
@@ -1459,6 +1475,7 @@ final class SessionViewModel: ObservableObject {
     /// no glasses session. Music, touchpad and the Meta AI app then work as if this app were not there.
     /// - Parameter resumeOthers: false = whatever was playing before (the Claude app's conversation) is not asked to go on
     private func releaseEverything(resumeOthers: Bool = true) {
+        pauseReading() // a call, a route or the Claude app takes over; it goes on when this app is in front again
         callPause = nil
         resumeMusicAfterTalk = false
         musicYield = false
@@ -1478,7 +1495,7 @@ final class SessionViewModel: ObservableObject {
         switch phase {
         case .background:
             handoff?.leftScreen = true
-            if !config.listenWhenLocked, !meeting.isActive, !AudioSessionManager.shared.beside {
+            if !config.listenWhenLocked, !meeting.isActive, !AudioSessionManager.shared.beside, reading == nil {
                 speechManager.releaseMicrophone()
                 // End the glasses session cleanly before the app is suspended – otherwise the glasses can get stuck
                 rayBanManager.releaseCamera()
@@ -1486,6 +1503,7 @@ final class SessionViewModel: ObservableObject {
             }
         case .active:
             checkHandoffOnReturn()
+            if !callWatch.inProgress, callPause == nil { resumeReading() }
             // The user has opened this app: the meeting may have the microphone again
             if !callWatch.inProgress { soundHold.givenBack() }
             AppNotices.clearMeeting()
@@ -1551,6 +1569,11 @@ final class SessionViewModel: ObservableObject {
         case .sleep where !config.powerSave:
             togglePowerSave()
             return SiriAnswer.sleeping
+        case .stopReading where reading != nil:
+            let line = readingSummary(tr("Reading ended.", "독서를 마쳤어요."))
+            forgetReading()
+            releaseEverything()
+            return line
         default:
             return nil
         }
@@ -1816,6 +1839,12 @@ final class SessionViewModel: ObservableObject {
 
     /// The app is about to use the microphone or the speaker: remember whether music has to come back afterwards
     private func takeAudio() {
+        if reading != nil {
+            // Called in the middle of an explanation: it stops, and the microphone comes back
+            speechManager.dropBriefs()
+            AudioSessionManager.shared.leaveQuiet()
+            return // music was never interrupted by the reading
+        }
         guard !AudioSessionManager.shared.beside else { return } // nothing was interrupted
         if musicYield || AVAudioSession.sharedInstance().isOtherAudioPlaying { resumeMusicAfterTalk = true }
         musicYield = false
@@ -2176,6 +2205,302 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Reading aide ("독서시작")
+
+    /// Running, or waiting for the end of a call; nil = no reading
+    @Published private(set) var reading: ReadingSession?
+    /// The glasses deliver pictures in full resolution: nil = not tried yet in this reading
+    private var sharpPictures: Bool?
+    private var toldPartly = false
+    private static let readingTick: UInt64 = 1_000_000_000
+    /// Between two pictures of the same pages: a small movement of the head makes different letters blurred
+    private static let readingPause: UInt64 = 1_000_000_000
+    /// After the microphone's link has closed the first word would be lost
+    private static let readingSoundSettle: UInt64 = 1_200_000_000
+
+    /// Button on the screen and in the menu
+    func toggleReading() {
+        if reading != nil {
+            Task { await endReading(saying: tr("Ending the reading.", "독서를 마칠게요.")) }
+        } else {
+            Task { await sendText(tr("Start reading", "독서시작")) }
+        }
+    }
+
+    /// "독서시작" / "독서종료": done by the app itself. Returns true when it was one of them
+    private func handleReading(_ text: String) async -> Bool {
+        if reading != nil, !stallAnswerPending, !isProcessing, ReadingPlanner.asksToStop(text) || Self.isEndCommand(text) {
+            heldQuestion = nil
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            await endReading(saying: tr("Ending the reading.", "독서를 마칠게요."))
+            return true
+        }
+        guard !isProcessing else { return false }
+        if reading == nil, ReadingPlanner.asksToStop(text) {
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            sayHere(tr("No reading is running.", "진행 중인 독서가 없어요."))
+            return true
+        }
+        guard ReadingPlanner.asksToStart(text) else { return false }
+        transcript.append(TranscriptMessage(role: .user, text: text))
+        if let problem = readingProblem() {
+            sayHere(problem)
+            return true
+        }
+        if holdBackForLimit(text) { return true }
+        await startReading()
+        return true
+    }
+
+    private func sayHere(_ line: String) {
+        transcript.append(TranscriptMessage(role: .assistant, text: line))
+        if meeting.isActive { sayInEar(line); goIdle() } else { answerHere(line) }
+    }
+
+    /// Why a reading cannot begin right now
+    private func readingProblem() -> String? {
+        if reading != nil { return tr("The reading is already running.", "이미 독서 중이에요.") }
+        if meeting.isActive { return tr("Meeting listening is running. End it first.", "회의듣기나 번역이 켜져 있어요. 먼저 끝내 주세요.") }
+        guard config.hasDirectKey else { return tr("The reading aide needs an Anthropic API key.", "독서 설명에는 Anthropic API 키가 필요해요. 설정에서 넣어 주세요.") }
+        guard activeFrameSource == .rayBan, rayBanManager.isRegistered else {
+            return tr("The reading aide takes its pictures with the glasses. Connect them in Settings first.", "독서 사진은 안경으로 찍어요. 설정에서 안경을 먼저 연결해 주세요.")
+        }
+        return nil
+    }
+
+    private func startReading() async {
+        wakeFromPowerSave()
+        speechManager.stopListening()
+        let session = ReadingSession(startedAt: Date())
+        reading = session
+        sharpPictures = nil
+        toldPartly = false
+        state = .idle
+        AppNotices.clearReading()
+        let (minutes, photos) = (config.readingMinutes, config.readingPhotos)
+        let line = tr("Starting the reading. I take \(photos) picture(s) every \(minutes) minute(s). Just go on reading.", "독서를 시작할게요. \(minutes)분마다 \(photos)장씩 찍을게요. 그대로 읽고 계시면 돼요.")
+        transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
+        await sayAndWait(line)
+        guard reading?.id == session.id else { return }
+        // Called again while the line was spoken: the pictures wait until that is over
+        if !speechManager.isTakingCommand, !isProcessing { restForReading() }
+        // Never cancelled: it ends by itself as soon as this reading is over (a cancelled task could not wait for the last words)
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.readingSoundSettle)
+            while !Task.isCancelled {
+                guard let self, self.reading?.id == session.id else { return }
+                await self.readingStep()
+                try? await Task.sleep(nanoseconds: Self.readingTick)
+            }
+        }
+    }
+
+    /// Between two rounds: no microphone, no phone link, no camera; only the possibility to speak
+    private func restForReading() {
+        callPause = nil
+        reading?.resume(at: Date())
+        AppNotices.clearReading()
+        Chime.shared.stopWorkingBeep()
+        speechManager.stopListening()
+        if !AudioSessionManager.shared.quiet { speechManager.releaseMicrophone() }
+        AudioSessionManager.shared.enterQuiet()
+        resumeMusicAfterTalk = false
+        musicYield = false
+        state = restingState
+    }
+
+    private func pauseReading() {
+        guard let running = reading, !running.isPaused else { return }
+        reading?.pause(at: Date())
+        speechManager.dropBriefs()
+        AppNotices.readingPaused()
+    }
+
+    private func resumeReading() {
+        guard reading?.isPaused == true else { return }
+        reading?.resume(at: Date())
+        AppNotices.clearReading()
+    }
+
+    /// Ends it without a word; whoever calls this lets go of the sound or goes on using it
+    private func forgetReading() {
+        guard let ended = reading else { return }
+        reading = nil
+        AppNotices.clearReading()
+        speechManager.dropBriefs()
+        transcript.append(TranscriptMessage(role: .system, text: "📖 " + readingSummary(tr("Reading ended.", "독서를 마쳤어요."), of: ended)))
+    }
+
+    private func readingSummary(_ line: String, of ended: ReadingSession? = nil) -> String {
+        guard let session = ended ?? reading, session.words + session.sentences > 0 else { return line }
+        return line + tr(" \(session.words) words and \(session.sentences) sentences explained.", " 단어 \(session.words)개와 문장 \(session.sentences)개를 설명했어요.")
+    }
+
+    private func endReading(saying line: String) async {
+        guard reading != nil else { return }
+        let spoken = readingSummary(line)
+        speechManager.stopListening()
+        forgetReading()
+        if state == .listening { state = .idle }
+        await sayAndWait(spoken)
+        guard reading == nil, !speechManager.isTakingCommand, !speechManager.isSpeaking, !isProcessing else { return }
+        releaseEverything()
+    }
+
+    /// Nobody speaks, listens or waits for an answer
+    private var isFreeForReading: Bool {
+        !isProcessing && !speechManager.isSpeaking && !speechManager.isTakingCommand && !speechManager.isBriefSpeaking && !callWatch.inProgress
+    }
+
+    /// Once a second: is anything due?
+    private func readingStep() async {
+        guard let session = reading else { return }
+        let now = Date()
+        if let ending = session.ending(at: now), isFreeForReading {
+            switch ending {
+            case .forgotten: // the sound belongs to somebody else by now
+                forgetReading()
+                releaseEverything()
+            default:
+                await endReading(saying: tr("Three hours of reading are over, so I am ending here.", "세 시간이 지나서 독서를 여기서 마칠게요."))
+            }
+            return
+        }
+        guard isFreeForReading else { return }
+        if session.isPaused {
+            // Opened again, or nothing else came to the front after all
+            if session.goesOn(at: now), UIApplication.shared.applicationState == .active { restForReading() }
+            return
+        }
+        guard session.isDue(at: now, minutes: config.readingMinutes) else { return }
+        await readingRound(session.id)
+    }
+
+    /// Still the same reading, and nobody has taken the sound or called the app
+    private func readingGoesOn(_ id: UUID) -> Bool {
+        guard let reading, reading.id == id else { return false }
+        return !reading.isPaused && !speechManager.isTakingCommand && !isProcessing && !speechManager.isSpeaking
+    }
+
+    private func readingRound(_ id: UUID) async {
+        refreshMonthlyLimit()
+        guard !costTracker.isOverBudget(config.monthlyBudgetUSD) else {
+            await endReading(saying: tr("This month's API limit is reached, so I am ending the reading.", "이번 달 API 한도에 닿아서 독서를 마칠게요."))
+            return
+        }
+        reading?.beginRound(at: Date())
+        // In the background between two sounds: the work goes on until the answer is there
+        let work = BackgroundWork()
+        work.begin()
+        defer { work.end() }
+        await sayAndWait(tr("Taking a photo.", "촬영할게요."))
+        guard readingGoesOn(id) else { return }
+        let photos = await readingPictures(id)
+        guard reading?.id == id, reading?.isPaused == false else { return }
+        guard !photos.isEmpty else {
+            await closeRound(id, .noPhoto, saying: tr("The glasses took no picture. I will try again in a minute.", "안경으로 사진을 찍지 못했어요. 1분 안에 다시 찍어 볼게요."))
+            return
+        }
+        if let last = photos.last { lastPhoto = (last, Date()) }
+        let level = config.readingLevel
+        let known = reading?.explained ?? []
+        var prepared: [Data] = []
+        for photo in photos { prepared.append(await ReadingPhoto.prepared(photo)) }
+        let reply: String
+        do {
+            reply = try await directClient.complete(system: ReadingPlanner.instructions(level: level),
+                                                    user: ReadingPlanner.question(photos: photos.count, coarse: rayBanManager.lastCaptureWasFrame && sharpPictures != true, explained: known),
+                                                    images: prepared, model: ReadingPlanner.model(careful: config.readingCareful),
+                                                    apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokens)
+        } catch {
+            transcript.append(TranscriptMessage(role: .system, text: "⚠️ \(error.localizedDescription)"))
+            await closeRound(id, .noAnswer, saying: tr("I got no explanation this time. I will try again with the next pictures.", "이번에는 설명을 받지 못했어요. 다음 사진에서 다시 해 볼게요."))
+            return
+        }
+        guard reading?.id == id else { return }
+        switch ReadingPlanner.answer(reply, explained: known) {
+        case .notes(let notes):
+            await closeRound(id, .explained(notes), saying: nil)
+            await explain(notes, for: id)
+            if ReadingPlanner.wasPartlyLegible(reply), !toldPartly, readingGoesOn(id) {
+                toldPartly = true
+                await sayReading(tr("Part of the text was too blurred to read, so I left it out.", "흐려서 읽지 못한 글자가 많아요. 그 부분은 빼고 설명했어요."))
+            }
+        case .nothingNew:
+            await closeRound(id, .nothingNew, saying: tr("Nothing new to explain here.", "여기에는 새로 설명할 말이 없어요."))
+        case .unreadable:
+            await closeRound(id, .unreadable, saying: tr("I could not read the text on this picture. I will try again with the next one.", "이번 사진에서는 글씨를 읽지 못했어요. 다음 사진에서 다시 읽어 볼게요."))
+        case .broken:
+            await closeRound(id, .noAnswer, saying: tr("I got no explanation this time. I will try again with the next pictures.", "이번에는 설명을 받지 못했어요. 다음 사진에서 다시 해 볼게요."))
+        }
+        // A question about it, or "독서종료", without touching anything. A locked iPhone does not let the microphone be switched on
+        guard readingGoesOn(id), config.autoListen, !callWatch.inProgress, UIApplication.shared.applicationState == .active else { return }
+        listenWithChime(quietly: true)
+    }
+
+    /// Full resolution first; when the glasses do not deliver it, the usual photo – and then for the rest of this reading
+    private func readingPictures(_ id: UUID) async -> [Data] {
+        let count = config.readingPhotos
+        let begun = Date()
+        var photos: [Data] = []
+        if sharpPictures != false {
+            photos = await rayBanManager.captureSharpPhotos(count, pause: Self.readingPause) { Chime.shared.playShutter() }
+            guard reading?.id == id, reading?.isPaused == false else { return photos }
+            if photos.isEmpty, sharpPictures == nil { sharpPictures = false }
+            if !photos.isEmpty { sharpPictures = true }
+        }
+        if photos.isEmpty {
+            while photos.count < count {
+                if !photos.isEmpty { try? await Task.sleep(nanoseconds: Self.readingPause) }
+                guard readingGoesOn(id), let photo = await rayBanManager.capturePhoto() else { break }
+                photos.append(photo)
+                Chime.shared.playShutter()
+            }
+        }
+        if !photos.isEmpty {
+            let sizes = photos.map(ReadingPhoto.size).joined(separator: ", ")
+            let seconds = Int(Date().timeIntervalSince(begun))
+            transcript.append(TranscriptMessage(role: .system, text: tr("📸 \(photos.count) picture(s) of the book (\(sizes), \(seconds) s)", "📸 책 사진 \(photos.count)장 (\(sizes), \(seconds)초)")))
+        }
+        return photos
+    }
+
+    /// Books the round; after the same trouble three times in a row the reading ends and says why
+    private func closeRound(_ id: UUID, _ outcome: ReadingSession.Outcome, saying line: String?) async {
+        guard reading?.id == id else { return }
+        guard let ending = reading?.finishRound(outcome, at: Date()) else {
+            if let line { await sayReading(line) }
+            return
+        }
+        let why: String
+        switch ending {
+        case .noPhoto: why = tr("The glasses took no picture three times in a row, so I am ending the reading. Check whether they are connected and on your face.", "세 번 이어서 사진을 찍지 못해 독서를 마칠게요. 안경이 연결되어 있는지, 쓰고 계신지 확인해 주세요.")
+        case .unreadable: why = tr("I could not read the text three times in a row, so I am ending the reading.", "세 번 이어서 글씨를 읽지 못해 독서를 마칠게요.")
+        default: why = tr("I got no explanation three times in a row, so I am ending the reading.", "세 번 이어서 설명을 받지 못해 독서를 마칠게요. 인터넷 연결을 확인해 주세요.")
+        }
+        await endReading(saying: why)
+    }
+
+    private func sayReading(_ line: String) async {
+        transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
+        guard let id = reading?.id, readingGoesOn(id) else { return }
+        await sayAndWait(line)
+    }
+
+    /// Everything is written down at once; spoken one after the other, until the user calls the app or a call comes
+    private func explain(_ found: [ReadingNote], for id: UUID) async {
+        let notes = found.map { ReadingNote(kind: $0.kind, term: $0.term, explanation: usesKorean ? PoliteStyle.polite($0.explanation) : $0.explanation) }
+        transcript.append(TranscriptMessage(role: .assistant, text: "📖 " + notes.map(\.shown).joined(separator: "\n\n")))
+        noteFreeTurn(tr("(reading a book, the app explained difficult words)", "(책을 읽는 중, 앱이 어려운 말을 설명함)"), notes.map(\.shown).joined(separator: "\n"))
+        let limit = ReadingPlanner.spokenLimit(minutes: config.readingMinutes)
+        for note in notes.prefix(limit) {
+            guard readingGoesOn(id) else { return }
+            await sayAndWait(note.spoken)
+        }
+        guard notes.count > limit, readingGoesOn(id) else { return }
+        await sayAndWait(tr("\(notes.count - limit) more are on the screen.", "나머지 \(notes.count - limit)개는 화면에 적어 두었어요."))
+    }
+
     // MARK: - Sending
 
     func sendText(_ text: String) async {
@@ -2268,6 +2593,7 @@ final class SessionViewModel: ObservableObject {
         calendarInTurn = false
         openedElsewhere = false
         answeringLocked = false
+        if await handleReading(spoken) { return }
         // Answer to "동구에게 물어볼까요?"
         let asked = offer.flatMap { $0.isOpen(at: Date()) && !meeting.isActive ? $0 : nil }
         offer = nil
@@ -2335,6 +2661,7 @@ final class SessionViewModel: ObservableObject {
             }
             raiseLimit()
             text = held
+            if await handleReading(text) { return }
         }
         // Open approval or follow-up question? Then "yes"/"no" is the answer to it.
         if let request = pendingPermission, let allow = Self.interpretYesNo(text) {

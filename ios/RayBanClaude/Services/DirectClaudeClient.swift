@@ -255,17 +255,25 @@ final class DirectClaudeClient {
 
     /// One self-contained question outside the conversation (meeting aide, summaries): no tools, no history.
     /// Returns the answer text; the cost guard still sees the usage.
-    func complete(system: String, user: String, model: String, apiKey: String, maxTokens: Int, webSearch: Bool = false) async throws -> String {
+    /// - Parameter images: JPEGs in the size they are meant to be sent in (reading aide)
+    func complete(system: String, user: String, images: [Data] = [], model: String, apiKey: String, maxTokens: Int, webSearch: Bool = false) async throws -> String {
         guard !apiKey.isEmpty else { throw DirectError.missingKey }
+        var question: [[String: Any]] = images.map {
+            ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": $0.base64EncodedString()]]
+        }
+        question.append(["type": "text", "text": user])
+        // Haiku has no server-side fallback models
+        let usesFallback = !images.isEmpty && model != "claude-haiku-5-5"
         var body: [String: Any] = [
             "model": model,
             "max_tokens": maxTokens,
             "system": system,
-            "messages": [["role": "user", "content": user]],
+            "messages": [["role": "user", "content": question]],
             "output_config": ["effort": "low"],
         ]
+        if usesFallback { body["fallbacks"] = "default" }
         if webSearch { body["tools"] = [["type": "web_search_20260209", "name": "web_search", "max_uses": 1]] }
-        let response = try await post(body, apiKey: apiKey, usesFallback: false)
+        let response = try await post(body, apiKey: apiKey, usesFallback: usesFallback)
         onUsage?(response, model)
         guard response["stop_reason"] as? String != "refusal" else { return "" }
         var content = response["content"] as? [[String: Any]] ?? []
@@ -480,7 +488,7 @@ final class DirectClaudeClient {
 
     private static func instructions(functionsOnly: Bool, search: Bool) -> String {
         if AppFeatures.essentialsOnly, functionsOnly {
-            return essentials + (search ? searchHere : searchInClaude) + essentialsKakaoTalk + (AppFeatures.youTube ? essentialsYouTube : essentialsNoMusic) + (AppFeatures.meetingListening ? essentialsMeeting : meetingOff) + CallNames.current.note
+            return essentials + (search ? searchHere : searchInClaude) + essentialsKakaoTalk + (AppFeatures.youTube ? essentialsYouTube : essentialsNoMusic) + (AppFeatures.meetingListening ? essentialsMeeting : meetingOff) + essentialsReading + CallNames.current.note
         }
         return systemPrompt + (functionsOnly ? Self.functionsOnly : "") + (AppFeatures.meetingListening ? "" : meetingOff)
     }
@@ -626,6 +634,14 @@ final class DirectClaudeClient {
 
     YOUTUBE AND MUSIC: this app does not play them; say in one short \
     sentence that the YouTube or music app has to be opened directly, for example through Siri.
+    """
+
+    private static let essentialsReading = """
+
+
+    READING AIDE (독서): the app itself takes pictures of a book every few minutes and explains difficult words. You cannot \
+    switch it. Asked for it in other words: tell them to say "독서시작" (end: "독서종료"); level, interval and number of \
+    pictures are under 설정 → 독서.
     """
 
     private static let essentialsMeeting = """

@@ -24,6 +24,8 @@ for text in ["집으로 가자", "집으로 안내해 줘", "회사까지 길 �
 check(LockedRequest.of("회의듣기 종료") == .stopMeeting, "the meeting ends at once")
 check(LockedRequest.of("회의 끝내 줘") == .stopMeeting, "the meeting ends at once, other words")
 check(LockedRequest.of("절전") == .sleep, "power save at once")
+check(LockedRequest.of("독서 종료") == .stopReading, "a reading ends at once")
+check(LockedRequest.of("독서 시작") == .later, "a reading starts after unlocking")
 check(LockedRequest.of("클로드 종료") == .endClaude, "Claude's conversation")
 for text in ["오늘 대구 날씨 어때", "가자지구 소식", "산업안전보건법 제38조가 뭐야", "길 안내 앱 추천해 줘", "유튜브 창업자가 누구야", "사진 잘 찍는 방법", "회의 잘하는 방법 알려 줘",
              "회의가 끝나면 뭐 해야 해?", ""] {

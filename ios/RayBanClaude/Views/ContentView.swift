@@ -345,6 +345,8 @@ struct ContentView: View {
             send(tr("Take a photo and explain what this is.", "사진 찍어서 이게 뭔지 설명해 줘."))
         case .photoFromLibrary:
             showPhotoPicker = true
+        case .reading:
+            viewModel.toggleReading()
         case .listeningPlace:
             viewModel.toggleListeningPlace()
         case .playlist(let name, let shuffle):
@@ -460,6 +462,9 @@ struct ContentView: View {
             }
             if viewModel.meetingActive {
                 meetingBanner.padding(.horizontal, 16).padding(.top, 6)
+            }
+            if let reading = viewModel.reading {
+                readingBanner(reading).padding(.horizontal, 16).padding(.top, 6)
             }
             if let warning = viewModel.reinstallWarning {
                 noticeBanner(warning).padding(.horizontal, 16).padding(.top, 6)
@@ -589,6 +594,26 @@ struct ContentView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .hudPanel(border: .hudGold)
+    }
+
+    private func readingBanner(_ reading: ReadingSession) -> some View {
+        let (minutes, photos) = (viewModel.config.readingMinutes, viewModel.config.readingPhotos)
+        return HStack(spacing: 8) {
+            Image(systemName: "book").foregroundStyle(Color.hudViolet)
+            Text(reading.isPaused
+                 ? tr("Reading paused", "독서 잠시 멈춤")
+                 : tr("Reading · \(photos) picture(s) every \(minutes) min · \(reading.words + reading.sentences) explained",
+                      "독서 중 · \(minutes)분마다 \(photos)장 · 설명 \(reading.words + reading.sentences)개"))
+                .font(.hudMono(11, weight: .medium))
+                .foregroundStyle(Color.hudInk)
+            Spacer()
+            Button(tr("End", "끝내기")) { viewModel.toggleReading() }
+                .font(.hudMono(11, weight: .medium))
+                .foregroundStyle(Color.hudViolet)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .hudPanel(border: .hudViolet)
     }
 
     private func noticeBanner(_ text: String) -> some View {

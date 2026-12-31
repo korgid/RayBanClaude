@@ -1455,7 +1455,7 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     /// Nothing that waits is said any more
-    private func dropBriefs() {
+    func dropBriefs() {
         briefJobs.values.forEach { $0.cancel() }
         briefJobs.removeAll()
         briefQueue.removeAll()
@@ -1550,7 +1550,7 @@ final class SpeechManager: NSObject, ObservableObject {
 
     private func startBargeListening() {
         // Beside a route or video the other app's voice would cut every answer off
-        guard bargeInEnabled, !meetingMode, !AudioSessionManager.shared.beside, bargeRequest == nil, listenMode == nil else { return }
+        guard bargeInEnabled, !meetingMode, !AudioSessionManager.shared.beside, !AudioSessionManager.shared.quiet, bargeRequest == nil, listenMode == nil else { return }
         guard let recognizer = speechRecognizer, recognizer.isAvailable else { return }
         do { try ensureEngineRunning() } catch { return }
 

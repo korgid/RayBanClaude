@@ -162,6 +162,15 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - The last words of an answer heard in the first 2 s of the listening afterwards are taken off (`withoutEnding`), not after a question. The waiting time goes on.
 - Checks: `ios/Checks/OwnVoice/main.swift` with this very case. Not tested on the iPhone yet.
 
+## Reading aide "독서시작" (branch `claude/reading-aide`, 2026-12-31)
+- The user's wish: "독서시작" = every 5 minutes one or two pictures of the book with the glasses; difficult words and sentences are explained aloud for a middle school pupil. Level, interval, number of pictures and the model are in Settings → 독서. "독서종료", "그만", the banner, the menu or Siri end it.
+- This app analyses the pictures through the API: no way without hands was found to give a photo to the Claude app and get the answer back. Default is the careful model (`claude-sonnet-5-6`, about 0.4 dollars an hour, estimate), switch to Haiku. The monthly limit counts.
+- `ReadingPlanner.swift` (commands, prompt, parsing, where the book is, when the next round is due, when it ends; checks in `ios/Checks/Reading`), `ReadingPhoto.swift` (Vision finds the text lines, the book is cut out and enlarged), the flow in `SessionViewModel.swift` under "Reading aide".
+- Between two rounds the app holds no microphone and no phone link: `AudioSessionManager.enterQuiet()` = playback that mixes with others, plus a silent sound so that iOS keeps the app running while locked. A call, a route or the Claude app pauses the reading; it goes on when the sound is given back or this app is in front.
+- Legibility is the open question. The user has presbyopia and cannot hold the book closer (never tell them to). On their pictures from the glasses (shrunk to 1512×2016 by the upload) an OCR program got 35-41 % of the letters right, at the 1440×1080 of a stream photo 9-31 % depending on the preparation, on a close iPhone picture 85 %; from a close picture made smaller, 300 dots per line of print were still enough (83 %), the glasses have about 230 there. These figures compare pictures, they say nothing about Claude.
+- So `RayBanManager.captureSharpPhotos` tries the DAT SDK's experimental `Camera.photo` in full resolution first (as Meta's BirdSpotter does: the stream wakes the camera, then steps aside) and falls back to the stream photo for the rest of the reading. The conversation shows size and seconds. Unknown: whether it works with these glasses, how long it takes without the Wi-Fi entries (Meta: minutes over Bluetooth LE before 1.2.0), and with a locked iPhone.
+- Not compiled on a Mac (no install file before the user asks), not tested on the iPhone, no real model answer yet.
+
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.
 - Camera only on request – no continuous filming; a photo only when the question needs one.

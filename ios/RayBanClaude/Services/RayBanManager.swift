@@ -280,6 +280,94 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         return photo
     }
 
+    // MARK: - Sharp pictures (small print)
+
+    /// Pictures in the camera's full resolution, for the print of a book. A photo out of the video stream has only
+    /// 1440×1080 dots for the whole room. Meta's standalone photo is experimental: the stream wakes the camera, the photo
+    /// function starts, then the stream has to stop, because both want the camera (as in Meta's BirdSpotter example).
+    /// - Parameter onShot: a picture has arrived
+    /// - Returns: empty when the glasses do not deliver such a picture in time – then `capturePhoto()` is the way
+    func captureSharpPhotos(_ count: Int, pause: UInt64, onShot: () -> Void) async -> [Data] {
+        guard isArmed, !takingSharp else { return [] }
+        if !isRunning {
+            guard await bringUpCamera() else {
+                scheduleIdleStop()
+                return []
+            }
+            try? await Task.sleep(nanoseconds: exposureSettleDelay)
+        }
+        idleStopTask?.cancel()
+        guard let cam = camera else { return [] }
+        takingSharp = true
+        defer {
+            takingSharp = false
+            // The stream is down: the next photo starts the camera anew. Nothing to do if it was released meanwhile
+            if camera === cam {
+                cam.photo.stop()
+                if keepsSession { stopCamera(status: restingStatus) } else { teardown(status: .standby) }
+            }
+        }
+        sharpState = .stopped
+        cam.photo.statePublisher.listen { [weak self] state in
+            Task { @MainActor [weak self] in
+                guard let self, self.camera === cam else { return }
+                self.sharpState = state
+            }
+        }.store(in: streamTokens)
+        cam.photo.photoDataPublisher.listen { [weak self] capture in
+            let data = capture.imageData
+            Task { @MainActor [weak self] in
+                guard let self, self.camera === cam else { return }
+                self.sharpPhoto = data
+            }
+        }.store(in: streamTokens)
+        cam.photo.errorPublisher.listen { [weak self] error in
+            print("[Glasses] Sharp photo failed: \(error)")
+            Task { @MainActor [weak self] in
+                guard let self, self.camera === cam else { return }
+                self.sharpFailed = true
+            }
+        }.store(in: streamTokens)
+        sharpFailed = false
+        cam.photo.start()
+        guard await waitForSharp(cam, timeout: sharpStartTimeout, until: { self.sharpState == .started }) else { return [] }
+        cam.stream.stop()
+        guard await waitForSharp(cam, timeout: sharpStartTimeout, until: { cam.stream.state == .stopped }) else { return [] }
+
+        var shots: [Data] = []
+        while shots.count < count {
+            if !shots.isEmpty { try? await Task.sleep(nanoseconds: pause) }
+            sharpPhoto = nil
+            sharpFailed = false
+            guard camera === cam else { break }
+            cam.photo.capturePhoto(resolution: .full, quality: .high)
+            guard await waitForSharp(cam, timeout: sharpTransferTimeout, until: { self.sharpPhoto != nil }), let shot = sharpPhoto,
+                  !Self.isNearlyBlack(shot) else { break }
+            shots.append(shot)
+            onShot()
+        }
+        sharpPhoto = nil
+        return shots
+    }
+
+    private var takingSharp = false
+    private var sharpState = PhotoState.stopped
+    private var sharpPhoto: Data?
+    private var sharpFailed = false
+    private let sharpStartTimeout: TimeInterval = 6
+    /// Over Wi-Fi about a second; over a slow Bluetooth link it could take minutes, which nobody holds a book still for
+    private let sharpTransferTimeout: TimeInterval = 20
+
+    private func waitForSharp(_ cam: Camera, timeout: TimeInterval, until done: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if done() { return true }
+            guard camera === cam, !sharpFailed else { return false }
+            try? await Task.sleep(nanoseconds: pollInterval)
+        }
+        return done()
+    }
+
     /// True if the JPEG is (almost) completely black. Undecodable data counts as not black.
     private static func isNearlyBlack(_ data: Data) -> Bool {
         guard let cgImage = UIImage(data: data)?.cgImage else { return false }
@@ -630,6 +718,11 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     }
 
     private func handle(state: StreamState) {
+        // Stopped by the app itself, to make room for a sharp picture
+        if takingSharp, state == .stopping || state == .stopped {
+            isRunning = false
+            return
+        }
         switch state {
         case .streaming:
             isRunning = true

@@ -32,9 +32,42 @@ final class AudioSessionManager {
     /// Takes effect with the next `configureForVoiceChat()`.
     var meetingMic = false
 
+    /// Reading aide between two explanations: the app only speaks. No microphone and no phone link, so music, the touchpad
+    /// and "Hey Meta" work as usual. A silent sound keeps the app running while the iPhone is locked.
+    private(set) var quiet = false
+    private var silence: AVAudioPlayer?
+
+    func enterQuiet() {
+        // The microphone's session is given back first: that also lets interrupted music go on
+        if !quiet { deactivate() }
+        quiet = true
+        try? configureForVoiceChat()
+    }
+
+    /// The microphone is wanted again (or everything is let go)
+    func leaveQuiet() {
+        quiet = false
+        silence?.stop()
+        silence = nil
+    }
+
+    private func configureQuiet(_ session: AVAudioSession) throws {
+        if session.category != .playback || !session.categoryOptions.contains(.mixWithOthers) {
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        }
+        try session.setActive(true)
+        sessionActive = true
+        interrupted = false
+        guard silence?.isPlaying != true else { return }
+        silence = try AVAudioPlayer(data: Chime.silence)
+        silence?.numberOfLoops = -1
+        silence?.play()
+    }
+
     /// Voice chat with Bluetooth microphone (glasses). Idempotent: changes nothing if already suitable.
     func configureForVoiceChat() throws {
         let session = AVAudioSession.sharedInstance()
+        if quiet { return try configureQuiet(session) }
         // `.voiceChat` filters out everything but a near voice – wrong for a room, so the meeting uses `.default`
         let mode: AVAudioSession.Mode = usesOwnMic ? .default : .voiceChat
         let wanted = meetingMic ? meetingOptions : beside ? besideOptions : options
@@ -61,6 +94,7 @@ final class AudioSessionManager {
     /// With a car connected the car comes first. The user can choose the glasses or the other device (`choose`).
     /// With Bluetooth voice connections (HFP), the speaker automatically follows the microphone.
     func routeToBluetoothMicIfAvailable() {
+        guard !quiet else { return } // nothing listens
         let session = AVAudioSession.sharedInstance()
         guard let inputs = session.availableInputs else { return }
         let current = session.currentRoute.inputs.first
@@ -126,7 +160,7 @@ final class AudioSessionManager {
 
     @discardableResult
     func choose(_ wanted: ListeningPlace) -> SwitchResult {
-        guard sessionActive, !interrupted, !usesOwnMic else {
+        guard sessionActive, !interrupted, !usesOwnMic, !quiet else {
             store(wanted)
             return meetingMic ? .afterMeeting : .stored
         }
@@ -160,7 +194,7 @@ final class AudioSessionManager {
     private static let settleStep: UInt64 = 40_000_000 // short: the listening tone waits for this
 
     private var isOnTarget: Bool {
-        if usesOwnMic { return true }
+        if usesOwnMic || quiet { return true }
         let session = AVAudioSession.sharedInstance()
         let current = session.currentRoute.inputs.first
         let target = ListeningPlanner.target(available: (session.availableInputs ?? []).map(device), current: current.map(device), place: place)
@@ -231,7 +265,7 @@ final class AudioSessionManager {
     func foreignRouteNote() -> String? {
         let session = AVAudioSession.sharedInstance()
         let route = session.currentRoute
-        if usesOwnMic { return nil } // the iPhone microphone is wanted there
+        if usesOwnMic || quiet { return nil } // the iPhone microphone is wanted there
         if route.inputs.contains(where: isGlasses) { return nil }
         if let other = route.inputs.first(where: { device($0).kind.isOther }), (session.availableInputs ?? []).contains(where: isGlasses) {
             return tr("Sound is on \(other.portName). Say “listen on the glasses” to switch.",
@@ -289,6 +323,7 @@ final class AudioSessionManager {
     func deactivate(resumeOthers: Bool = true) {
         sessionActive = false
         beside = false
+        leaveQuiet()
         try? AVAudioSession.sharedInstance().setActive(false, options: resumeOthers ? .notifyOthersOnDeactivation : [])
     }
 
@@ -325,7 +360,7 @@ final class AudioSessionManager {
         case .ended:
             let optionsRaw = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             // A meeting goes on in any case: the other app is done, and nobody would switch the listening on again
-            if meetingMic || AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume) {
+            if meetingMic || quiet || AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume) {
                 // Only if the app still holds the audio. After a call it used to be switched on again although the
                 // conversation was over – the car then showed a phone call that did not exist
                 if sessionActive { try? configureForVoiceChat() }

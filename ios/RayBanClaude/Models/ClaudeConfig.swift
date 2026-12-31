@@ -92,6 +92,12 @@ struct ClaudeConfig: Codable, Equatable {
     var listenWait: TimeInterval = ListeningWait.standard
     /// Go on listening also after a route or YouTube was started (iPhone microphone, beside the other app's sound)
     var listenBeside: Bool = true
+    /// Reading aide: whose words the explanations use, minutes from one round to the next, pictures in one round
+    var readingLevel: ReadingLevel = .standard
+    var readingMinutes: Int = ReadingPlanner.standardMinutes
+    var readingPhotos: Int = ReadingPlanner.standardPhotos
+    /// The more careful model reads the pages; off = the cheapest one
+    var readingCareful: Bool = true
     /// Cost guard: this month's limit in USD. Starts at 50 every month; the user can raise it by voice in
     /// steps of 10 up to 80 (see CostTracker) – it is not edited in Settings.
     var monthlyBudgetUSD: Double = CostTracker.baseLimitUSD
@@ -151,6 +157,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
+        case readingLevel, readingMinutes, readingPhotos, readingCareful
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -333,6 +340,10 @@ extension ClaudeConfig {
         ownName = storedOwn ?? defaults.ownName
         formerTalkShortcut = try c.decodeIfPresent(String.self, forKey: .formerTalkShortcut) ?? defaults.formerTalkShortcut
         formerOwnName = try c.decodeIfPresent(String.self, forKey: .formerOwnName) ?? defaults.formerOwnName
+        readingLevel = (try? c.decodeIfPresent(ReadingLevel.self, forKey: .readingLevel)) ?? defaults.readingLevel
+        readingMinutes = ReadingPlanner.offeredMinutes(try c.decodeIfPresent(Int.self, forKey: .readingMinutes))
+        readingPhotos = ReadingPlanner.offeredPhotos(try c.decodeIfPresent(Int.self, forKey: .readingPhotos))
+        readingCareful = try c.decodeIfPresent(Bool.self, forKey: .readingCareful) ?? defaults.readingCareful
         lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes
         darkFromMinutes = try c.decodeIfPresent(Int.self, forKey: .darkFromMinutes) ?? defaults.darkFromMinutes
     }

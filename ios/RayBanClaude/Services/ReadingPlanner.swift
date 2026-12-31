@@ -381,9 +381,15 @@ enum ReadingPlanner {
     static func asksToGoOn(_ text: String) -> Bool {
         matches(compact(text), "^(민자야)?(책)?(계속|이어서|마저)(읽어|읽어줘|해|해줘|하자|들려줘)?(요)?$")
     }
+    /// "페이지 사진", "사진 보여 줘": the last picture of the book, to see whether the whole page is on it
+    /// (examples: 페이지사진 and 찍은사진보여줘, https://regex101.com)
+    static func asksToShowPicture(_ text: String) -> Bool {
+        matches(compact(text), "^(민자야)?((방금|아까|마지막)?(찍은)?(페이지|쪽|책)?사진)(을|좀)?(보여|보여줘|보여줄래|보기|볼래|보자|확인|확인해|확인해줘|띄워줘)(요)?$|^(민자야)?(방금|마지막)?(찍은)?(페이지|쪽|책)사진$")
+    }
+
     /// "페이지 분석해 줘", "다시 찍어 줘", "다음 페이지" (examples: 페이지분석해줘 and 다음페이지, https://regex101.com)
     static func asksToPhotograph(_ text: String) -> Bool {
-        matches(compact(text), "^(민자야)?(이)?((페이지|쪽|책)(를|을)?(다시)?(분석|분석해|분석해줘|찍어|찍어줘|촬영해줘)|다시(찍어|찍어줘|촬영해|촬영해줘|분석해줘)|다음(페이지|쪽|장)(으로|읽어줘|찍어줘|넘어가|넘어가자)?|(책장|페이지|책)?(을|를)?넘겼어)(요)?$")
+        matches(compact(text), "^(민자야)?(이)?((페이지|쪽|책)(사진)?(를|을)?(다시)?(분석|분석해|분석해줘|찍어|찍어줘|촬영해줘)|다시(찍어|찍어줘|촬영해|촬영해줘|분석해줘)|다음(페이지|쪽|장)(으로|읽어줘|찍어줘|넘어가|넘어가자)?|(책장|페이지|책)?(을|를)?넘겼어)(요)?$")
     }
 
     /// Answer to "다시 읽을까요?": true = read on, false = wait, nil = something else was said
@@ -689,8 +695,6 @@ enum ReadingPlanner {
     static func aloudInstructions(level: ReadingLevel, notes: ReadingNotes = .between, gist: Bool = false, fields: Set<ReadingField> = Set(ReadingField.allCases)) -> String {
         let bare = notes == .none ? "\n- This time without explanations: never write a W, S, L, K, E, G or Q line, and write every sentence exactly as printed, also a broken one." : ""
         let says = gist && notes != .none
-        // Explained at once = the footnote at once; otherwise the text of the page is not interrupted
-        let footnotes = notes == .between ? "directly after the T line that carries its number (behind the explanations of that T line)" : "after the last T line of their page"
         return """
         You are the eyes of someone who cannot read small print well. You get one or more photos of their own open book, taken by \
         their glasses. Write out the running text of the pages, so that it can be read aloud to them, and help \(level.reader) \
@@ -698,12 +702,12 @@ enum ReadingPlanner {
 
         Answer line by line in reading order (left page, then right page), nothing else, no numbering and no Markdown:
         N|118|119: always the very first line, the page numbers printed on the left and the right page, ? for one that you cannot see; N|118 when only one page is open
-        C|left, C|right or C|both: right behind it, only when the running text of that page goes on below the lower edge and no photo shows its end
+        C|left|bottom: right behind it, only when running text of a page is missing on every photo. First the page (left, right or both), then where it \
+        is missing: bottom, top, left, right (it goes on beyond that edge of the photo) or covered (a hand or an object lies on the text); several with commas
         P|left or P|right, a line of its own before the first text of each page when two pages are open
         T|text of the book: one or two whole sentences, the very first T line just one
         BT|the same, for the first sentences of a new paragraph; a paragraph that began on the page before starts with T
         HT|a heading, a line of its own
-        F|1|a footnote, with its number or mark in front
         V|only for a page without running text: one short Korean sentence ending in ~요 that says what is there, 빈 쪽이에요. for an empty one
         \(explanationLines(fields))
         (these explain the T line directly before them)
@@ -713,11 +717,14 @@ enum ReadingPlanner {
         - Word for word as printed: no summary, no modernizing, no comment. The only exception is a broken sentence, see E: there the T line has \
         the corrected sentence and the E line behind it the printed one. Printed lines are joined; a word divided \
         at the end of a line is written as one word. A sentence that goes on across the two pages is written as one, on the left page.
-        - A page that is cut off at the lower edge (C line): write what can be seen, also the beginning of its last sentence, and never join \
+        - Before you begin, go around both pages: are the first and the last line of the running text there, and the beginning and the end of \
+        the lines? If not, a C line. No C line for a missing margin, page number, running title or footnote, and none for the fold.
+        - A page that is cut off (C line): write what can be seen, also the beginning of its last sentence, and never join \
         it to the other page as if nothing were missing.
         - Leave out page numbers, running titles and the little footnote numbers inside the text. A chapter heading is an HT line of its own. \
         So is a short heading printed in the margin; it comes directly before the paragraph it stands beside.
-        - Footnotes are read, too, word for word, one F line each, \(footnotes).
+        - Leave out the footnotes: the smaller print at the foot of a page, below a short rule, beginning with a number or a mark. They may \
+        help you to explain, but they are not read.
         - Several photos usually show the same pages: use them together, a letter blurred on one may be clear on another, and write every page once.
         - Completeness counts: the listener wants every sentence of both pages, from the first line to the last. Go through the page line \
         by line and leave no line out because it is small, blurred, slanted or in a shadow.
@@ -920,10 +927,21 @@ enum ReadingPlanner {
 
     /// Text of the book reaches the lower edge of the picture: the page goes on where nobody sees it. A page that ends
     /// on the picture has its margin there
-    static func runsOut(lines: [CGRect], area: CGRect) -> Bool {
-        lines.contains { $0.maxY >= lowerEdge && $0.width >= shortestLine && $0.intersects(area) }
+    ///
+    /// The same at the other edges (user, 2027-01-01: "아래만 신경쓰지말고"). Beside the book one line is not enough: that may be the
+    /// title at the foot of the page, but lines of text are cut off together
+    static func cutEdges(lines: [CGRect], area: CGRect) -> Set<ReadingEdge> {
+        let inside = lines.filter { $0.intersects(area) }
+        let long = inside.filter { $0.width >= shortestLine }
+        var edges: Set<ReadingEdge> = []
+        if long.contains(where: { $0.maxY >= 1 - edge }) { edges.insert(.bottom) }
+        if long.contains(where: { $0.minY <= edge }) { edges.insert(.top) }
+        if inside.filter({ $0.minX <= edge }).count >= cutLines { edges.insert(.left) }
+        if inside.filter({ $0.maxX >= 1 - edge }).count >= cutLines { edges.insert(.right) }
+        return edges
     }
-    private static let lowerEdge = 0.985
+    private static let edge = 0.015
+    private static let cutLines = 3
     private static let shortestLine = 0.04
 
     /// The fold between two open pages. The paper bends away there, so the ends of the lines are only a few dots wide; sent once
@@ -1155,8 +1173,10 @@ struct PageReader {
     /// The page numbers, known before the first sentence
     private(set) var numbers: [Int] = []
     var trouble: ReadingTrouble? { isBlurred ? .blurred : ReadingTrouble.named(in: everything) }
-    /// Pages whose lower end no picture shows
+    /// Pages with text that no picture shows
     private(set) var cutPages: [ReadingPlace.Page] = []
+    /// … and where it is missing
+    private(set) var cutEdges: Set<ReadingEdge> = []
     /// … and nothing was read because of it
     private(set) var isCut = false
     private let refusesCut: Bool
@@ -1262,12 +1282,18 @@ struct PageReader {
         }
         let parts = line.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
         if parts.count == 2, parts[0].uppercased() == "C" {
-            let side = parts[1].lowercased()
-            cutPages = side.hasPrefix("left") ? [.left] : side.hasPrefix("right") ? [.right] : side.hasPrefix("both") ? [.left, .right] : []
+            let cut = parts[1].lowercased().split(separator: "|", maxSplits: 1).map(String.init)
+            let side = cut.first ?? ""
+            let pages: [ReadingPlace.Page] = side.hasPrefix("left") ? [.left] : side.hasPrefix("right") ? [.right] : side.hasPrefix("both") ? [.left, .right] : []
+            guard !pages.isEmpty else { return [] }
+            cutPages += pages.filter { !cutPages.contains($0) }
+            let edges = ReadingEdge.allCases.filter { cut.count > 1 && cut[1].contains($0.rawValue) }
+            cutEdges.formUnion(edges.isEmpty ? [.bottom] : edges)
             isCut = refusesCut && pieces == 0 && !cutPages.isEmpty
             return []
         }
-        if parts.count == 2, parts[0].uppercased() == "F" { return footnote(parts[1]) }
+        // A footnote after all: not read (user, 2027-01-01)
+        if parts.count == 2, parts[0].uppercased() == "F" { return [] }
         if parts.count == 2, parts[0].uppercased() == "V", !parts[1].isEmpty {
             // Not a sentence of the book: neither compared nor counted
             pieces += 1
@@ -1307,23 +1333,6 @@ struct PageReader {
         pieces += found.count
         defer { turnsPage = false }
         return turnsPage ? [.nextPage] + found : found
-    }
-
-    /// "1|아라곤 왕국의 …". Its sentences are not counted, and the text goes on behind it as if it were not there
-    private mutating func footnote(_ line: String) -> [ReadingPiece] {
-        let parts = line.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
-        let text = Self.withoutMarks(parts.last ?? "")
-        guard !ReadingPlanner.compact(text).isEmpty else { return [] }
-        gaps += line.components(separatedBy: ReadingPlanner.unreadMark).count - 1
-        letters += ReadingPlanner.compact(text).count
-        let number = parts.count == 2 ? Int(parts[0].filter(\.isNumber)) : nil
-        let title = number.map { "각주 \($0)번. " } ?? "각주예요. "
-        let sentences = ReadingPlanner.sentences(text).filter { !known.contains(ReadingPlanner.compact($0)) }
-        guard !sentences.isEmpty else { return [] }
-        let found = Self.joined(sentences).enumerated().map { ReadingPiece.text(($0.offset == 0 ? title : "") + $0.element, opens: $0.offset == 0) }
-        pieces += found.count
-        defer { turnsPage = false }
-        return (turnsPage ? [.nextPage] : []) + found
     }
 
     /// Every printed sentence counts, also one that is not read out

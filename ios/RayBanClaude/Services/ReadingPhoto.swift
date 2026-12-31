@@ -9,13 +9,23 @@ enum ReadingPhoto {
         let page: Data
         /// The fold between the pages once more, stretched; empty for a single page or a coarse picture
         let fold: [Data]
-        /// The text goes on below the lower edge of the picture
-        var isCutOff = false
+        /// The text goes on beyond these edges of the picture
+        var cutEdges: Set<ReadingEdge> = []
     }
 
     static func prepared(_ data: Data, evensLight: Bool) async -> Prepared {
         await Task.detached(priority: .userInitiated) { prepare(data, evensLight) }.value
     }
+
+    /// The whole picture, small enough for the conversation and large enough to see where the page ends
+    static func shown(_ data: Data) async -> Data? {
+        await Task.detached(priority: .userInitiated) {
+            guard let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
+            let scale = min(shownEdge / max(image.size.width, image.size.height), 1)
+            return drawn(image, CGRect(x: 0, y: 0, width: 1, height: 1), size: CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded()))
+        }.value
+    }
+    private static let shownEdge: CGFloat = 1600
 
     /// For the line in the conversation: how large the picture came
     static func size(_ data: Data) -> String {
@@ -42,7 +52,7 @@ enum ReadingPhoto {
         let folds = found != nil && image.size.width * image.size.height >= foldPixels
             ? ReadingPlanner.foldParts(lines: lines, area: area, aspect: image.size.width / image.size.height) : []
         return Prepared(page: page, fold: folds.map { cut($0, ReadingPlanner.foldSize) },
-                        isCutOff: found != nil && ReadingPlanner.runsOut(lines: lines, area: area))
+                        cutEdges: found == nil ? [] : ReadingPlanner.cutEdges(lines: lines, area: area))
     }
 
     /// - Parameter part: of the picture, from 0 to 1; it fills the canvas, stretched if the shapes differ

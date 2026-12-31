@@ -286,6 +286,24 @@ enum KoreanReading {
         return replace(#"^[\s.,]+|[\s,]+$"#, in: out) { _ in "" }
     }
 
+    /// What the app's own voice says, and whether that is Korean; nil = nothing it can say (another language).
+    /// A footnote like "루카 리날디(Luca Rinaldi)" has more foreign letters than Korean ones: it was refused, and the iPhone's
+    /// voice suddenly said it in the middle of a book (user, 2027-01-01). Now it goes without the original in the brackets
+    static func sayable(_ text: String) -> (words: String, isKorean: Bool)? {
+        let reading = spoken(text)
+        if isKorean(reading) { return (reading, true) }
+        if isEnglish(text) { return (text, false) }
+        // "(Luca Rinaldi)", "[Discorsi]"
+        let bare = replace(#"\s?[(\[][^()\[\]가-힣]*[A-Za-zÀ-ɏ][^()\[\]가-힣]*[)\]]"#, in: text) { _ in "" }
+        let plain = bare.folding(options: .diacriticInsensitive, locale: Locale(identifier: "en"))
+        let foreign = plain.unicodeScalars.filter { CharacterSet.letters.contains($0) && !(0xAC00...0xD7A3).contains($0.value) && !(0x1100...0x11FF).contains($0.value) }
+        guard foreign.allSatisfy(\.isASCII) else { return nil }
+        let rest = spoken(bare)
+        if rest.unicodeScalars.contains(where: { (0xAC00...0xD7A3).contains($0.value) }) { return (rest, true) }
+        // "Niccolò"
+        return isEnglish(plain) ? (plain, false) : nil
+    }
+
     /// Something that can be said: at least one Korean syllable (another language stays with the iPhone's voice)
     static func isKorean(_ text: String) -> Bool {
         let letters = text.unicodeScalars.filter { CharacterSet.letters.contains($0) }

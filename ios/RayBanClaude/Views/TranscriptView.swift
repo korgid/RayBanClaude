@@ -97,6 +97,13 @@ struct MessageRow: View {
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
+                if let picture = message.picture.flatMap(UIImage.init(data:)) {
+                    Image(uiImage: picture)
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .accessibilityLabel(tr("Picture of the book", "책 사진"))
+                }
                 ForEach(message.attachments) { attachment in
                     AttachmentView(attachment: attachment, request: fileRequest(attachment.path))
                 }

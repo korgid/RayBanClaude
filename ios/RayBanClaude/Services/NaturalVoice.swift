@@ -58,12 +58,10 @@ final class NaturalVoiceEngine {
     /// nil: there is nothing to say in it, or the voice gave no sound
     /// - Parameter rest: the longest silence within it and the one behind it; nil = as the voice makes them
     func speak(_ text: String, speed: Float, rest: TimeInterval? = nil) -> SpokenSound? {
-        let reading = KoreanReading.spoken(text)
         // An English sentence in between is said in English by the same voice; other languages are not
-        let isKorean = KoreanReading.isKorean(reading)
-        guard isKorean || KoreanReading.isEnglish(text) else { return nil }
+        guard let (reading, isKorean) = KoreanReading.sayable(text) else { return nil }
         // Cut at a comma: with the comma the voice stays up, without it the model ends the sentence there
-        let spoken = isKorean ? reading + (KoreanReading.goesOn(text) ? "," : "") : text
+        let spoken = isKorean ? reading + (KoreanReading.goesOn(text) ? "," : "") : reading
         var config = SherpaOnnxGenerationConfig()
         config.sid = Self.voice
         config.num_steps = Self.steps
@@ -188,7 +186,8 @@ final class NaturalVoiceEngine {
     }
 }
 
-/// Makes sentences into sound in the background, one after the other. Without its files, without enough memory or
+/// Makes sentences into sound in the background, one after the other; what has to be heard now goes before what is only made
+/// ahead. Without its files, without enough memory or
 /// after a failure it answers nil, and the iPhone's own voice speaks instead.
 final class NaturalVoice: @unchecked Sendable {
     final class Job: @unchecked Sendable {
@@ -196,6 +195,11 @@ final class NaturalVoice: @unchecked Sendable {
         private var over = false
         func cancel() { lock.lock(); over = true; lock.unlock() }
         var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return over }
+        private var early: Bool
+        fileprivate init(ahead: Bool) { early = ahead }
+        /// Made ahead, and now its turn has come
+        func hurry() { lock.lock(); early = false; lock.unlock() }
+        fileprivate var isAhead: Bool { lock.lock(); defer { lock.unlock() }; return early }
     }
 
     private let folder: String
@@ -212,6 +216,7 @@ final class NaturalVoice: @unchecked Sendable {
     private var report: (sound: TimeInterval, work: TimeInterval)?
     private var stays = false
     private var problem = ""
+    private var waiting: [(job: Job, run: () -> Void)] = []
 
     /// While a book is read the voice is not given back in the pauses: afterwards there may be too little memory for it, and
     /// the iPhone's voice would suddenly read on (user, 2026-12-31)
@@ -283,11 +288,14 @@ final class NaturalVoice: @unchecked Sendable {
     }
 
     /// `done` runs on the main thread, with a WAV or nil; for a cancelled job it never runs
-    /// - Parameter pause: silence in front of it
+    /// - Parameters:
+    ///   - pause: silence in front of it
+    ///   - ahead: not needed yet; everything that is needed goes first (`Job.hurry`)
     @discardableResult
-    func make(_ text: String, speed: Float, rest: TimeInterval? = nil, pause: TimeInterval = 0, done: @escaping (Data?) -> Void) -> Job {
-        let job = Job()
-        work.async { [self] in
+    func make(_ text: String, speed: Float, rest: TimeInterval? = nil, pause: TimeInterval = 0, ahead: Bool = false, done: @escaping (Data?) -> Void) -> Job {
+        let job = Job(ahead: ahead)
+        lock.lock()
+        waiting.append((job, { [self] in
             guard !job.isCancelled else { return }
             let start = Date()
             let sound = loaded().flatMap { engine in proven ? engine.speak(text, speed: speed, rest: rest) : risky { engine.speak(text, speed: speed, rest: rest) } }
@@ -297,12 +305,24 @@ final class NaturalVoice: @unchecked Sendable {
             }
             let taken = Date().timeIntervalSince(start)
             if sound != nil { note(problem: "") } // an old reason must not explain a later failure
+            else if engine != nil { note(problem: "읽지 못한 글: \(text.prefix(Self.shownLetters))") }
             if let sound { note(sound: Double(sound.samples.count) / Double(sound.rate), work: taken) }
             let wave = sound.map { NaturalVoiceEngine.wave(NaturalVoiceEngine.delayed($0, by: pause)) }
             releaseLater()
             DispatchQueue.main.async { if !job.isCancelled { done(wave) } }
-        }
+        }))
+        lock.unlock()
+        work.async { [self] in next()?() }
         return job
+    }
+    private static let shownLetters = 20
+
+    private func next() -> (() -> Void)? {
+        lock.lock()
+        defer { lock.unlock() }
+        waiting.removeAll { $0.job.isCancelled }
+        guard !waiting.isEmpty else { return nil }
+        return waiting.remove(at: waiting.firstIndex { !$0.job.isAhead } ?? 0).run
     }
 
     /// The iPhone is short of memory: give it back, unless enough is left

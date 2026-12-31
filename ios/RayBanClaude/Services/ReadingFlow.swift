@@ -69,7 +69,7 @@ struct ReadingPages: Equatable {
 
 /// Why nothing could be read on a picture; every reason has its own advice. Never "closer": the user cannot hold the book closer
 enum ReadingTrouble: String, CaseIterable {
-    case noBook = "NOBOOK", dark = "DARK", covered = "COVERED", cutOff = "CUT", bottomCut = "BOTTOM", blurred = "BLURRED"
+    case noBook = "NOBOOK", dark = "DARK", covered = "COVERED", cutOff = "CUT", blurred = "BLURRED"
 
     /// "UNREADABLE|DARK"
     static func named(in answer: String) -> ReadingTrouble? {
@@ -84,7 +84,6 @@ enum ReadingTrouble: String, CaseIterable {
         case .dark: return "너무 어두워서 다시 찍어야 해요. 불을 밝혀 주세요."
         case .covered: return "글이 가려져서 다시 찍어야 해요. 책 위의 손을 잠깐 치워 주세요."
         case .cutOff: return "책이 사진 밖으로 잘려서 다시 찍어야 해요. 책 가운데를 봐 주세요."
-        case .bottomCut: return "책 아래쪽이 잘렸어요. 다시 찍어야 해요. 고개를 조금만 숙여 주세요."
         case .blurred: return "사진이 흐려서 다시 찍어야 해요. 잠깐 움직이지 말아 주세요."
         }
     }
@@ -95,9 +94,53 @@ enum ReadingTrouble: String, CaseIterable {
         case .dark: return "It is too dark, I have to take it again. Please switch a light on."
         case .covered: return "The text is covered, I have to take it again. Please move your hand away for a moment."
         case .cutOff: return "The book is cut off, I have to take it again. Please look at the middle of the book."
-        case .bottomCut: return "The lower end of the book is cut off, I have to take it again. Please bend your head a little."
         case .blurred: return "The picture is blurred, I have to take it again. Please hold still for a moment."
         }
+    }
+}
+
+/// Where text of the page is missing on the picture (user, 2027-01-01: the whole page, not only its lower end)
+enum ReadingEdge: String, CaseIterable {
+    case bottom, top, left, right, covered
+
+    private var name: String {
+        switch self {
+        case .bottom: return "아래쪽"
+        case .top: return "위쪽"
+        case .left: return "왼쪽"
+        case .right: return "오른쪽"
+        case .covered: return "손에 가린 곳"
+        }
+    }
+
+    private static func sorted(_ edges: Set<ReadingEdge>) -> [ReadingEdge] { allCases.filter(edges.contains) }
+
+    /// What helps. Never "closer". Cut off on both sides, only farther away helps
+    static func advice(_ edges: Set<ReadingEdge>) -> String {
+        let far = edges.isSuperset(of: [.bottom, .top]) || edges.isSuperset(of: [.left, .right])
+        let hand = edges.contains(.covered) ? "글 위의 손가락을 조금 비켜 주세요." : nil
+        let turn = far ? "책을 조금 멀리 들어 주세요." : sorted(edges).compactMap { edge -> String? in
+            switch edge {
+            case .bottom: return "고개를 조금 숙여 주세요."
+            case .top: return "고개를 조금 들어 주세요."
+            case .left: return "고개를 왼쪽으로 조금 돌려 주세요."
+            case .right: return "고개를 오른쪽으로 조금 돌려 주세요."
+            case .covered: return nil
+            }
+        }.joined(separator: " ")
+        return [turn, hand].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// "책 아래쪽이 잘렸어요. 다시 찍어야 해요. …"
+    static func again(_ edges: Set<ReadingEdge>) -> String {
+        let cut = sorted(edges).filter { $0 != .covered }.map(\.name)
+        let what = cut.isEmpty ? "글이 손에 가렸어요." : "책 \(cut.joined(separator: "과 "))이 잘렸어요."
+        return "\(what) 다시 찍어야 해요. \(advice(edges))"
+    }
+
+    /// Read all the same: which part was missing
+    static func missing(_ edges: Set<ReadingEdge>, side: String) -> String {
+        "\(side) \(sorted(edges).map(\.name).joined(separator: "과 "))은 사진에 없어서 보이는 데까지만 읽었어요. \(advice(edges)) “다시 찍어 줘”라고 하시면 다시 읽을게요."
     }
 }
 

@@ -76,6 +76,10 @@ do {
     check(odd.allSatisfy { text in !KoreanReading.spoken(text).contains { $0.isASCII && $0.isNumber } || text == "a1b2c3" || text == "1e5" }, "no figure is left over in odd input")
     odd.forEach { _ = KoreanReading.pieces($0) }
     check(KoreanReading.isKorean("카카오맵을 열었어요") && !KoreanReading.isKorean("Opening the map") && !KoreanReading.isKorean("123"), "another language is left to the iPhone's voice")
+    let foreignNote = KoreanReading.sayable("루카 리날디(Luca Rinaldi)는 황제 막시밀리안의 조언자(consigliere imperiale)였다.")
+    check(foreignNote?.isKorean == true && foreignNote?.words.contains("루카 리날디") == true && foreignNote?.words.contains("Rinaldi") == false, "more foreign letters than Korean ones: \(foreignNote?.words ?? "-")")
+    check(KoreanReading.sayable("대신(ministro)을 선임하는 일은 중요합니다.")?.words.contains("ministro") == true, "a word in the middle stays")
+    check(KoreanReading.sayable("Niccolò Machiavelli")?.isKorean == false && KoreanReading.sayable("Niccolò Machiavelli 著") == nil && KoreanReading.sayable("会議を始めます") == nil && KoreanReading.sayable("🙂") == nil, "names with accents, but no Chinese or Japanese")
 }
 
 print("3. Pieces: the first one is short, nothing is lost")
@@ -190,6 +194,14 @@ if arguments.count >= 4 {
     voice.make("두 번째 문장이에요.", speed: 1) { got.append($0 == nil ? "-" : "2") }
     wait(60) { got.count >= 2 }
     check(got == ["1", "2"], "in order, and a cancelled one never arrives (\(got))")
+    got = []
+    voice.make("지금 만드는 문장이에요.", speed: 1) { _ in got.append("now") }
+    voice.make("미리 만드는 첫 문장이에요.", speed: 1, ahead: true) { _ in got.append("ahead 1") }
+    let due = voice.make("미리 만드는 둘째 문장이에요.", speed: 1, ahead: true) { _ in got.append("ahead 2") }
+    voice.make("바로 말할 문장이에요.", speed: 1) { _ in got.append("due") }
+    due.hurry()
+    wait(60) { got.count >= 4 }
+    check(got.last == "ahead 1" && got.firstIndex(of: "ahead 2")! < got.firstIndex(of: "due")!, "what is due goes before what is made ahead (\(got))")
     voice.release()
     got = []
     voice.make("다시 불러와요.", speed: 1) { got.append($0 == nil ? "-" : "3") }

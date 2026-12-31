@@ -1523,7 +1523,7 @@ final class SpeechManager: NSObject, ObservableObject {
         guard speaksNaturally, ahead[key] == nil, !KoreanReading.pieces(text).isEmpty else { return }
         let entry = Ahead()
         ahead[key] = entry
-        entry.job = naturalVoice.make(text, speed: pace?.rate ?? 1, rest: pace?.rest) { wave in
+        entry.job = naturalVoice.make(text, speed: pace?.rate ?? 1, rest: pace?.rest, ahead: true) { wave in
             MainActor.assumeIsolated {
                 entry.made = true
                 entry.wave = wave
@@ -1555,6 +1555,7 @@ final class SpeechManager: NSObject, ObservableObject {
         let id = UUID()
         if !brisk, let ready = ahead.removeValue(forKey: AheadKey(text: text, pace: pace)), let job = ready.job {
             briefJobs[id] = job
+            job.hurry()
             guard !ready.made else {
                 briefMade(id, wave: ready.wave, text: text, brisk: false, pace: pace)
                 return
@@ -1620,8 +1621,9 @@ final class SpeechManager: NSObject, ObservableObject {
     private let briefPlayer = AudioDataPlayer()
     /// The iPhone's voice takes over when the app's own has not made a sentence after this long
     private static let naturalVoicePatience: TimeInterval = 5
-    /// A book is not suddenly read on by another voice because one long sentence took longer to make
-    private static let readingPatience: TimeInterval = 15
+    /// A book is not suddenly read on by another voice because one long sentence took longer to make.
+    /// At most the sentence that is just being made is in front of it (`NaturalVoice.Job.hurry`)
+    private static let readingPatience: TimeInterval = 30
     /// No notice lasts this long: whatever never reported its end must not hold up the next one
     private static let longestBrief: TimeInterval = 60
 
@@ -2003,7 +2005,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private func watchNaturalVoice(_ job: NaturalVoice.Job, pieces: [String], token: Int) {
         Task { [weak self] in
             var silent: TimeInterval = 0
-            while silent < Self.naturalVoicePatience {
+            // An answer in the middle of a book: the next sentence of the book may just be in the making
+            while silent < (self?.readsBook == true ? Self.readingPatience / 2 : Self.naturalVoicePatience) {
                 try? await Task.sleep(nanoseconds: UInt64(Self.naturalStep * 1_000_000_000))
                 guard let self, self.speakToken == token, self.naturalJob === job else { return }
                 silent = self.streamBusy || !self.naturalReady.isEmpty ? 0 : silent + Self.naturalStep

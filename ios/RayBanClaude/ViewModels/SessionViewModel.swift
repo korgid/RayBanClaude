@@ -2543,6 +2543,18 @@ final class SessionViewModel: ObservableObject {
             sayHere(tr("Here are the records. Tap one to hear it.", "독서 기록을 열었어요. 듣고 싶은 것을 누르면 돼요."))
             return true
         }
+        if !stallAnswerPending, reading != nil, ReadingPlanner.asksToShowPicture(text) {
+            heldQuestion = nil
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            // Looked at without a word: the book is being read on meanwhile
+            if let picture = lastPagePicture, let shown = await ReadingPhoto.shown(picture) {
+                transcript.append(TranscriptMessage(role: .assistant, text: tr("The last picture of the book.", "마지막으로 찍은 책 사진이에요. 새로 찍으려면 “페이지 분석”을 눌러 주세요."), picture: shown))
+            } else {
+                transcript.append(TranscriptMessage(role: .assistant, text: tr("There is no picture yet.", "아직 찍은 사진이 없어요.")))
+            }
+            if state != .idle || reading?.isPaused == true { restForReading() }
+            return true
+        }
         if !stallAnswerPending, reading != nil {
             let photographs = ReadingPlanner.asksToPhotograph(text), again = ReadingPlanner.reply(text) == .again
             if photographs || again || ReadingPlanner.asksToGoOn(text) {
@@ -2859,6 +2871,8 @@ final class SessionViewModel: ObservableObject {
         reading = nil
         dropPages()
         forgetCut()
+        lastCut = []
+        lastPagePicture = nil
         speechManager.readsBook = false
         AppNotices.clearReading()
         speechManager.dropBriefs()
@@ -2973,7 +2987,10 @@ final class SessionViewModel: ObservableObject {
         work.begin()
         defer { work.end() }
         // "촬영할게요" comes only when the camera is ready, and the shot right behind it (user, 2026-12-31)
-        let shooting = triesSharp ? tr("Taking the picture.", "촬영할게요.")
+        // The glasses look higher than the eyes: what helped the last time is said before the next page, not after it was cut off
+        // again (user's pictures of 2027-01-01: the lower half was missing on the first one of every page)
+        let hint = cutRetaken || lastCut.isEmpty ? "" : ReadingEdge.advice(lastCut) + " "
+        let shooting = triesSharp ? tr("Taking the picture.", hint + "촬영할게요.")
             : tr("Taking \(config.readingSmallPhotos) pictures.", "\(config.readingSmallPhotos)장 찍을게요.")
         if !rayBanManager.isReadyToShoot {
             speechManager.sayBriefly(tr("Waking the camera.", "안경 카메라를 켜고 있어요."))
@@ -2999,7 +3016,10 @@ final class SessionViewModel: ObservableObject {
             await closeRound(id, .noPhoto, saying: tr("The glasses took no picture. I will try again in a minute.", "안경으로 사진을 찍지 못했어요. 1분 안에 다시 찍어 볼게요."))
             return
         }
-        if let last = photos.last { lastPhoto = (last, Date()) }
+        if let last = photos.last {
+            lastPhoto = (last, Date())
+            lastPagePicture = last
+        }
         // The book may be moved again, and the seconds until the answer are not silent
         photosArrived = config.readingMode == .aloud ? Date() : nil
         speechManager.sayBriefly(config.readingMode == .aloud ? tr("I am reading the page.", "글을 읽고 있어요.")
@@ -3011,47 +3031,53 @@ final class SessionViewModel: ObservableObject {
         var fold: [Data] = []
         // Of the largest file only: blurred pictures are smaller, and every enlargement costs
         let sharpest = photos.indices.max { photos[$0].count < photos[$1].count }
-        var isCutOff = true
+        var cut = Set(ReadingEdge.allCases)
         for (index, photo) in photos.enumerated() {
             let ready = await ReadingPhoto.prepared(photo, evensLight: config.readingEvensLight)
             prepared.append(ready.page)
-            isCutOff = isCutOff && ready.isCutOff
+            cut.formIntersection(ready.cutEdges)
             if index == sharpest { fold = ready.fold }
         }
+        guard reading?.id == id else { return }
+        picturesNow = prepared
+        if !cut.isEmpty, !cutRetaken {
+            await retakeCut(id, cut)
+            return
+        }
+        // The first one shows what the second may lack
+        prepared += cutPictures
         if config.readingMode == .aloud {
-            guard reading?.id == id else { return }
-            picturesNow = prepared
-            if isCutOff, !cutRetaken {
-                await retakeCut(id)
-                return
-            }
-            // The first one shows what the second may lack
-            prepared += cutPictures
             readingWork = .analyzing
             requestPages(prepared, fold: fold, coarse: coarse, known: known, for: id)
             await readOn(id)
             return
         }
         readingWork = .analyzing
-        await explainRound(id, images: prepared + fold, photos: photos.count, folds: fold.count, coarse: coarse, known: known)
+        await explainRound(id, images: prepared + fold, photos: prepared.count, folds: fold.count, coarse: coarse, known: known)
+        forgetCut()
         // A question about it, or "독서종료", without touching anything. A locked iPhone does not let the microphone be switched on
         guard readingGoesOn(id), config.autoListen, !callWatch.inProgress, UIApplication.shared.applicationState == .active else { return }
         listenWithChime(quietly: true)
     }
 
-    /// The lower end of the page lies outside the picture (user, 2026-12-31: "그 결과 그들은 …" was never read, and the app went on as if
+    /// A part of the page lies outside the picture (user, 2026-12-31: "그 결과 그들은 …" was never read, and the app went on as if
     /// it had read everything). Said and taken once more; if that does not help, what is there is read and the rest is owned up to
-    private func retakeCut(_ id: UUID) async {
+    private func retakeCut(_ id: UUID, _ edges: Set<ReadingEdge>) async {
         readingWork = nil
+        lastCut = edges
         cutRetaken = true
         cutPictures = picturesNow
         rayBanManager.prepareForPhotos(sharp: triesSharp)
-        await closeRound(id, .unreadable, saying: tr(ReadingTrouble.bottomCut.english, ReadingTrouble.bottomCut.korean))
+        await closeRound(id, .unreadable, saying: tr("The page is not completely on the picture, I have to take it again.", ReadingEdge.again(edges)))
         if readingWaitsUntil < Date() { reading?.hurry() }
     }
     private var cutRetaken = false
     private var cutPictures: [Data] = []
     private var picturesNow: [Data] = []
+    /// What was missing the last time in this reading
+    private var lastCut: Set<ReadingEdge> = []
+    /// As the glasses sent it; "페이지 사진" shows it
+    private var lastPagePicture: Data?
     private func forgetCut() {
         cutRetaken = false
         cutPictures = []
@@ -3203,6 +3229,8 @@ final class SessionViewModel: ObservableObject {
             prepare([step])
             let next = steps.dropFirst().prefix { $0.piece != .nextPage }
             if unread.contains(.nextPage), next.count < Self.piecesAhead { speechManager.prepareToSay(askLine(.rightPage, again: false)) }
+            // Said between the text and the explanations: made before them, not behind them
+            if pageNotes == .afterPage, !piece.isNote, next.prefix(Self.piecesAhead).contains(where: { $0.piece.isNote }) { speechManager.prepareToSay(ReadingStep.announcement) }
             prepare(next)
             if pageRequest == nil, !unread.contains(.nextPage), next.reduce(0, { $0 + $1.spoken.count }) <= Self.lettersBeforePicture {
                 rayBanManager.prepareForPhotos(sharp: triesSharp)
@@ -3651,9 +3679,9 @@ final class SessionViewModel: ObservableObject {
             ReadingArchive.shared.closePart()
             forgetCut()
             if !reader.cutPages.isEmpty {
-                let side = reader.cutPages.count > 1 ? "두 쪽" : reader.cutPages.contains(.left) ? "왼쪽 쪽" : "오른쪽 쪽"
-                await sayReading(tr("The lower end of the page is not on the picture, so I read only what is there. Bend your head a little and say “take it again” to hear the rest.",
-                                    "\(side) 아래는 사진에 없어서 보이는 데까지만 읽었어요. 고개를 조금 더 숙이고 “다시 찍어 줘”라고 하시면 다시 읽을게요."))
+                let side = reader.cutPages.count > 1 ? "두 쪽의" : reader.cutPages.contains(.left) ? "왼편 쪽의" : "오른편 쪽의"
+                await sayReading(tr("A part of the page is not on the picture, so I read only what is there. Say “take it again” to hear the rest.",
+                                    ReadingEdge.missing(reader.cutEdges, side: side)))
             }
             if reader.gaps > 0 {
                 let line = tr("I left out \(reader.gaps) blurred place(s).", "흐려서 건너뛴 곳이 \(reader.gaps)군데 있어요.")
@@ -3665,7 +3693,7 @@ final class SessionViewModel: ObservableObject {
             againPages = reader.numbers
             await askReader(.readAgain, for: id)
         case .unreadable where reader.isCut:
-            await retakeCut(id)
+            await retakeCut(id, reader.cutEdges)
         case .unreadable where reader.trouble != nil:
             if reader.isBlurred { transcript.append(TranscriptMessage(role: .system, text: tr("📸 Too blurred: less than 90 % legible, so nothing was read.", "📸 사진이 흐려서 90%를 못 넘겨 읽지 않았어요."))) }
             await closeRound(id, .unreadable, saying: reader.trouble.map { tr($0.english, $0.korean) })

@@ -171,7 +171,14 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Between two rounds the app holds no microphone and no phone link: `AudioSessionManager.enterQuiet()` = playback that mixes with others, plus a silent sound so that iOS keeps the app running while locked. A call, a route or the Claude app pauses the reading; it goes on when the sound is given back or this app is in front.
 - Legibility is the open question. The user has presbyopia and cannot hold the book closer (never tell them to). On their pictures from the glasses (shrunk to 1512×2016 by the upload) an OCR program got 35-41 % of the letters right, at the 1440×1080 of a stream photo 9-31 % depending on the preparation, with the book on a stand 46 % and 38 %, on a close iPhone picture 85 %; from a close picture made smaller, 300 dots per line of print were still enough (83 %), the glasses have about 230 there. These figures compare pictures, they say nothing about Claude.
 - So `RayBanManager.captureSharpPhotos` tries the DAT SDK's experimental `Camera.photo` in full resolution first (as Meta's BirdSpotter does: the stream wakes the camera, then steps aside) and falls back to the stream photo for the rest of the reading. The conversation shows size and seconds. Unknown: whether it works with these glasses, how long it takes without the Wi-Fi entries (Meta: minutes over Bluetooth LE before 1.2.0), and with a locked iPhone.
-- Not compiled on a Mac (no install file before the user asks), not tested on the iPhone, no real model answer yet.
+- An original picture (3024×4032, book on a stand, page straightened): 83 % of the letters right, at half size 75 %, at the size of a stream photo 53 %. So full resolution decides. On the left page the last two to four letters of nearly every line vanish in the fold, even in the original.
+- Not tested on the iPhone, no real model answer yet.
+
+## "Hey Meta" said into this app (branch `claude/meta-first`, 2026-12-26)
+- Seen by the user: while this app listens, Meta AI does not hear "헤이 메타"; this app took it for a question. The glasses' microphone belongs to one side at a time, so the app must never hold it just to wait for its own name (`claude/glasses-standby` does that and is parked).
+- `MetaCall.swift` recognizes the call, also misheard, in the 20 s of listening and while an answer is spoken: no answer, no tone, microphone, camera and sound are let go at once. Probably "헤이 메타" has to be said a second time, because the glasses did not hear the first (not tested).
+- Not covered: the moment before the recognition has written both words, and the Claude app holding the microphone.
+- Checks: `ios/Checks/MetaCall/main.swift`. Not tested on the iPhone.
 
 ## Goal
 - The glasses should feel like Meta AI, but with Claude.

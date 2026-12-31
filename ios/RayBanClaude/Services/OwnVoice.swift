@@ -74,6 +74,9 @@ struct OwnVoice {
         return answer
     }
 
+    /// Is this part of what the app is saying?
+    func says(_ words: String) -> Bool { Self.occurs(Self.letters(words), in: said) }
+
     // MARK: Right after the app spoke
 
     /// Takes the end of the answer off the beginning of what was heard: "못했어요 내일 날씨는" → "내일 날씨는".

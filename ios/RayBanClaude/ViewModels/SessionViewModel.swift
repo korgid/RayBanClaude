@@ -88,7 +88,7 @@ final class SessionViewModel: ObservableObject {
         if changesStyle { settings.readingStyle = config.readingStyle }
         config = settings
         if source != activeFrameSource { activeFrameSource = source }
-        if changesStyle { changeQuietly(to: style) }
+        if changesStyle { changeQuietly(to: style, keepsHold: true) }
         if connects { Task { await connect() } }
     }
 
@@ -306,7 +306,11 @@ final class SessionViewModel: ObservableObject {
             self?.receivedActivity = true
         }
         setupMeeting()
-        AudioSessionManager.shared.onPlaceChanged = { [weak self] in self?.refreshListeningPlace() }
+        AudioSessionManager.shared.onPlaceChanged = { [weak self] in
+            self?.refreshListeningPlace()
+            self?.earsChanged()
+        }
+        AudioSessionManager.shared.onDeviceGone = { [weak self] in self?.earsGone() }
         callWatch.onChange = { [weak self] connected in self?.callChanged(connected: connected) }
         // "듣기 시작" shortcut (Action button, Back Tap, Siri)
         ShortcutBridge.shared.attach { [weak self] in self?.listenFromShortcut() }
@@ -1732,6 +1736,7 @@ final class SessionViewModel: ObservableObject {
             doWhatWaited()
             Task { await phoneActions.refreshTimers() }
             refreshListeningPlace()
+            Task { await GoogleDriveStore.shared.sync() } // what could not be sent at the end of the last reading
             places.refresh() // which area counts is known when the question comes
             phoneActions.inbox.refresh()
             if AppFeatures.offers(tool: "calendar") { phoneActions.calendar.refresh() } // new Google entries are there when the question comes
@@ -2574,14 +2579,14 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// By hand while the book is being read: written down only, the voice goes on
-    private func changeQuietly(to style: ReadingStyle) {
+    private func changeQuietly(to style: ReadingStyle, keepsHold: Bool = false) {
         guard config.readingStyle != style else { return }
         let changesMode = config.readingMode != style.mode
         if changesMode { leaveWay() }
         config.readingStyle = style
         transcript.append(TranscriptMessage(role: .system, text: "📖 " + tr(style.english, style.korean)))
         guard changesMode else { return }
-        takeWay()
+        takeWay(keepsHold: keepsHold)
         restForReading()
     }
 
@@ -2597,10 +2602,11 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// The page that was photographed last goes on in the new way, without another picture (user, 2027-01-01)
-    private func takeWay() {
+    /// - Parameter keepsHold: saved in Settings while the reading stands still: it does not begin to speak by that
+    private func takeWay(keepsHold: Bool = false) {
         reading?.finishedSpeaking(at: Date())
         usesKept = kept != nil && !takesPictures && !collects && !stackWasRead && (!stack.isOn || stack.now != nil)
-        readingWaitsUntil = .distantPast
+        if !(keepsHold && readingHeld) { readingWaitsUntil = .distantPast }
         repeatedBefore = nil
         if readsOwn, !usesKept { reading?.hurry() } // the open page is looked at once
     }
@@ -2632,7 +2638,10 @@ final class SessionViewModel: ObservableObject {
             readingLevelChanged(from: nil)
         }
         guard !heldNotes.isEmpty else { return }
-        if pageReader == nil || unread.first == .nextPage {
+        if readingHeld {
+            stopShelf()
+            wantsNotesNow = true // when it goes on
+        } else if pageReader == nil || unread.first == .nextPage {
             explainNow() // the text is over: what was passed comes now
         } else if config.readingNotes == .afterPage {
             unread = heldNotes + unread // said behind the text
@@ -5430,9 +5439,39 @@ final class SessionViewModel: ObservableObject {
         if readingHeld { readOnAfterTalk() } else { holdReading() }
     }
 
+    // Earphones pulled out, or the glasses gone: the book must not go on out loud into the room, as with every player
+
+    /// Stopped because of that: it goes on by itself when they are back
+    private var stoppedWithoutEars: Date?
+    private static let earsSettle: UInt64 = 700_000_000
+    private static let earsComeBack: TimeInterval = 600
+
+    private func earsGone() {
+        guard reading != nil, !readingHeld else { return }
+        Task { [weak self] in
+            // The glasses change between phone and music sound: then they are back in the same moment
+            try? await Task.sleep(nanoseconds: Self.earsSettle)
+            guard let self, self.reading != nil, !self.readingHeld, self.reading?.isPaused == false, !self.callWatch.inProgress,
+                  AudioSessionManager.shared.soundIsOnIPhone else { return }
+            self.holdReading()
+            guard self.readingHeld else { return }
+            self.stoppedWithoutEars = Date()
+            self.transcript.append(TranscriptMessage(role: .system, text: tr("🎧 The earphones or glasses are gone, so I stopped. It goes on when they are back, or press play.",
+                                                                            "🎧 이어폰이나 안경 연결이 끊겨서 멈췄어요. 다시 연결되면 이어서 들려드려요. 그냥 들으시려면 재생을 눌러 주세요.")))
+        }
+    }
+
+    private func earsChanged() {
+        guard let since = stoppedWithoutEars, AudioSessionManager.shared.soundIsOnEars else { return }
+        stoppedWithoutEars = nil
+        guard readingHeld, Date().timeIntervalSince(since) < Self.earsComeBack, reading?.isPaused == false, !callWatch.inProgress, !isProcessing, !speechManager.isSpeaking else { return }
+        readOnAfterTalk()
+    }
+
     /// At once, whatever is being said or worked out. It goes on at the sentence that was cut off
     private func holdReading() {
         guard reading != nil else { return }
+        stoppedWithoutEars = nil
         practises = false
         // Nothing is being read there; an answer is over, and the next question is answered as before
         guard !readsOwn else {
@@ -6436,7 +6475,19 @@ final class SessionViewModel: ObservableObject {
             if outcome != .samePage { await pictureFailed(id, outcome, number: number) }
             return
         }
-        guard let ending = reading?.finishRound(outcome, at: Date()) else {
+        // The connection failed, not the picture: nobody has to take it again (by hand that meant opening the camera once more)
+        let ending = reading?.finishRound(outcome, at: Date())
+        let triesOn = ending == nil
+        if outcome == .noAnswer, let page = kept, !page.images.isEmpty, triesOn || reading?.waitInsteadOfEnding() == true || byHand {
+            page.said += notesSaid.map(\.key)
+            dropPages()
+            usesKept = true
+            if !readingHeld { readingWaitsUntil = Date().addingTimeInterval(triesOn ? Self.answerRetry : Self.waitsForUser) }
+            await sayReading(triesOn ? tr("No answer came. I try again in a moment with the picture I have.", "답을 받지 못했어요. 찍어 둔 사진으로 잠시 뒤에 다시 해 볼게요.")
+                : tr("There is no connection, so I wait. Say “go on reading” when it is back.", "인터넷이 이어지지 않아서 기다릴게요. 연결되면 “계속 읽어 줘”라고 말해 주세요."))
+            return
+        }
+        guard let ending else {
             if let line { await sayReading(byHand && Self.needsPicture(outcome) ? line + tr(" Press the camera button.", " 촬영 버튼을 눌러 주세요.") : line) }
             return
         }

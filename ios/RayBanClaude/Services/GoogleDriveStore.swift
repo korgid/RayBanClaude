@@ -135,8 +135,15 @@ final class GoogleDriveStore: NSObject, ObservableObject, ASWebAuthenticationPre
         repeat {
             again = false
             do {
-                for (path, file, mark) in Self.files() where sent[path]?.mark != mark { try await upload(file, path: path, mark: mark) }
-                status = tr("Everything is in Google Drive.", "독서 기록이 모두 구글 드라이브에 있어요.")
+                var isWhole = true
+                for (path, file, mark) in Self.files() where sent[path]?.mark != mark {
+                    // One file that Google refuses, or that was just deleted here, must not keep all the others back
+                    do { try await upload(file, path: path, mark: mark) } catch let error where !Self.stopsAll(error) {
+                        print("[Drive] \(path) left out: \(error)")
+                        isWhole = false
+                    }
+                }
+                status = !isWhole ? tr("Some files could not be sent. I try again with the next page.", "몇 개는 구글 드라이브에 올리지 못했어요. 다음에 다시 올릴게요. 기록은 아이폰에 있어요.") : tr("Everything is in Google Drive.", "독서 기록이 모두 구글 드라이브에 있어요.")
             } catch Failure.signedOut {
                 status = tr("Google wants you to sign in again.", "구글 로그인이 끝났어요. 다시 연결해 주세요. 기록은 아이폰에 그대로 있어요.")
                 return
@@ -160,6 +167,16 @@ final class GoogleDriveStore: NSObject, ObservableObject, ASWebAuthenticationPre
                 let values = try? file.resourceValues(forKeys: keys)
                 return ("\(folder.lastPathComponent)/\(file.lastPathComponent)", file, "\(values?.fileSize ?? 0) \(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)")
             }
+        }
+    }
+
+    /// No network, signed out, or Google is busy: the next file would fail in the same way
+    private static func stopsAll(_ error: Error) -> Bool {
+        if error is URLError { return true }
+        guard let failure = error as? Failure else { return false }
+        switch failure {
+        case .signedOut, .badAnswer: return true
+        case .http(let code): return code == 401 || code == 429 || code >= 500
         }
     }
 

@@ -162,12 +162,19 @@ final class AudioSessionManager {
         }
     }
 
+    /// Out of the iPhone itself, for everybody to hear
+    var soundIsOnIPhone: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains { [.builtInSpeaker, .builtInReceiver].contains($0.portType) }
+    }
+
     // MARK: - Glasses or another Bluetooth device
 
     private static let placeKey = "RayBanClaudeListeningPlace"
     private static let placeUsedKey = "RayBanClaudeListeningPlaceUsed"
     /// The choice changed or has run out (called on the main thread)
     var onPlaceChanged: (() -> Void)?
+    /// Earphones pulled out, glasses or another device gone (called on the main thread)
+    var onDeviceGone: (() -> Void)?
 
     /// Where the user wants to hear the app; without a choice a car comes first, otherwise the glasses
     var place: ListeningPlace {
@@ -403,6 +410,10 @@ final class AudioSessionManager {
         if [.newDeviceAvailable, .oldDeviceUnavailable, .override, .routeConfigurationChange].contains(reason) {
             routeToBluetoothMicIfAvailable()
             DispatchQueue.main.async { [weak self] in self?.onPlaceChanged?() }
+            // Only when it was heard there: glasses that are folded while the speaker is listened to change nothing
+            let before = notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription
+            let wasElsewhere = before?.outputs.contains { ![.builtInSpeaker, .builtInReceiver].contains($0.portType) } ?? false
+            if reason == .oldDeviceUnavailable, wasElsewhere { DispatchQueue.main.async { [weak self] in self?.onDeviceGone?() } }
         }
     }
 

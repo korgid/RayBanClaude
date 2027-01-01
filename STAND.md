@@ -315,6 +315,15 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
   - "지금 설정으로 설명 새로 만들기" right after the end of a reading could have been overwritten by the reading's own file.
 - Empty conversation above the card (user's screenshot, 21:56): probably the lazy list, which guesses the height of long texts. Now the last 40 messages are laid out, older ones by a button. Not confirmed.
 
+## Second look for bugs (branch `claude/reading-aide`, 2027-01-02 from 00:06, user: "버그 더 찾아봐"; not in the install file built from df4a538)
+- The whole flow was read in the code: calls and other apps, locked screen, network, earphones, records and Drive. Fixed, none seen on the iPhone:
+  - **No network:** the app kept the picture but asked for a new one, by hand even with the camera button. Now it tries the kept picture again after 15 s (`closeRound`, `usesKept`); after three times it waits for "계속 읽어 줘", the second time it ends (by hand and with several pages it goes on waiting).
+  - **Earphones pulled out or glasses gone:** the book read on aloud from the iPhone. Now it stops and goes on by itself when they are back within 10 minutes (`earsGone`, `earsChanged`), or by the play button. Only when it was heard there.
+  - **A stop was lifted by "저장"** in Settings (other fields, other way of reading). Now only the user lifts it.
+  - **Drive:** one file that Google refused kept back all the ones after it. Now the others go on, and it is tried again when the app is opened.
+  - **Records switched off and on during a reading:** the sound so far was lost. Now it is closed first.
+- Known, not fixed: a page turned within the seconds before its text has arrived is missing in "원문"; iOS restarting its sound service (`mediaServicesWereReset`, rare) is not handled.
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

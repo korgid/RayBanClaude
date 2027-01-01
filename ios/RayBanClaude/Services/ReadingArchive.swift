@@ -57,6 +57,7 @@ final class ReadingArchive {
     func begin(level: ReadingLevel) {
         end()
         guard let root = Self.root else { return }
+        end() // switched off and on again in the middle: the sound so far is closed, not lost
         let now = Date()
         let name = ReadingRecord.name(startedAt: now)
         sources = sources.filter { $0.key == lastName }

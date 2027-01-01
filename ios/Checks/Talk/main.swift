@@ -26,7 +26,24 @@ for text in ["조금 천천히 읽어 줘", "더 빨리 읽어 줘", "다시 읽
 }
 
 print("Stop and listen")
-for text in ["민자야", "잠깐만", "민자야 잠깐", "멈춰"] { check(heard(text) == .listen && heard(text, outLoud: true) == .listen, text) }
+for text in ["민자야", "잠깐만", "민자야 잠깐"] { check(heard(text) == .listen && heard(text, outLoud: true) == .listen, text) }
+
+print("Stop until the user wants it to go on")
+for text in ["멈춰", "멈춤", "설명 멈춰 줘", "읽기 정지", "정지해 줘", "일시 정지", "이제 좀 멈춰 봐", "민자야 설명 정지"] {
+    for outLoud in [false, true] {
+        if case .command(let words)? = heard(text, outLoud: outLoud) { check(ReadingWish.of(words) == .pause, text) } else { check(false, text) }
+    }
+}
+for text in ["정지된 시간", "멈춰 버린 군대", "전쟁을 멈춰 달라고 했대", "설명해 줘"] { check(!ReadingWish.asksToHold(text), "no stop: \(text)") }
+print("The app's own hint")
+let hint = "설명을 준비했어요. 필요할 때 “설명해 줘”라고 말해 주세요."
+func afterHint(_ text: String) -> ReadingTalk.Wish? {
+    var talk = ReadingTalk()
+    return talk.heard(text, at: start, own: [hint], outLoud: false, close: true, names: CallNames(), isCommand: ReadingPlanner.isCommand)
+}
+check(afterHint("설명해 줘") == .command("설명해 줘"), "the user's answer to the hint counts")
+for text in ["설명을 준비했어요. 필요할 때 설명해 줘라고 말해 주세요.", "필요할 때 설명해 줘라고 말해 주세요", "설명해 줘라고 말해 주세요"] { check(afterHint(text) == nil, "its echo does not: \(text)") }
+check(ReadingWish.namesExplaining("이쪽 좀 풀어서 설명해 줄래") && !ReadingWish.namesExplaining("티비 좀 꺼 줘") && !ReadingWish.namesExplaining("이거 뭐야"), "Claude explains the page only when that was asked for")
 
 print("Not meant for the app")
 for text in ["사랑을 베푸는 자를 해칠 때에", "두려움을 불러 일으키는 자", "왜 그럴까요", "음 그렇구나", "네", "밥 먹었어", "그"] { check(heard(text) == nil, "not: \(text)") }

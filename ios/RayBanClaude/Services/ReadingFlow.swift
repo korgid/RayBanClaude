@@ -247,6 +247,18 @@ enum ReadingWish: String, CaseIterable {
     /// Has no command of its own: only while a question is open "잠깐만" is an answer
     static let pauseWords = "독서 잠깐 멈춰 줘"
 
+    /// "멈춰", "설명 멈춰 줘", "읽기 정지": stops at once and stays so until the user wants it to go on (user, 2027-01-01)
+    /// (examples: 설명멈춰줘 and 일시정지, https://regex101.com)
+    static func asksToHold(_ text: String) -> Bool {
+        ReadingPlanner.compact(text).range(of: "^(민자야)?(이제|좀|지금)?(읽기|읽는거|설명|독서|책|낭독|소리)?(은|는|을|를|좀|도)?(잠깐|잠시|잠깐만|잠시만|일시|좀)?(멈춰|멈춤|멈추자|정지|스톱|중지)(해|시켜|줘|봐|해줘|해봐|시켜줘|주세요|해주세요)?(요)?$", options: .regularExpression) != nil
+    }
+
+    /// Only with such a word may Claude begin an explanation of the page
+    /// (examples: 여기풀어서말해줘 and 이쪽설명부탁해, https://regex101.com)
+    static func namesExplaining(_ text: String) -> Bool {
+        text.lowercased().range(of: "(설명|풀이|풀어|해설|explain)", options: .regularExpression) != nil
+    }
+
     private static let longest = 26
     /// Words of a question about the book: "군주가 왜 전쟁을 그만뒀어"
     private static let asking = "(왜|뭐|뭘|뭔|무슨|무엇|누구|누가|어떻게|어디|언제|얼마|몇|뜻|의미|이유|차이)"
@@ -259,6 +271,7 @@ enum ReadingWish: String, CaseIterable {
     static func of(_ text: String) -> ReadingWish? {
         let words = ReadingPlanner.compact(text).replacingOccurrences(of: "^(민자야|저기|있잖아|그럼|그러면|음|어|아|자)", with: "", options: .regularExpression)
         func has(_ pattern: String) -> Bool { words.range(of: pattern, options: .regularExpression) != nil }
+        if asksToHold(text) { return .pause }
         guard (2...longest).contains(words.count), !has(asking), !ReadingPlanner.asksToShowPicture(text) else { return nil }
         // "독서종료" as the recognition writes it when it is not sure
         if has("^(독서|독소|독사|덕서|도서)(를|을|는|은|좀|이제)*(종료|종류|종로|정료|종려|종뇨|종요)(해|할게|할래|하자|시켜|시켜줘|줘|해줘|해주세요|할까|부탁해)?(요)?$") { return .stop }

@@ -282,6 +282,12 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - **Settings** (`SettingsPages.swift`): model is the Claude app. Functions unfold in the list, keys, costs, downloads and the like are under 고급 설정, explanations of a function are closed until "설명 보기" (`FoldedNote`), a choice has a page of its own (`ChoiceList`). Only what needs a hand is shown as a line on top (`alarm`). Kakao key: 고급 설정 → 카카오 키와 그 밖의 키.
 - Not tested on the iPhone.
 
+## Nothing explained unasked, and a stop (branch `claude/reading-aide`, 2027-01-01 from 21:56, user with 202701011455; not in that build)
+- **"왜 명령하지 않았는데 설명하는지"** ("설명만", "내가 원할 때", iPhone as camera, 8 explanations of one picture running). Which way it was is not known. Found in the code and closed: pictures taken through "여러 쪽 찍기" (also a single one) were explained at once whatever was chosen, now they wait and each "설명해 줘" explains one; Claude's tool `reading` could begin an explanation after words from the room, now only when they name explaining (`ReadingWish.namesExplaining`); choosing "내가 원할 때" stops what was begun by itself.
+- Opposite fault found on the way: right after the app's hint "필요할 때 “설명해 줘”라고 …" the user's "설명해 줘" was taken for the app's own echo and ignored.
+- **Stop** (user: "사진을 찍고 데이터를 확보하더라도 내가 정지할 수 있게"): button "멈춤" / "이어 듣기" in the card, by voice "멈춰", "설명 멈춰 줘", "정지" (`ReadingWish.asksToHold`, also through a loudspeaker without the name). `readingHeld`: what is photographed is worked out and kept, nothing is said; questions are answered and it stays stopped; it goes on at the sentence that was cut off. Anything that sets `readingWaitsUntil = .distantPast` ends the stop. Not in "직접 읽기".
+- Checks: `ios/Checks/Talk`. Not tested on the iPhone. The user's screenshot showed an empty conversation above the card although explanations had been written there: cause not looked for yet.
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

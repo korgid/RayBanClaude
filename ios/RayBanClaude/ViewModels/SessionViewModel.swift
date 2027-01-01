@@ -1684,7 +1684,7 @@ final class SessionViewModel: ObservableObject {
             transcript.append(TranscriptMessage(role: .system, text: tr("👓 You called Meta. The reading waits.", "👓 메타를 부르셔서 독서를 잠시 멈추고 기다려요.")))
             awaitsReader = false
             awaitsGuess = false
-            readingWaitsUntil = Date().addingTimeInterval(Self.metaAnswersReader)
+            if !readingHeld { readingWaitsUntil = Date().addingTimeInterval(Self.metaAnswersReader) }
             restForReading()
             return
         }
@@ -2534,7 +2534,13 @@ final class SessionViewModel: ObservableObject {
     private var awaitsReader = false
     /// The answer has just come and is being understood
     private var readerAnswers = false
-    private var readingWaitsUntil = Date.distantPast
+    private var readingWaitsUntil = Date.distantPast {
+        // Whatever goes on at once (another page, "설명 시작", the slider, "계속 읽어 줘") ends the stop, too
+        didSet { if readingHeld, readingWaitsUntil == .distantPast { readingHeld = false } }
+    }
+    /// Stopped by the user (2027-01-01: "사진을 찍고 데이터를 확보하더라도 내가 정지할 수 있게"). What is photographed is still worked out
+    /// and kept, but nothing is said before the user wants it
+    @Published private(set) var readingHeld = false
     private static let metaAnswersReader: TimeInterval = 30
     /// Long enough to tell "네" from "네가 …"
     private static let answerPause: TimeInterval = 0.5
@@ -3101,7 +3107,7 @@ final class SessionViewModel: ObservableObject {
         let deaf = (config.readingMode == .own || explainsOnRequest) && !DemoMode.isActive && !engines.isReady(.meeting)
             ? tr(" The speech model is still being fetched: until then press the microphone button to ask.", " 말을 알아듣는 엔진을 아직 받는 중이라, 다 받을 때까지는 마이크 버튼을 누르고 말해 주세요.") : ""
         let line = collectsFirst ? (byHand
-            ? tr("Photograph one page after the other, then press the button to begin.", "한 쪽씩 넘기면서 이어서 찍어 주세요. 다 찍고 “읽기 시작”을 누르면 차례로 \(config.readingMode == .aloud ? "읽어" : "설명해") 드릴게요.")
+            ? tr("Photograph one page after the other, then press the button to begin.", "한 쪽씩 넘기면서 이어서 찍어 주세요. 다 찍고 “읽기 시작”을 누르면 \(config.readingMode == .aloud ? "차례로 읽어 드릴게요" : explainsOnRequest ? "준비해 두고, “설명해 줘”라고 할 때 설명할게요" : "차례로 설명해 드릴게요").")
             : Self.collectLine) : (config.readingMode == .own
             ? (resumed.isEmpty ? "" : tr("We stopped at \(resumed). ", "지난번에 \(resumed)까지 읽었어요.\(recap) ")) + Self.ownLine + deaf
             : config.readingMode == .aloud
@@ -3257,6 +3263,7 @@ final class SessionViewModel: ObservableObject {
         hasTurned = false
         wantsNotesNow = false
         explainsAtOnce = false
+        readingHeld = false
         wantsBookCamera = false
         handPicture = nil
         handTurned = false
@@ -3351,8 +3358,8 @@ final class SessionViewModel: ObservableObject {
            collects || awaitsPage || session.isDueSoon(at: now, minutes: minutes, mode: mode, wait: wait) {
             wakeCamera()
         }
-        guard !readerAnswers, now >= readingWaitsUntil else { return }
-        guard isFreeForReading else { return }
+        guard session.isPaused || !readerAnswers && !readingHeld && now >= readingWaitsUntil else { return }
+        guard !readerAnswers, readingHeld || now >= readingWaitsUntil, isFreeForReading else { return }
         if session.isPaused {
             comeBack(at: now, session)
             return
@@ -3422,7 +3429,7 @@ final class SessionViewModel: ObservableObject {
         // Everything that was photographed has been said: the end, and the music plays on (user, 2027-01-01)
         if stackWasRead {
             // Older pages that wait to be asked about are written down with the end
-            if waiting.isEmpty || explainsOnRequest { await endReading(saying: stackLine) }
+            if waiting.isEmpty { await endReading(saying: stackLine) }
             return
         }
         guard session.isDue(at: now, minutes: minutes, mode: mode, wait: wait) else { return }
@@ -3435,7 +3442,7 @@ final class SessionViewModel: ObservableObject {
     /// Still the same reading, and nobody has taken the sound or called the app
     private func readingGoesOn(_ id: UUID) -> Bool {
         guard let reading, reading.id == id else { return false }
-        return !reading.isPaused && !callWatch.inProgress && !speechManager.isTakingCommand && !isProcessing && !speechManager.isSpeaking && !talksIn && !readsRecord
+        return !reading.isPaused && !callWatch.inProgress && !speechManager.isTakingCommand && !isProcessing && !speechManager.isSpeaking && !talksIn && !readsRecord && !readingHeld
     }
 
     private func readingRound(_ id: UUID) async {
@@ -3547,7 +3554,7 @@ final class SessionViewModel: ObservableObject {
             return
         }
         readingWork = .analyzing
-        await explainRound(id, PageExplanation(images: prepared + fold, photos: prepared.count, folds: fold.count, coarse: coarse, shotAt: shotAt, key: explainKey, isWanted: picture != nil, hasWaited: picture != nil), known: known)
+        await explainRound(id, PageExplanation(images: prepared + fold, photos: prepared.count, folds: fold.count, coarse: coarse, shotAt: shotAt, key: explainKey, isWanted: picture != nil && !explainsOnRequest, hasWaited: picture != nil), known: known)
         if let picture, stack.now?.number == picture.number, config.readingMode == .explain { await leavePicture(id) }
         forgetCut()
     }
@@ -3643,6 +3650,12 @@ final class SessionViewModel: ObservableObject {
     private func explanationSettingsChanged(from old: ClaudeConfig) {
         guard reading != nil else { return }
         if config.readingDelay != old.readingDelay {
+            // "내가 원할 때" from now on: nothing that was begun by itself goes on by itself
+            if explainsOnRequest {
+                explainsAtOnce = false
+                shelfPage?.isWanted = false
+                for index in waiting.indices { waiting[index].isWanted = false }
+            }
             showWaiting()
             toldWaiting = nil
         }
@@ -3848,14 +3861,14 @@ final class SessionViewModel: ObservableObject {
             await keepOwnPages(id, page, ticket: ownTicket)
         case .explain:
             await explainKept(id, page)
-            if stack.now != nil, config.readingMode == .explain, readingGoesOn(id) { await leavePicture(id) }
+            if stack.now != nil, config.readingMode == .explain, readingHeld || readingGoesOn(id) { await leavePicture(id) }
         }
     }
 
     /// The explanations that came with the text and were not said yet; without them the same pictures are asked about
     private func explainKept(_ id: UUID, _ page: KeptPage) async {
         var explanation = PageExplanation(images: page.images + page.fold, photos: page.images.count, folds: page.fold.count, coarse: page.isCoarse, shotAt: page.shotAt,
-                                          key: page.explainedFor ?? page.writtenFor ?? explainKey, isWanted: stack.now != nil, hasWaited: true)
+                                          key: page.explainedFor ?? page.writtenFor ?? explainKey, isWanted: stack.now != nil && !explainsOnRequest, hasWaited: true)
         if page.explained == nil, page.writtenFor != nil {
             while page.state == .coming, reading?.id == id, config.readingMode == .explain { try? await Task.sleep(nanoseconds: Self.noticeStep) }
             guard reading?.id == id, config.readingMode == .explain else { return }
@@ -3883,10 +3896,10 @@ final class SessionViewModel: ObservableObject {
         if isDue(explanation, at: Date()) { await explain(explanation, for: id) } else { await wait(with: explanation) }
     }
 
-    private func wait(with page: PageExplanation) async {
+    private func wait(with page: PageExplanation, first: Bool = false) async {
         var page = page
         page.hasWaited = true
-        waiting.append(page)
+        waiting.insert(page, at: first ? 0 : waiting.count)
         let delay = config.readingDelay
         let line = delay == ReadingPlanner.onRequest
             ? tr("The explanation is ready. Say “explain” when you want it.", "설명을 준비했어요. 필요할 때 “설명해 줘”라고 말해 주세요.")
@@ -4028,9 +4041,9 @@ final class SessionViewModel: ObservableObject {
         shelf = Array(shelf.prefix(shelfAt))
         shelfRest = []
         showShelf()
-        if explainsOnRequest { dropHeld() }
+        if explainsOnRequest, !stack.isOn, !stackWasRead { dropHeld() }
         toldWaiting = nil
-        await wait(with: rest)
+        await wait(with: rest, first: true)
     }
 
     /// The same pictures once more, for what has not been said yet
@@ -4931,7 +4944,7 @@ final class SessionViewModel: ObservableObject {
             pageRead.append(step)
         }
         // By another sound: it goes on at this sentence (`readingStep`)
-        if losses != soundLosses, !repeated.isEmpty, reading?.isPaused == true { return }
+        if !repeated.isEmpty, readingHeld || losses != soundLosses && reading?.isPaused == true { return }
         // Called away in between: the question comes again later (`readingStep`), and the slider still knows the whole page
         pageRead += repeated
         repeated = []
@@ -5003,7 +5016,7 @@ final class SessionViewModel: ObservableObject {
     private func followHold() async {
         while let hold = talkHold {
             guard mayTalkIn else { return dropHold() }
-            switch hold.step(at: Date(), mayAsk: Date().timeIntervalSince(askedAgainAt) > Self.askAgainPause) {
+            switch hold.step(at: Date(), mayAsk: !readingHeld && Date().timeIntervalSince(askedAgainAt) > Self.askAgainPause) {
             case .wait: try? await Task.sleep(nanoseconds: Self.holdStep)
             case .goOn:
                 strangers.append(Date())
@@ -5034,7 +5047,7 @@ final class SessionViewModel: ObservableObject {
         await sayAndWait(tr("I did not catch that. Please say it once more.", "잘 못 들었어요. 한 번만 다시 말씀해 주세요."))
         talkSign = nil
         takesTalk = false
-        guard reading?.isPaused == false, !callWatch.inProgress else { return }
+        guard reading?.isPaused == false, !callWatch.inProgress, !readingHeld else { return }
         afterTalk = readsOwn ? .readOn : .ask
         listenWithChime(noSpeechTimeout: Self.goingOnWait, quietly: true)
     }
@@ -5140,6 +5153,12 @@ final class SessionViewModel: ObservableObject {
         guard offer == nil, heldQuestion == nil, !openedElsewhere, !playbackStarted, phoneActions.confirmation == nil, !phoneActions.calendar.hasPendingEntry,
               !lastAnswer.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"), !lastCommandText.isEmpty else { return false }
         afterTalk = nil
+        // Asked while the reading stands still: answered, and it stays so
+        guard !readingHeld else {
+            takesTalk = false
+            restForReading()
+            return true
+        }
         guard next == .ask, speechManager.hearsReader || UIApplication.shared.applicationState == .active else {
             readOnAfterTalk()
             return true
@@ -5150,7 +5169,7 @@ final class SessionViewModel: ObservableObject {
             let line = tr("Shall I read on?", "다시 읽을까요?")
             transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
             await sayAndWait(line)
-            guard reading != nil, !callWatch.inProgress else { asksGoingOn = false; return }
+            guard reading != nil, !callWatch.inProgress, !readingHeld else { asksGoingOn = false; return }
             startListening(noSpeechTimeout: Self.goingOnWait, quietly: true)
             asksGoingOn = false
             guard state == .listening else { readOnAfterTalk(); return }
@@ -5180,9 +5199,40 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func waitForUser() async {
-        readingWaitsUntil = Date().addingTimeInterval(Self.waitsForUser)
+        holdReading()
+        guard readingHeld else { return }
+        await sayAndWait(tr("Stopped. Say “go on reading” when you are ready.", "멈췄어요. 이어서 들으시려면 계속 읽어 달라고 말해 주세요."))
+    }
+
+    /// The button "멈춤" / "이어 듣기"
+    func toggleReadingHold() {
+        guard reading != nil else { return }
+        if readingHeld { readOnAfterTalk() } else { holdReading() }
+    }
+
+    /// At once, whatever is being said or worked out. It goes on at the sentence that was cut off
+    private func holdReading() {
+        guard reading != nil else { return }
+        practises = false
+        // Nothing is being read there; an answer is over, and the next question is answered as before
+        guard !readsOwn else {
+            speechManager.dropBriefs()
+            restForReading()
+            return
+        }
+        noteReadText(sayingNow)
+        readingHeld = true
+        readingWaitsUntil = .distantFuture
+        dropHold()
+        speechManager.dropBriefs()
+        if speechManager.isSpeaking { speechManager.stopSpeaking() }
+        if awaitsReader || awaitsGoingOn || awaitsGuess { reading?.askAfresh() } // not a question without an answer
+        awaitsReader = false
+        awaitsGoingOn = false
+        awaitsGuess = false
+        afterTalk = nil
+        asksGoingOn = false
         restForReading()
-        await sayAndWait(tr("I am waiting. Say “go on reading” when you are ready.", "기다릴게요. 이어서 들으시려면 계속 읽어 달라고 말해 주세요."))
     }
 
     /// From the beginning of the sentence that was cut off
@@ -5382,6 +5432,7 @@ final class SessionViewModel: ObservableObject {
     func movePage(to index: Int) {
         practises = false
         guard let session = reading, pagePlace != nil, !takesPictures else { return }
+        if readingHeld { readingWaitsUntil = .distantPast }
         if session.isPaused { restForReading() }
         // The page is over and the question behind it is open, or it is being repeated already
         if let question = session.question ?? repeatedBefore {
@@ -5469,9 +5520,16 @@ final class SessionViewModel: ObservableObject {
             if state != .idle || session.isPaused { restForReading() }
             return
         }
+        // Stopped in the middle of an explanation: the rest of it
+        if shelfPage != nil, shelfAt < shelf.count {
+            shelfPage?.isWanted = true
+            readingWaitsUntil = .distantPast
+            if state != .idle || session.isPaused { restForReading() }
+            return
+        }
         if !waiting.isEmpty {
-            // On request the page photographed last is meant; the others are over
-            for index in waiting.indices { waiting[index].isWanted = true }
+            // On request one page at a time: the first of those photographed in one go
+            for index in explainsOnRequest ? waiting.indices.prefix(1) : waiting.indices[...] { waiting[index].isWanted = true }
             toldWaiting = nil
             readingWaitsUntil = .distantPast
             if state != .idle || session.isPaused { restForReading() }
@@ -5522,7 +5580,7 @@ final class SessionViewModel: ObservableObject {
         let losses = soundLosses
         var isThrough = false
         // Cut off by another sound: what has not been said yet is still wanted
-        defer { if losses != soundLosses, !isThrough, reading?.id == id { wantsNotesNow = true } }
+        defer { if losses != soundLosses || readingHeld, !isThrough, reading?.id == id { wantsNotesNow = true } }
         for step in steps {
             guard readingGoesOn(id), !wantsNotesNow else { return }
             hasMoved = false
@@ -5798,6 +5856,7 @@ final class SessionViewModel: ObservableObject {
         }
         let count = stack.waiting.count + (takesPictures ? 1 : 0)
         sayQuietly(config.readingMode == .aloud ? tr("\(count) pictures. I read them one after the other.", "\(count)장을 찍었어요. 이제 차례로 읽을게요.")
+            : explainsOnRequest ? tr("\(count) pictures. I explain one each time you say “explain”.", "\(count)장을 찍었어요. “설명해 줘”라고 할 때마다 한 장씩 설명할게요.")
             : tr("\(count) pictures. I explain them one after the other.", "\(count)장을 찍었어요. 이제 차례로 설명할게요."))
     }
 
@@ -5828,7 +5887,7 @@ final class SessionViewModel: ObservableObject {
         }
         let triesOn = stack.again()
         dropPages()
-        readingWaitsUntil = Date().addingTimeInterval(triesOn ? Self.answerRetry : Self.waitsForUser)
+        if !readingHeld { readingWaitsUntil = Date().addingTimeInterval(triesOn ? Self.answerRetry : Self.waitsForUser) }
         await sayReading(triesOn ? tr("No answer came. I try this picture again in a moment.", "답을 받지 못했어요. 잠시 뒤에 이 사진부터 다시 해 볼게요.")
             : tr("There is no connection, so I wait. Say “go on reading” when it is back.", "인터넷이 이어지지 않아서 기다릴게요. 연결되면 “계속 읽어 줘”라고 말해 주세요."))
     }
@@ -6094,7 +6153,7 @@ final class SessionViewModel: ObservableObject {
         }
         // The microphone hears "다시 찍어 줘": waiting is better than ending
         if ending != .samePage, hearsTalk, speechManager.hearsReader, reading?.waitInsteadOfEnding() == true {
-            readingWaitsUntil = Date().addingTimeInterval(Self.waitsForUser)
+            if !readingHeld { readingWaitsUntil = Date().addingTimeInterval(Self.waitsForUser) }
             if let line { await sayReading(line.replacingOccurrences(of: "다시 찍어야 해요. ", with: "")) }
             await sayReading(tr("It did not work three times, so I wait. Say “take it again” when you are ready.",
                                 "세 번 해도 안 돼서 잠시 기다릴게요. 준비되면 “다시 찍어 줘”라고 말해 주세요."))
@@ -6931,6 +6990,10 @@ final class SessionViewModel: ObservableObject {
             }
             guard !meeting.isActive else {
                 return DirectClaudeClient.ToolOutput(text: "Not possible while the meeting is being listened to. Say so in one short sentence.", isError: true)
+            }
+            // Words from the room must not start an explanation that nobody asked for (user, 2027-01-01)
+            guard wish != .explain || ReadingWish.namesExplaining(lastCommandText) else {
+                return DirectClaudeClient.ToolOutput(text: "The person did not ask for an explanation of the page. Answer what was said, in one short sentence.", isError: true)
             }
             // Nothing more is needed from the API: `handleUserSpeech` goes on with the command
             wishedReading = command

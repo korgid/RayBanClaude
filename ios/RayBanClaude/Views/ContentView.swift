@@ -639,6 +639,7 @@ struct ContentView: View {
                 Image(systemName: "book").foregroundStyle(Color.hudViolet)
                 Text(reading.isPaused
                      ? tr("Reading paused", "독서 잠시 멈춤")
+                     : viewModel.readingHeld ? tr("Stopped · say “go on reading”", "멈춰 있어요 · “계속 읽어 줘”라고 하면 이어져요")
                      : viewModel.config.readingMode != .explain
                         ? tr(viewModel.config.readingStyle.english, viewModel.config.readingStyle.korean)
                         : viewModel.config.readingDelay == ReadingPlanner.onRequest ? tr("Reading · say “explain” · \(reading.explanations) explained", "독서 중 · “설명해 줘”라고 할 때 설명 · 설명 \(reading.explanations)개")
@@ -693,12 +694,16 @@ struct ContentView: View {
                 readingButton("arrow.counterclockwise", tr("Read again", "다시 읽기")) { viewModel.readAgain() }
             }
             if viewModel.config.readingMode != .own {
-                // Several pages first, then read one after the other (user, 2027-01-01)
-                if viewModel.collects {
-                    readingButton("checkmark", tr("That is all (\(viewModel.stack.waiting.count))", "다 찍었어요 (\(viewModel.stack.waiting.count)장)")) { viewModel.pagesCollected() }
-                } else {
-                    readingButton("square.stack", tr("Photograph several pages", "여러 쪽 찍어 두기")) { Task { await viewModel.collectPages() } }
-                        .disabled(viewModel.takesPictures)
+                HStack(spacing: 6) {
+                    // At any moment, also while a picture is being worked out (user, 2027-01-01)
+                    readingButton(viewModel.readingHeld ? "play" : "pause", viewModel.readingHeld ? tr("Go on", "이어 듣기") : tr("Stop", "멈춤")) { viewModel.toggleReadingHold() }
+                    // Several pages first, then read one after the other (user, 2027-01-01)
+                    if viewModel.collects {
+                        readingButton("checkmark", tr("That is all (\(viewModel.stack.waiting.count))", "다 찍었어요 (\(viewModel.stack.waiting.count)장)")) { viewModel.pagesCollected() }
+                    } else {
+                        readingButton("square.stack", tr("Photograph several pages", "여러 쪽 찍기")) { Task { await viewModel.collectPages() } }
+                            .disabled(viewModel.takesPictures)
+                    }
                 }
             }
         }

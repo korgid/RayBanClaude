@@ -93,8 +93,14 @@ struct ReadingTalk {
         var voice = OwnVoice()
         voice.say(own)
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !voice.says(text) else { return nil }
+        // "필요할 때 “설명해 줘”라고 말해 주세요" was said by the app: the command alone is the user's answer to it, never an echo
+        guard !voice.says(text) || !outLoud && isCommand(text) else { return nil }
         let rest = names.withoutOwn(text)
+        // Also through a loudspeaker, without the name: nobody wants to say it twice
+        if ReadingWish.asksToHold(rest) {
+            pending = nil
+            return .command(rest)
+        }
         if rest != text {
             pending = nil
             if rest.isEmpty || OwnVoice.stopWords.contains(OwnVoice.compact(rest)) { return .listen }

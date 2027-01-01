@@ -1792,7 +1792,7 @@ final class SessionViewModel: ObservableObject {
             togglePowerSave()
             return SiriAnswer.sleeping
         case .stopReading where reading != nil:
-            let line = readingSummary(tr("Reading ended.", "독서를 마쳤어요."))
+            let line = tr("Reading ended.", "독서를 마쳤어요.")
             forgetReading()
             releaseEverything()
             return line
@@ -3355,11 +3355,13 @@ final class SessionViewModel: ObservableObject {
 
     private func endReading(saying line: String) async {
         guard reading != nil else { return }
-        let spoken = readsOwn ? line + " " + (usesKorean ? OwnReading.closing(ownAsked) : "Now close the book and recall in one sentence what you read.") : readingSummary(line)
+        // Only the end is heard; figures and hints stand on the screen (user, 2027-01-01: "종료 시 아래 데이터를 읽어 줄 필요 없어")
+        let hint = readsOwn ? (usesKorean ? OwnReading.closing(ownAsked) : "Now close the book and recall in one sentence what you read.") : nil
+        defer { if let hint { transcript.append(TranscriptMessage(role: .system, text: "📖 " + hint)) } }
         speechManager.stopListening()
         forgetReading()
         if state == .listening { state = .idle }
-        await sayAndWait(spoken, patient: true)
+        await sayAndWait(line, patient: true)
         guard reading == nil, !speechManager.isTakingCommand, !speechManager.isSpeaking, !isProcessing else { return }
         releaseEverything()
     }

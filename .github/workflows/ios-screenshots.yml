@@ -160,6 +160,7 @@ jobs:
 
           # The real download of the models by iOS: ended in the middle, taken up again, and kept by the next installation
           if [ -z "$ONLY" ] || echo "17-engines" | grep -qE -- "$ONLY"; then
+            ONLY="" # these four belong together
             NAME=17-engines shoot -demoEmpty -demoEngines "${KO[@]}"
             limited 60 xcrun simctl terminate "$UDID" com.raybanclaude.app || true
             NAME=18-engines-again shoot -demoEmpty -demoEngines "${KO[@]}"
@@ -195,6 +196,7 @@ jobs:
           retention-days: 30
 
       - name: Put the pictures on their own branch
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

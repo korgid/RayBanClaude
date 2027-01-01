@@ -179,17 +179,17 @@ final class KakaoTalkSender: ObservableObject {
     }
 
     private static var noKey: Outcome {
-        Outcome(ok: false, message: "NOT sent: no Kakao app key is entered under 설정 → 길 안내. Say so in one short sentence.",
-                shown: tr("The Kakao app key is missing (Settings → Directions)", "카카오 앱 키가 없어요 (설정 → 길 안내)"))
+        Outcome(ok: false, message: "NOT sent: no Kakao app key is entered under 설정 → 고급 설정 → 카카오 키와 그 밖의 키. Say so in one short sentence.",
+                shown: tr("The Kakao app key is missing (Settings → Directions)", "카카오 앱 키가 없어요 (설정 → 고급 설정 → 카카오 키와 그 밖의 키)"))
     }
 
     private static var noLogin: Outcome {
-        Outcome(ok: false, message: "NOT sent: the user has to log in to Kakao once under 설정 → 카카오톡. Say so in one short sentence.",
-                shown: tr("Please log in to Kakao once (Settings → KakaoTalk)", "카카오 로그인이 필요해요 (설정 → 카카오톡)"))
+        Outcome(ok: false, message: "NOT sent: the user has to log in to Kakao once under 설정 → 이름과 다른 앱 → 카카오톡. Say so in one short sentence.",
+                shown: tr("Please log in to Kakao once (Settings → KakaoTalk)", "카카오 로그인이 필요해요 (설정 → 이름과 다른 앱 → 카카오톡)"))
     }
 
     private static var noConsent: Outcome {
-        Outcome(ok: false, message: "NOT sent: the consent “카카오톡 메시지 전송” is missing. Tell the user to log in again under 설정 → 카카오톡 and to agree to it.",
+        Outcome(ok: false, message: "NOT sent: the consent “카카오톡 메시지 전송” is missing. Tell the user to log in again under 설정 → 이름과 다른 앱 → 카카오톡 and to agree to it.",
                 shown: tr("The consent for KakaoTalk messages is missing. Check that it is switched on in Kakao Developers (동의항목), then log in again.",
                           "‘카카오톡 메시지 전송’ 동의가 없어요. 카카오 개발자 사이트의 동의항목에서 켠 뒤 다시 로그인해 주세요"))
     }

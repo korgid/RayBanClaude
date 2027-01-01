@@ -152,7 +152,7 @@ final class PlaceStore: ObservableObject {
 
     func describe() -> Outcome {
         let lines = PlacePlanner.Kind.allCases.map { "\($0.rawValue): \(places[$0]?.address ?? "not saved")" }
-        return Outcome(ok: true, message: lines.joined(separator: "; ") + ". Stored on this iPhone only (설정 → 집·회사).")
+        return Outcome(ok: true, message: lines.joined(separator: "; ") + ". Stored on this iPhone only (설정 → 길 안내).")
     }
 
     private func store(_ place: PlacePlanner.Place, as kind: PlacePlanner.Kind) -> Outcome {

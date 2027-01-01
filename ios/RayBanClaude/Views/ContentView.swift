@@ -558,7 +558,7 @@ struct ContentView: View {
                 Text("API 키를 넣어 주세요")
                     .font(.hudDisplay(14))
                     .foregroundStyle(Color.hudInk)
-                Text("설정 → Claude API에 Anthropic API 키(sk-ant-로 시작)를 넣으면 바로 쓸 수 있어요.")
+                Text("설정 → 고급 설정 → 클로드 키와 요금에 Anthropic API 키(sk-ant-로 시작)를 넣으면 바로 쓸 수 있어요.")
                     .font(.caption)
                     .foregroundStyle(Color.hudMuted)
             }

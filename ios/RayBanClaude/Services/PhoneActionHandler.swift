@@ -317,7 +317,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     private func playPlaylist(named name: String?, shuffle: Bool) async -> ActionResult {
         let playlists = YouTubePlaylists.shared
         guard !playlists.items.isEmpty else {
-            return ActionResult(ok: false, message: "No YouTube playlist is registered yet. The user adds them once under 설정 → 유튜브 재생목록 (name + share link); after that they start by voice.",
+            return ActionResult(ok: false, message: "No YouTube playlist is registered yet. The user adds them once under 설정 → 이름과 다른 앱 → 유튜브 재생목록 (name + share link); after that they start by voice.",
                                 shown: tr("No YouTube playlist is registered yet", "등록된 재생목록이 아직 없어요. 설정의 유튜브 재생목록에 한 번 넣어 두면 말로 틀 수 있어요"))
         }
         let known = playlists.names.joined(separator: ", ")
@@ -811,7 +811,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         var why: String?
         if navi {
             if !CalendarPlanner.isKakaoKey(kakaoKey) {
-                why = "no Kakao app key is entered under 설정 → 길 안내"
+                why = "no Kakao app key is entered under 설정 → 고급 설정 → 카카오 키와 그 밖의 키"
             } else if let position {
                 if let url = naviURL(name: target.name, to: position), await open(url, .route) { return (.navi, nil) }
                 why = "the KakaoNavi app did not open (is it installed?)"

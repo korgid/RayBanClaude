@@ -105,7 +105,7 @@ jobs:
           xcrun simctl install "$UDID" ios/build/Build/Products/Debug-iphonesimulator/RayBanClaude.app
 
       - name: Take screenshots
-        timeout-minutes: 20
+        timeout-minutes: 30
         env:
           ONLY: ${{ inputs.only }}
         run: |
@@ -128,7 +128,14 @@ jobs:
             sleep 8
             limited 60 xcrun simctl io "$UDID" screenshot "screenshots/$NAME.png"
             # Smoke test: is the app still running?
-            limited 60 xcrun simctl spawn "$UDID" launchctl list | grep -q "com.raybanclaude.app" || { echo "App crashed ($NAME)"; exit 1; }
+            for try in 1 2 3; do
+              # No answer from a slow simulator is no crash: only a list without the app is
+              if limited 120 xcrun simctl spawn "$UDID" launchctl list > "$RUNNER_TEMP/running"; then
+                grep -q "com.raybanclaude.app" "$RUNNER_TEMP/running" && return 0
+                echo "App crashed ($NAME)"; exit 1
+              fi
+            done
+            echo "The simulator does not answer ($NAME)"; exit 1
           }
           # Korean, as on the user's iPhone
           KO=(-AppleLanguages "(ko)" -AppleLocale ko_KR)

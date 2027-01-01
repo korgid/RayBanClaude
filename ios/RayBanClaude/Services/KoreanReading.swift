@@ -11,8 +11,11 @@ enum KoreanReading {
         // "https://…", "a@b.kr"
         out = replace(#"https?://\S+|www\.\S+"#, in: out) { _ in "링크" }
         out = replace(#"[\w.+-]+@[\w-]+\.[\w.-]*\w"#, in: out) { _ in "메일 주소" }
+        out = brackets(out)
+        out = marks(out)
         out = lexicon(out)
         out = codes(out)
+        out = years(out)
         out = phones(out)
         out = names(out)
         out = datesAndTimes(out)
@@ -21,6 +24,52 @@ enum KoreanReading {
         out = particles(out)
         out = abbreviations(out)
         return clean(out)
+    }
+
+    // MARK: What stands in a book
+
+    /// "군주(君主)는" was said as "군주, 는", with a pause in the middle of the word. Chinese characters are not said at all, and the particle
+    /// behind a bracket goes to its word: "마키아벨리(1469~1527)는" → "마키아벨리는, 1469~1527,"
+    private static func brackets(_ text: String) -> String {
+        // "「군주론」은", "“자유”라는": the particle belongs to the word, without a space between them
+        let text = replace(#"(?<=[가-힣A-Za-z0-9])[」』〉》”’"'](?=[가-힣])"#, in: text) { _ in "" }
+        // "(君主)", "[論語]"
+        let plain = replace(#"\s?[(\[][\p{Han}\s,·]+[)\]]"#, in: text) { _ in "" }
+        // "로마(Roma)에서", not "(가) 항" and not "기준(50ppm) 이상"
+        return replace(#"([가-힣])(\([^()]{1,60}\))(은|는|이|가|을|를|의|에|에서|에게|로|으로|와|과|도|만|까지|부터|보다|처럼|이나|나|이며|며|이라는|라는|이라고|라고|예요|이에요)(?=[\s.,!?]|$)"#, in: plain) { part in
+            part[1] + part[3] + part[2]
+        }
+    }
+
+    /// Signs that were dropped without a word, or spelled letter by letter
+    private static func marks(_ text: String) -> String {
+        var out = text
+        for (index, sign) in "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮".enumerated() { out = out.replacingOccurrences(of: String(sign), with: "\(index + 1), ") }
+        for (index, sign) in "ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ".enumerated() { out = out.replacingOccurrences(of: String(sign), with: String(index + 1)) }
+        // "제II장", "나폴레옹 III세", not "X세대"
+        out = replace(#"(제\s?)?(?<![A-Za-z])([IVX]{1,5})(?=\s?(?:세(?!대|트|계|기)|장|부(?!터)|권|편|막|절))"#, in: out) { part in roman(part[2]).map { part[1] + String($0) } ?? part[0] }
+        // "p. 35", "pp. 35-40"
+        out = replace(#"(?<![A-Za-z])pp?\.\s?(\d+)(?:\s?[-~]\s?(\d+))?(?:\s?쪽)?(를|는|가|와|로)?"#, in: out) { $0[1] + "쪽" + ($0[2].isEmpty ? "" : "에서 " + $0[2] + "쪽") + (Self.afterPage[$0[3]] ?? $0[3]) }
+        out = replace(#"(?<![A-Za-z])vs\."#, in: out) { _ in "vs" }
+        // "1:50,000" is a scale and no time of day
+        return replace(#"(?<![\d:])1:(\d{1,3}(?:,\d{3})+)"#, in: out) { "일 대 " + $0[1] }
+    }
+
+    /// "p.35를": read as "쪽", which ends in a consonant
+    private static let afterPage = ["를": "을", "는": "은", "가": "이", "와": "과", "로": "으로"]
+
+    private static func roman(_ text: String) -> Int? {
+        let values = text.compactMap { ["I": 1, "V": 5, "X": 10][$0] }
+        guard !values.isEmpty, values.count == text.count else { return nil }
+        return values.enumerated().reduce(0) { sum, next in sum + (next.offset + 1 < values.count && values[next.offset + 1] > next.element ? -next.element : next.element) }
+    }
+
+    /// "(1508-1512)", "1508년-1512년": years, and no telephone number
+    private static func years(_ text: String) -> String {
+        let pair = replace(#"(?<![\d-])([12]\d{3})\s?-\s?([12]\d{3})(?=\s?년|[)\],])"#, in: text) { part in
+            (Int(part[1]) ?? 0) < (Int(part[2]) ?? 0) ? part[1] + "에서 " + part[2] : part[0]
+        }
+        return replace(#"(\d년)\s?-\s?(?=\d{1,4}년)"#, in: pair) { $0[1] + "에서 " }
     }
 
     // MARK: Words
@@ -35,7 +84,8 @@ enum KoreanReading {
 
     /// Abbreviations and names that are not spelled letter by letter
     private static let words: [(String, String)] = [
-        ("KOSHA", "코샤"), ("OSHA", "오샤"), ("NIOSH", "나이오시"), ("OHSAS", "오사스"), ("REACH", "리치"), ("RoHS", "로하스"),
+        ("NATO", "나토"), ("UNESCO", "유네스코"), ("UNICEF", "유니세프"), ("NASA", "나사"), ("OPEC", "오펙"), ("APEC", "에이펙"), ("ASEAN", "아세안"), ("FIFA", "피파"), ("AIDS", "에이즈"),
+        ("HACCP", "해썹"), ("K-POP", "케이팝"), ("COVID-19", "코로나 십구"), ("KOSHA", "코샤"), ("OSHA", "오샤"), ("NIOSH", "나이오시"), ("OHSAS", "오사스"), ("REACH", "리치"), ("RoHS", "로하스"),
         ("B2B", "비투비"), ("B2C", "비투씨"), ("e-mail", "이메일"), ("email", "이메일"), ("tCO2eq", "이산화탄소 환산 톤"), ("tCO2-eq", "이산화탄소 환산 톤"), ("CO2eq", "이산화탄소 환산량"),
         ("CO2", "씨오투"), ("H2O", "에이치투오"), ("H2S", "에이치투에스"), ("SO2", "에스오투"), ("NO2", "엔오투"), ("O2", "오투"),
         ("NOx", "녹스"), ("SOx", "속스"), ("A4", "에이포"), ("5G", "파이브지"), ("4K", "포케이"), ("LTE", "엘티이"),
@@ -86,8 +136,12 @@ enum KoreanReading {
 
     /// Figures that are said as a name
     private static func names(_ text: String) -> String {
-        // "6.25 전쟁", "8·15 광복절": said figure by figure, without a point
-        var out = replace(#"(?<![\d.])(3[.·]1|4[.·]19|5[.·]18|6[.·]25|8[.·]15)(?=\s?(?:운동|절|독립|만세|혁명|민주|의거|묘지|전쟁|사변|참전|광복|해방|경축))"#, in: text) { digits($0[1], zero: "영") }
+        // "6.25 전쟁", "8·15 광복절", "12·12 사태", "1·4 후퇴": said figure by figure, without a point
+        var out = replace(#"(?<![\d.])(1[0-2]|[1-9])[.·/]([12]\d|3[01]|[1-9])(?=\s?(?:운동|절|독립|만세|혁명|민주|의거|묘지|전쟁|사변|참전|광복|해방|경축|사태|사건|군사|쿠데타|정변|테러|후퇴|항쟁|선언|조치|계엄|대책|참사))"#, in: text) { part in
+            (part[1].count > 1 ? sino(part[1]) : digits(part[1], zero: "영")) + (["10", "12", "20", "30"].contains(part[2]) ? sino(part[2]) : digits(part[2], zero: "영"))
+        }
+        // "1/4분기", "4/4분기"
+        out = replace(#"(?<![\d/])([1-4])/4\s?분기"#, in: out) { digits($0[1], zero: "영") + "사분기" }
         // "중앙대로 123-45", "성서동 12-3"
         out = replace(#"([가-힣](?:로|길|동|리|가|읍|면)\s?)(\d{1,4})-(\d{1,4})(?![\d-]|\s?(?:월|일|개|명|시|분|%))"#, in: out) { $0[1] + sino($0[2]) + " 다시 " + sino($0[3]) }
         // "v3.2", "ver. 2"
@@ -171,8 +225,8 @@ enum KoreanReading {
     ]
 
     /// Counted with 하나, 둘, 셋: "3명" is "세 명". Longer ones first, "3개월" is no "3개"
-    private static let nativeCounters = ["시간", "번째", "사람", "가지", "군데", "켤레", "송이", "조각", "문장", "글자", "마리", "그릇", "방울",
-                                         "명", "개", "곳", "잔", "병", "장", "권", "살", "배", "건", "줄", "쌍", "벌", "통", "달", "채", "척", "끼", "시", "대"]
+    private static let nativeCounters = ["시간", "번째", "사람", "가지", "군데", "켤레", "송이", "조각", "문장", "글자", "마리", "그릇", "방울", "그루", "자루", "바퀴", "걸음", "모금", "마디", "단어", "문단", "자리",
+                                         "명", "개", "곳", "잔", "병", "장", "권", "살", "배", "건", "줄", "쌍", "벌", "통", "달", "채", "척", "끼", "칸", "시", "대"]
     /// Begin like a counter but are counted with 일, 이, 삼
     private static let sinoCounters = ["개월", "개년", "시그마", "시설", "배럴", "장애", "대비", "달러", "권역", "건물", "병동", "통신"]
 
@@ -203,6 +257,18 @@ enum KoreanReading {
         // "$5", "₩1,000"
         for (sign, name) in [("\\$", "달러"), ("₩", "원"), ("€", "유로"), ("¥", "엔")] {
             out = replace("\(sign)\\s?(\(figure))((?:\\s?[천만억조])*)", in: out) { sino($0[1]) + $0[2] + " " + name }
+        }
+        // "7, 8명": both are counted the same way
+        out = replace("(?<![\\d.,~])([1-9]),\\s?(?=([1-9])\\s?(\(counterPattern)))", in: out) { part in
+            guard nativeCounters.contains(part[3]), Int(part[2]) == (Int(part[1]) ?? 0) + 1, let value = Int(part[1]) else { return part[0] }
+            return native(value) + ", "
+        }
+        // "하루 3번", "5번 반복": how often, while "3번 출구" is a number
+        out = replace(#"(?<![\d.,])(\d{1,2})번(?=\s?(?:이나|씩|만에|이상|정도|쯤|연속|모두|더(?![가-힣])|넘게|가량|반복|읽|했|해(?!당)|하(?=[고면세])|갔|왔|만났|만나|봤|보(?=[았고])|시도|찍|울|눌|두드|씻|먹|마시|쉬|다녀|걸쳐|말했|이겼|졌|실패|성공|물어|나눠|나누))"#, in: out) { part in
+            native(Int(part[1]) ?? 0) + " 번"
+        }
+        out = replace(#"((?:하루|매일|일주일|한 주|한 달|일 년|1년|한 해|평생|지금까지|총|모두|최대|최소|적어도|벌써)(?:에|에만)?\s)(\d{1,2})번(?!\s?(?:문제|출구|버스|선수|타자|트랙|방|째|지))"#, in: out) { part in
+            part[1] + native(Int(part[2]) ?? 0) + " 번"
         }
         // "119에 신고"
         out = replace(#"(?<![\d.,])(112|119|114)(?=[에로을를]|$)"#, in: out) { digits($0[1], zero: "공") }

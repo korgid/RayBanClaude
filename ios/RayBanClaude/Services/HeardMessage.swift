@@ -75,15 +75,7 @@ enum HeardMessage: Equatable {
             || OwnVoice.compact(text).range(of: "^(네|예|응|어|그래)?(맞아|맞어|맞습니다|그거야)(요)?$", options: .regularExpression) != nil
     }
 
-    /// How many letters have to be changed, added or left out
-    static func distance(_ a: [Character], _ b: [Character]) -> Int {
-        a.enumerated().reduce(Array(0...b.count)) { row, next in
-            b.enumerated().reduce(into: [next.offset + 1]) { new, other in
-                let change = row[other.offset] + (next.element == other.element ? 0 : 1)
-                new.append(min(change, row[other.offset + 1] + 1, new[other.offset] + 1))
-            }
-        }.last ?? 0
-    }
+    private static func distance(_ a: [Character], _ b: [Character]) -> Int { OwnVoice.distance(a, b) }
 }
 
 /// What the app asked back, so that "응" in the next message means something. Kept on the iPhone, because iOS may close the

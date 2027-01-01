@@ -12,6 +12,8 @@ func check(_ ok: Bool, _ what: String) {
 print("Commands about resting")
 for text in ["절전", "절전 모드.", "절전 모드 켜 줘", "앱 종료", "앱 꺼 줘", "이제 쉬어"] { check(RestCommand.command(in: text) == .sleep, "sleep: \(text)") }
 for text in ["클로드 종료", "클로드 꺼 줘", "클로드 대화 종료해 줘"] { check(RestCommand.command(in: text) == .endClaude, "end Claude: \(text)") }
+for text in ["앱 종료해 주세요", "절전 모드 켜 주세요", "절전할게", "앱 꺼 주세요", "절전 모드로 해 주세요"] { check(RestCommand.command(in: text) == .sleep, "sleep, said politely: \(text)") }
+check(RestCommand.command(in: "클로드 종료해 주세요") == .endClaude, "end Claude, said politely")
 for text in ["", "절전 모드가 뭐야", "종료", "회의듣기 종료", "클로드랑 대화할래", "절전형 콘센트 설명해 줘", "클로드"] {
     check(RestCommand.command(in: text) == nil, "neither: \(text)")
 }
@@ -27,6 +29,9 @@ check(LockedRequest.of("절전") == .sleep, "power save at once")
 check(LockedRequest.of("독서 종료") == .stopReading, "a reading ends at once")
 check(LockedRequest.of("독서 시작") == .later, "a reading starts after unlocking")
 check(LockedRequest.of("클로드 종료") == .endClaude, "Claude's conversation")
+for text in ["실시간 번역 종료", "통역 꺼 줘", "회의듣기 종료해 주세요"] { check(LockedRequest.of(text) == .stopMeeting, "ends at once: \(text)") }
+for text in ["실시간 번역 시작", "일본어 번역 시작", "집으로 가는 길 알려 줘", "집에 가자", "집에 데려다줘", "서울역 가자", "회의 시작"] { check(LockedRequest.of(text) == .later, "kept for later, too: \(text)") }
+for text in ["길 안내 종료", "길 안내 그만", "회의 끝내는 방법 알려 줘", "회의 언제 끝나", "회의 시작 시간이 언제야"] { check(LockedRequest.of(text) == nil, "nothing to keep: \(text)") }
 for text in ["오늘 대구 날씨 어때", "가자지구 소식", "산업안전보건법 제38조가 뭐야", "길 안내 앱 추천해 줘", "유튜브 창업자가 누구야", "사진 잘 찍는 방법", "회의 잘하는 방법 알려 줘",
              "회의가 끝나면 뭐 해야 해?", ""] {
     check(LockedRequest.of(text) == nil, "a question for Claude: \(text)")

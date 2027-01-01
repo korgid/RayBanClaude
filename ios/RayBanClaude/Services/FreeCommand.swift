@@ -112,7 +112,7 @@ enum FreeCommand: Equatable {
     private static func days(_ text: String, now: Date, calendar: Calendar) -> Days? {
         if matches(text, "다음 ?(일정|스케줄)(이|은|을)? ?(좀 )?(\(tell)|언제야|몇 ?시야)?") { return .next }
         var rest = text
-        let day = take("^(오늘|내일 ?모레|내일|모레|글피|이번 ?주말|(이번 ?주|다음 ?주) ?([월화수목금토일]요일)?|[월화수목금토일]요일|(\\d{1,2}월 ?)?\\d{1,2}일)(의)?(?=\\s|\(calendarWord)|$)", from: &rest)
+        let day = take("^(오늘|내일 ?모레|내일|모레|글피|(이번 ?|다음 ?주 ?|다음 ?)?주말|(이번 ?주|다음 ?주) ?([월화수목금토일]요일)?|[월화수목금토일]요일|(\\d{1,2}월 ?)?\\d{1,2}일)(의)?(?=\\s|\(calendarWord)|$)", from: &rest)
         let list = "((내|제|나의|구글|전체|무슨) ?)*\(calendarWord)(이|은|을|를)? ?((좀|다|전부|모두|한번) ?)*\(tell)?"
         guard matches(rest, list) || (day != nil && matches(rest, "뭐가? ?있어")) else { return nil }
         guard let day else {
@@ -122,6 +122,8 @@ enum FreeCommand: Equatable {
         return offsets(of: day.replacingOccurrences(of: " ", with: ""), now: now, calendar: calendar)
     }
 
+    private static let recentDays = 60
+
     static func offsets(of word: String, now: Date, calendar: Calendar) -> Days? {
         // Monday = 0: "이번 주" ends on Sunday
         let today = (calendar.component(.weekday, from: now) + 5) % week
@@ -130,7 +132,8 @@ enum FreeCommand: Equatable {
         if word.hasPrefix("내일모레") || word.hasPrefix("모레") { return .day(2) }
         if word.hasPrefix("내일") { return .day(1) }
         if word.hasPrefix("글피") { return .day(3) }
-        if word.hasPrefix("이번주말") { return .span(from: max(0, 5 - today), to: 6 - today, name: "이번 주말") }
+        if word.hasPrefix("다음주말") || word.hasPrefix("다음주주말") { return .span(from: week + 5 - today, to: week + 6 - today, name: "다음 주말") }
+        if word.hasPrefix("이번주말") || word == "주말" || word == "주말의" { return .span(from: max(0, 5 - today), to: 6 - today, name: "이번 주말") }
         if word.hasPrefix("이번주") {
             guard let named else { return .span(from: 0, to: 6 - today, name: "이번 주 남은") }
             return .day(named - today)
@@ -148,6 +151,9 @@ enum FreeCommand: Equatable {
         if calendar.component(.day, from: start) == dayNumber, numbers.count == 1 || calendar.component(.month, from: start) == numbers[0] { return .day(0) }
         guard (1...31).contains(dayNumber), let date = calendar.nextDate(after: start, matching: wanted, matchingPolicy: .strict),
               let distance = calendar.dateComponents([.day], from: start, to: date).day else { return nil }
+        // "12월 28일" said on January 2nd is the one just gone, not the one in twelve months
+        if numbers.count > 1, let last = calendar.nextDate(after: start, matching: wanted, matchingPolicy: .strict, direction: .backward),
+           let gone = calendar.dateComponents([.day], from: last, to: start).day, gone <= recentDays { return .day(-gone) }
         return .day(distance)
     }
 
@@ -286,7 +292,8 @@ enum FreeCommand: Equatable {
         let isPlace = placeEndings.contains { short.hasSuffix($0) && short != $0 }
         switch strength {
         case .route: return .named(name)
-        case .guide: return marked ? .named(name) : nil
+        // "서울역 안내해 줘": without "로", but it can only be a place
+        case .guide: return marked || isPlace ? .named(name) : nil
         case .go: return isPlace ? .named(name) : nil
         }
     }
@@ -297,7 +304,7 @@ enum FreeCommand: Equatable {
         for particle in ["까지", "으로"] where words.hasSuffix(particle) {
             return (String(words.dropLast(particle.count)).trimmingCharacters(in: .whitespaces), true)
         }
-        if words.hasSuffix("에"), PlacePlanner.kind(named: String(words.dropLast())) != nil { return (String(words.dropLast()), true) }
+        if words.hasSuffix("에"), PlacePlanner.kind(named: String(words.dropLast())) != nil || placeEndings.contains(where: { words.dropLast().hasSuffix($0) }) { return (String(words.dropLast()), true) }
         guard words.hasSuffix("로") else { return (words, false) }
         let stem = String(words.dropLast()).trimmingCharacters(in: .whitespaces)
         guard let last = stem.last else { return nil }
@@ -323,7 +330,7 @@ enum FreeCommand: Equatable {
                                   "맛집", "말고", "아니", "하지", "들렀", "들러", "들른", "거쳐", "경유", "그리고", "하고", "이랑", "내일", "모레", "오늘", "오전", "오후", "아침", "점심", "저녁",
                                   "새벽", "어디", "어떻게", "얼마", "뭐", "누구", "언제", "취소", "종료", "그만", "주소", "등록", "저장", "있는", "있던", "좋은", "싶은", "했던", "갔던", "가면",
                                   "가서", "하면", "먹고", "피해", "빠른", "유튜브", "클로드", "안경", "스피커", "블루투스", "이어폰", "소리", "음성", "목소리", "모드", "사진", "티맵", "네이버", "구글",
-                                  "애플", "택시", "설정", "화면", "메뉴", "기능", "사용", "방법", "천천히", "자세히", "간단", "영어", "한국어", "중국어", "일본어", "독일어", "카톡", "문자"]
+                                  "애플", "택시", "자전거", "오토바이", "킥보드", "에서 ", "설정", "화면", "메뉴", "기능", "사용", "방법", "천천히", "자세히", "간단", "영어", "한국어", "중국어", "일본어", "독일어", "카톡", "문자"]
     /// A kind of place, not a place: which one is meant depends on where the user is
     private static let vague: Set<String> = ["주유소", "충전소", "전기차충전소", "편의점", "약국", "병원", "은행", "카페", "커피숍", "식당", "마트", "화장실", "주차장", "호텔", "모텔", "시장", "공원",
                                              "학교", "역", "터미널", "공항", "휴게소", "세차장", "우체국", "경찰서", "소방서", "도서관", "백화점", "공장", "센터", "빌딩", "아파트", "안전하게", "홈", "앞", "뒤"]

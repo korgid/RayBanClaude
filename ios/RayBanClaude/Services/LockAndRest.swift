@@ -11,6 +11,8 @@ enum RestCommand: Equatable {
     /// and not hand it back
     case endClaude
 
+    /// What may follow the command: "종료해 주세요", "켜 줄래", "할게요" (example: 앱종료해주세요 – https://regex101.com/?regex=%28%EC%A3%BC%EC%84%B8%EC%9A%94%29%24)
+    private static let politeEnd = "(주세요|줄래요?|줄래|주실래요|줘요|해요|할게요?|하자|합니다|합시다|부탁해요?)$"
     private static let sleepWords: Set<String> = ["절전", "절전모드", "절전해", "절전해줘", "절전켜", "절전켜줘", "절전시작", "절전모드로", "절전모드켜줘", "절전모드로해줘",
                                                   "절전모드로바꿔줘", "앱종료", "앱종료해", "앱종료해줘", "앱꺼줘", "앱꺼", "이제쉬어", "쉬어", "powersave", "sleep", "gotosleep"]
     private static let endClaudeWords: Set<String> = ["클로드종료", "클로드종료해", "클로드종료해줘", "클로드꺼줘", "클로드꺼", "클로드그만", "클로드대화종료", "클로드대화종료해줘",
@@ -19,8 +21,11 @@ enum RestCommand: Equatable {
     /// The whole sentence has to be the command: "절전 모드가 뭐야" is a question
     static func command(in text: String) -> RestCommand? {
         let words = compact(text)
-        if sleepWords.contains(words) { return .sleep }
-        return endClaudeWords.contains(words) ? .endClaude : nil
+        // "앱 종료해 주세요" is "앱 종료해 줘", "절전 모드 할게" is "절전 모드"
+        let bare = words.replacingOccurrences(of: politeEnd, with: "", options: .regularExpression)
+        let forms = bare == words ? [words] : [words, bare, bare + "줘"]
+        if forms.contains(where: sleepWords.contains) { return .sleep }
+        return forms.contains(where: endClaudeWords.contains) ? .endClaude : nil
     }
 }
 
@@ -41,6 +46,7 @@ enum LockedRequest: Equatable {
     case endClaude
 
     private static let questionWords = ["뭐", "무엇", "뭔", "어떻게", "왜", "언제", "얼마", "추천", "알려", "이란", "방법", "하지마", "말고"]
+    private static let endings = ["종료", "그만", "취소", "중지", "끝내", "꺼줘"]
     private static let maxLetters = 40
 
     static func of(_ text: String) -> LockedRequest? {
@@ -52,10 +58,14 @@ enum LockedRequest: Equatable {
         if ReadingPlanner.asksToStop(text) { return .stopReading }
         if ReadingPlanner.asksToStart(text) { return .later }
         let words = compact(text)
-        if ["회의듣기", "회의", "미팅"].contains(where: words.hasPrefix), words.count <= 14,
-           ["종료", "끝내", "그만", "중지", "꺼"].contains(where: words.contains) { return .stopMeeting }
+        // The same words as in front of the app, the live translation included
+        if MeetingCommands.asksToStopAnything(text) { return .stopMeeting }
+        // "길 안내 그만": there is nothing to open for that once the iPhone is unlocked
+        guard !endings.contains(where: words.contains) else { return nil }
+        if MeetingCommands.asksToStart(text) || MeetingCommands.asksToInterpret(text) { return .later }
+        if case .route = FreeCommand.of(text, playlists: [], saved: [], now: Date(), calendar: .current) { return .later }
         guard words.count <= maxLetters, !text.contains("?"), !questionWords.contains(where: words.contains) else { return nil }
-        return isRoute(words) || isPlaylist(words) || isPhoto(words) || isMeetingStart(words) ? .later : nil
+        return isRoute(words) || isPlaylist(words) || isPhoto(words) ? .later : nil
     }
 
     private static func isRoute(_ words: String) -> Bool {
@@ -69,10 +79,6 @@ enum LockedRequest: Equatable {
 
     private static func isPhoto(_ words: String) -> Bool {
         words.contains("사진") && ["분석", "찍어", "봐", "설명", "읽어"].contains(where: words.contains)
-    }
-
-    private static func isMeetingStart(_ words: String) -> Bool {
-        words == "회의듣기" || (words.hasPrefix("회의듣기") && ["시작", "켜", "해줘"].contains(where: words.contains)) || words == "회의들어줘"
     }
 }
 

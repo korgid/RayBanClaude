@@ -45,7 +45,7 @@ jobs:
         run: |
           xcrun swiftc -swift-version 5 -O RayBanClaude/Services/MeetingSegmenter.swift RayBanClaude/Services/RecognitionSink.swift \
             RayBanClaude/Services/MeetingCommands.swift RayBanClaude/Services/MeetingRecovery.swift \
-            RayBanClaude/Services/MeetingVocabulary.swift Checks/main.swift -o "$RUNNER_TEMP/meeting-checks"
+            RayBanClaude/Services/MeetingVocabulary.swift RayBanClaude/Services/OwnVoice.swift Checks/main.swift -o "$RUNNER_TEMP/meeting-checks"
           "$RUNNER_TEMP/meeting-checks"
 
       # The meeting's own recognition: engine and model are built once and kept (about 15 minutes without the cache)
@@ -175,8 +175,14 @@ jobs:
       - name: Checks for power save, the locked iPhone and other apps' sound
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/LockAndRest.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift Checks/Rest/main.swift -o "$RUNNER_TEMP/rest-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/LockAndRest.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/MeetingCommands.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/WeatherPlanner.swift RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/Rest/main.swift -o "$RUNNER_TEMP/rest-checks"
           "$RUNNER_TEMP/rest-checks"
+
+      - name: Checks for starting and ending a meeting or a live translation by voice
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/MeetingCommands.swift RayBanClaude/Services/OwnVoice.swift Checks/MeetingWords/main.swift -o "$RUNNER_TEMP/meeting-words-checks"
+          "$RUNNER_TEMP/meeting-words-checks"
 
       - name: Checks for talking into a reading
         working-directory: ios

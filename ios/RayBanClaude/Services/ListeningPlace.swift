@@ -31,6 +31,7 @@ enum ListeningPlanner {
     /// the head or like a speaker counts as a car: cars carry any name ("KIA MOTORS", "My Car", "K5").
     static func kindOfVoiceDevice(name: String) -> Kind {
         let lowered = name.lowercased()
+        if speakersAmongHeadsets.contains(where: { lowered.contains($0) }) { return .speaker }
         if headsetWords.contains(where: { lowered.contains($0) }) { return .headset }
         return speakerWords.contains { lowered.contains($0) } ? .speaker : .car
     }
@@ -53,6 +54,7 @@ enum ListeningPlanner {
     static func isOnEars(name: String, isGlasses: Bool, isLoud: Bool) -> Bool {
         if isGlasses { return true }
         let lowered = name.lowercased()
+        if speakersAmongHeadsets.contains(where: { lowered.contains($0) }) { return false }
         if headsetWords.contains(where: { lowered.contains($0) }) { return true }
         return !isLoud && !(speakerWords + carWords).contains { lowered.contains($0) }
     }
@@ -61,7 +63,10 @@ enum ListeningPlanner {
 
     private static let headsetWords = ["airpods", "에어팟", "buds", "버즈", "beats", "headphone", "헤드폰", "earphone", "이어폰", "earbud",
                                        "headset", "헤드셋", "wh-", "wf-", "bose qc", "quietcomfort", "jabra", "qcy", "soundcore", "shokz", "openrun",
-                                       "aftershokz", "plantronics", "sennheiser", "tws", "hearing", "보청기"]
+                                       "aftershokz", "plantronics", "sennheiser", "tws", "hearing", "보청기",
+                                       "lg tone", "lg-tone", "톤프리", "톤 프리", "tone free", "hbs-", "airdots", "earfun", "nothing ear", "cmf", "tozo", "momentum", "liberty", "freebuds", "에어로핏", "aerofit", "neckband", "넥밴드"]
+    /// Speakers of makers that are known for earphones
+    private static let speakersAmongHeadsets = ["beats pill", "soundcore mini", "soundcore motion", "soundcore flare", "soundcore boom", "soundcore rave", "soundcore 2", "soundcore 3", "soundcore select", "jabra speak"]
     private static let speakerWords = ["speaker", "스피커", "jbl", "marshall", "soundlink", "bose", "boombox", "ue boom", "megaboom", "wonderboom",
                                        "srs-", "homepod", "soundbar", "사운드바", "harman", "britz", "브리츠", "bang", "beosound", "sonos", "echo", "stanmore", "emberton"]
 
@@ -106,7 +111,9 @@ enum ListeningPlanner {
     /// What the button shows, and what one tap turns around: glasses or other device
     static func shown(place: ListeningPlace, available: [Device]) -> ListeningPlace {
         guard place == .automatic else { return place }
-        return available.contains { $0.kind == .car } ? .other : .glasses
+        if available.contains(where: { $0.kind == .car }) { return .other }
+        // Without the glasses the sound is in the earphones or the speaker: "안경으로 듣는 중" was wrong then
+        return !available.contains { $0.kind == .glasses } && available.contains { $0.kind.isOther } ? .other : .glasses
     }
 
     // MARK: - Voice command

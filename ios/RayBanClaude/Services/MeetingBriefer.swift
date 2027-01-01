@@ -200,6 +200,18 @@ final class MeetingBriefer: ObservableObject {
         return complete
     }
 
+    /// What was still being written down when the meeting was ended: it belongs to the record, and in another language it
+    /// needs its Korean (`interpretingRest`)
+    func withTail(_ tail: [String], of record: MeetingRecord) -> MeetingRecord {
+        let texts = tail.map(MemoryStore.clean).filter { !$0.isEmpty }
+        guard !texts.isEmpty else { return record }
+        var complete = record
+        complete.lines += texts.map { Line(time: record.end, kind: .heard, text: $0) }
+        let foreign = texts.filter { MeetingCommands.isForeign($0, interpreting: record.interpretOnly == true) }
+        unfinished = ([unfinished] + foreign).filter { !$0.isEmpty }.joined(separator: " ")
+        return complete
+    }
+
     /// How many pieces of speech were written down so far
     var heardCount: Int { lines.filter { $0.kind == .heard }.count }
     /// The last piece of speech that was written down, with its time
@@ -224,7 +236,7 @@ final class MeetingBriefer: ObservableObject {
         guard !text.isEmpty else { return }
         lines.append(Line(time: Date(), kind: .heard, text: text))
         // Another language is interpreted and nothing else: explanations on top would talk over the interpretation
-        let foreign = MeetingCommands.isForeign(text)
+        let foreign = MeetingCommands.isForeign(text, interpreting: interpretOnly)
         koreanInARow = foreign ? 0 : koreanInARow + 1
         let pace = interpretOnly || MeetingCommands.quickPace(was: quick, koreanInARow: koreanInARow, foreign: foreign)
         if pace != quick {
@@ -428,6 +440,11 @@ final class MeetingBriefer: ObservableObject {
                     self.troubleTold = true
                     self.onTrouble?(trouble)
                 }
+                // The connection was away for a moment: what was said then goes out again with the next words, and only
+                // then - asked again at once, a dead network would keep the app busy without end
+                let waiting = self.pending[lane] ?? ""
+                self.pending[lane] = String((fresh + (waiting.isEmpty ? "" : " ") + waiting).suffix(Self.keptAfterFailure))
+                return
             }
             self.analyzeIfNeeded(lane)
         }
@@ -514,6 +531,9 @@ final class MeetingBriefer: ObservableObject {
         }
         return result
     }
+
+    /// Of what could not be looked at; older talk is no longer worth an explanation in the middle of another topic
+    private static let keptAfterFailure = 400
 
     private static let respaceMaxTokens = 6000
     private static let respaceSystemPrompt = """

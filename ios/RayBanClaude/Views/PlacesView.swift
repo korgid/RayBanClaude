@@ -45,6 +45,9 @@ struct PlacesView: View {
             }
             if busy == kind {
                 ProgressView()
+            } else if !PlacePlanner.clean(text).isEmpty, text != store.places[kind]?.address ?? "", results[kind]?.ok ?? true {
+                // Closed with "완료" the typed address was gone without a word
+                Text(tr("Not saved yet. Press Save.", "아직 저장하지 않았어요. “저장”을 눌러 주세요.")).font(.caption).foregroundStyle(Color.hudWarn)
             } else if let result = results[kind], !result.ok, let note = result.note {
                 Text(note).font(.caption).foregroundStyle(Color.hudWarn)
             } else if let place = store.places[kind] {

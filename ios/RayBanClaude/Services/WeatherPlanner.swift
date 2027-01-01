@@ -3,7 +3,10 @@ import Foundation
 /// Weather without the Claude API: what was asked, what the forecast says, and how it is told. Judgement only, checked
 /// before every build (Checks/Weather). The data comes from Open-Meteo (CC BY 4.0, free for private use, no key).
 struct WeatherQuestion: Equatable {
-    enum Topic: Equatable { case general, rain, temperature, dust }
+    enum Topic: Equatable { case general, rain, temperature, dust
+        /// "비 언제 그쳐?"
+        case rainEnd
+    }
 
     enum Area: Equatable {
         /// None named: where the user is, otherwise home or work by the time of day
@@ -27,10 +30,11 @@ struct WeatherQuestion: Equatable {
     /// The end of the sentence says what is asked; the more special wish first
     private static let topics: [(topic: Topic, pattern: String)] = [
         (.dust, "(초미세 ?먼지|미세 ?먼지|공기 ?질|공기)(가|는|은|를|을)? ?(농도 ?)?(\(tell)|많아|심해|나빠|없어)\(polite)$"),
-        (.rain, "(비|눈)(가|는|은)? ?(소식 ?|예보 ?)?(많이 ?)?(와|오나|올까|온대|오니|오려나|내려|내릴까|있어|올 ?것 ?같아|그쳐|그칠까)\(polite)$"),
-        (.rain, "우산(이|을|은)? ?(필요해|필요할까|챙겨야 ?(돼|해|할까)|가져가야 ?(돼|해|할까)|들고 ?가야 ?(돼|해|할까)|챙길까|가져갈까|써야 ?(돼|해))\(polite)$"),
-        (.temperature, "(기온|온도)(이|은|가|는|를|을)? ?(몇 ?도야|\(tell))\(polite)$"),
-        (.temperature, "(몇 ?도야|몇 ?도|추워|추울까|춥|더워|더울까|덥|쌀쌀해)\(polite)$"),
+        (.rainEnd, "(비|눈)(가|는|은)? ?(언제 ?|몇 ?시에 ?)?(그쳐|그칠까|그치|그치려나|그친대|멈춰|멈출까)\(polite)$"),
+        (.rain, "(비|눈)(가|는|은|이)? ?(소식 ?|예보 ?)?(언제(부터|쯤)? ?|몇 ?시(에|부터)? ?)?(많이 ?)?(와|오나|올까|온대|오니|오려나|내려|내릴까|있어|올 ?것 ?같아)\(polite)$"),
+        (.rain, "우산(이|을|은)? ?(필요해|필요할까|챙겨야 ?(돼|해|할까)|가져가야 ?(돼|해|할까)|들고 ?가야 ?(돼|해|할까)|챙길까|가져갈까|챙겨|챙겨 ?갈까|가져가|들고 ?갈까|써야 ?(돼|해))\(polite)$"),
+        (.temperature, "((최고|최저) ?)?(기온|온도)(이|은|가|는|를|을)? ?(몇 ?도야|\(tell))\(polite)$"),
+        (.temperature, "(몇 ?도야|몇 ?도|추워|추울까|춥|더워|더울까|덥|쌀쌀해|영하야|영하로 ?(내려가|떨어져))\(polite)$"),
         (.general, "(날씨|일기 ?예보)(가|는|은|를|을)? ?\(tell)\(polite)$"),
     ]
     private static let dayWords = "(^|\\s)(오늘|내일 ?모레|내일|모레|글피|이번 ?주말|주말|(이번 ?주|다음 ?주) ?([월화수목금토일]요일)?|[월화수목금토일]요일)(은|는|에|엔|에는|의|도)?(?=\\s|$)"
@@ -45,6 +49,8 @@ struct WeatherQuestion: Equatable {
             guard let found = FreeCommand.offsets(of: plain == "주말" ? "이번주말" : plain, now: now, calendar: calendar) else { return nil }
             days = found
         }
+        // "밖에 비 와?", "오늘 많이 추워?": nothing that changes what is asked
+        _ = FreeCommand.take("(^|\\s)(지금 )?(밖에|밖은|바깥에|바깥은|밖에는|많이|꽤|혹시|좀)(?=\\s|$)", from: &rest)
         let last: Int
         switch days {
         case .day(let day): last = day
@@ -69,8 +75,16 @@ struct WeatherQuestion: Equatable {
     /// Cities people name without "시"; the others have to be named in full
     private static let cities: Set<String> = [
         "수원", "성남", "용인", "고양", "안양", "안산", "부천", "평택", "화성", "의정부", "파주", "김포", "시흥", "군포", "이천", "안성", "여주", "춘천", "원주", "강릉", "속초", "동해", "삼척", "태백",
+        "남양주", "하남", "오산", "광명", "구리", "과천", "의왕", "양주", "포천", "동두천", "계룡",
         "청주", "충주", "제천", "천안", "아산", "공주", "보령", "서산", "당진", "논산", "전주", "군산", "익산", "정읍", "남원", "김제", "목포", "여수", "순천", "나주", "광양",
         "포항", "경주", "김천", "안동", "구미", "영주", "영천", "상주", "문경", "경산", "창원", "진주", "통영", "사천", "김해", "밀양", "거제", "양산", "서귀포",
+    ]
+
+    /// The same for counties. Left out: names that are everyday words or cities, too ("장수", "고성", "진도")
+    private static let counties: Set<String> = [
+        "칠곡", "성주", "고령", "청도", "군위", "의성", "청송", "영양", "영덕", "봉화", "예천", "울진", "울릉", "가평", "양평", "연천", "홍천", "횡성", "영월", "평창", "정선", "철원", "화천", "양구", "인제", "양양",
+        "보은", "옥천", "진천", "괴산", "음성", "단양", "증평", "금산", "부여", "서천", "청양", "홍성", "태안", "완주", "무주", "임실", "순창", "고창", "부안", "담양", "곡성", "구례", "고흥", "보성", "화순", "장흥", "강진", "해남",
+        "영암", "무안", "함평", "영광", "장성", "완도", "신안", "의령", "함안", "창녕", "남해", "하동", "산청", "함양", "거창", "합천",
     ]
 
     private static let townLevel = 3
@@ -81,7 +95,7 @@ struct WeatherQuestion: Equatable {
         if name.isEmpty { return words.isEmpty ? .usual : (words.contains("근처") || words.contains("주변") ? .here : nil) }
         if let kind = PlacePlanner.kind(named: name) { return .registered(kind) }
         if ["여기", "이", "지금 있는 곳", "현재 위치", "지금 위치"].contains(name) { return .here }
-        let full = name.split(separator: " ").map { cities.contains(String($0)) ? $0 + "시" : String($0) }.joined(separator: " ")
+        let full = name.split(separator: " ").map { cities.contains(String($0)) ? $0 + "시" : counties.contains(String($0)) ? $0 + "군" : String($0) }.joined(separator: " ")
         // With a city, a district or a town: "파리" also ends like a Korean village
         return PlacePlanner.isRegion(full) && full.split(separator: " ").contains { (PlacePlanner.level(of: String($0)) ?? .max) <= townLevel } ? .named(full) : nil
     }
@@ -207,12 +221,34 @@ enum WeatherSpeech {
         let start = day * hoursPerDay + (day == 0 ? hourNow(report) : 0)
         let hours = (start..<((day + 1) * hoursPerDay)).filter { report.hourly.chance.indices.contains($0) }
         func value(_ list: [Double?], _ index: Int) -> Double { list.indices.contains(index) ? list[index] ?? 0 : 0 }
-        let first = hours.first { value(report.hourly.chance, $0) >= likely || value(report.hourly.amount, $0) >= wet }
-        let snowsFirst = first.map { value(report.hourly.snow, $0) > 0 } ?? false
+        // It rains at this moment: "비나 눈 소식은 없어요" behind "비가 와요" when the hour was given a low chance
+        let now = day == 0 && isWet(report.current.code) ? hours.first : nil
+        let first = now ?? hours.first { value(report.hourly.chance, $0) >= likely || value(report.hourly.amount, $0) >= wet }
+        let snowsFirst = now != nil ? (71...77).contains(report.current.code) || (85...86).contains(report.current.code) : first.map { value(report.hourly.snow, $0) > 0 } ?? false
         // Per hour: snowfall, or something wet without snowfall
         let kinds = Set(hours.filter { value(report.hourly.amount, $0) > 0 || value(report.hourly.snow, $0) > 0 }.map { value(report.hourly.snow, $0) > 0 })
         return Rain(from: first.map { $0 % hoursPerDay }, snow: snowsFirst, mixed: kinds.contains(!snowsFirst),
                     chance: Int(hours.map { value(report.hourly.chance, $0) }.max() ?? 0))
+    }
+
+    private static func isWet(_ code: Int) -> Bool { (51...99).contains(code) }
+
+    /// "비 언제 그쳐?" was answered with "비가 올 수 있어요"
+    private static func endSentence(_ report: WeatherReport, day: Int) -> String {
+        guard let from = rain(report, day: day).from else { return day == 0 ? "지금은 비나 눈이 오지 않고, 남은 시간에도 소식이 없어요." : "비나 눈 소식은 없어요." }
+        let begin = day * hoursPerDay + from
+        func wetHour(_ index: Int) -> Bool {
+            (report.hourly.chance.indices.contains(index) ? report.hourly.chance[index] ?? 0 : 0) >= likely || (report.hourly.amount.indices.contains(index) ? report.hourly.amount[index] ?? 0 : 0) >= wet
+        }
+        let what = rain(report, day: day).snow ? "눈" : "비"
+        let isNow = day == 0 && from == hourNow(report)
+        let start = isNow ? "" : "\(hour(from))쯤부터 \(what)\(what == "비" ? "가" : "이") 왔다가 "
+        // The first of two dry hours: a single one is only a pause
+        guard let end = (begin + 1..<min(begin + 2 * hoursPerDay, report.hourly.chance.count)).first(where: { !wetHour($0) && !wetHour($0 + 1) }) else {
+            return "\(start)이틀 안에는 그친다는 예보가 없어요."
+        }
+        let when = end / hoursPerDay == day ? "" : (end / hoursPerDay == day + 1 ? "다음 날 " : "이틀 뒤 ")
+        return start + "\(when)\(hour(end % hoursPerDay))쯤 그칠 것 같아요."
     }
 
     private static func rainSentence(_ rain: Rain, day: Int, now: Int) -> String {
@@ -234,7 +270,7 @@ enum WeatherSpeech {
             let lines = days.compactMap { line(report, day: $0, now: now, calendar: calendar) }
             return lines.isEmpty ? nil : "\(area)의 \(name) 날씨예요. " + lines.joined(separator: " ")
         case .day(let day):
-            guard report.daily.time.indices.contains(day), let low = report.daily.low[day], let high = report.daily.high[day], let code = report.daily.code[day] else { return nil }
+            guard report.daily.time.indices.contains(day), let low = at(report.daily.low, day), let high = at(report.daily.high, day), let code = at(report.daily.code, day) else { return nil }
             let rain = rain(report, day: day)
             let date = name(of: day, now: now, calendar: calendar)
             let current = report.current
@@ -242,6 +278,8 @@ enum WeatherSpeech {
             switch question.topic {
             case .rain:
                 return "\(date) \(area)에는 " + rainSentence(rain, day: day, now: hourNow(report))
+            case .rainEnd:
+                return "\(date) \(area)에는 " + endSentence(report, day: day)
             case .temperature where day == 0:
                 let feels = current.feels.flatMap { abs($0 - current.temperature) >= 2 ? ", 체감은 \(degrees($0))" : nil } ?? ""
                 return "지금 \(area)의 기온은 \(degrees(current.temperature))\(feels)예요. 오늘은 \(range)예요."
@@ -276,13 +314,16 @@ enum WeatherSpeech {
         return "\(when) \(area)의 미세먼지는 \(grade(coarse: coarse)), 초미세먼지는 \(grade(fine: fine)) 수준이에요. 농도는 \(Int(coarse.rounded())), \(Int(fine.rounded()))이고, 측정소 값이 아니라 예보 계산값이에요."
     }
 
+    /// Lists of different length in the answer of the service end nothing
+    private static func at<T>(_ list: [T?], _ index: Int) -> T? { list.indices.contains(index) ? list[index] : nil }
+
     private static func mean(_ list: [Double?], _ hours: Range<Int>) -> Double? {
         let values = hours.filter { list.indices.contains($0) }.compactMap { list[$0] }
         return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
     }
 
     private static func line(_ report: WeatherReport, day: Int, now: Date, calendar: Calendar) -> String? {
-        guard let low = report.daily.low[day], let high = report.daily.high[day], let code = report.daily.code[day] else { return nil }
+        guard let low = at(report.daily.low, day), let high = at(report.daily.high, day), let code = at(report.daily.code, day) else { return nil }
         return "\(name(of: day, now: now, calendar: calendar)) \(sky(code).noun), \(degrees(low))에서 \(degrees(high))."
     }
 
@@ -298,7 +339,7 @@ enum WeatherSpeech {
         func text(_ value: Double?) -> String { value.map { "\(Int($0.rounded()))" } ?? "?" }
         let hour = hourNow(report)
         let days = report.daily.time.indices.map { day in
-            "\(report.daily.time[day]): \(report.daily.code[day].map { sky($0).noun } ?? "?"), \(text(report.daily.low[day]))..\(text(report.daily.high[day])) C, rain chance \(text(report.daily.chance[day]))%"
+            "\(report.daily.time[day]): \(at(report.daily.code, day).map { sky($0).noun } ?? "?"), \(text(at(report.daily.low, day)))..\(text(at(report.daily.high, day))) C, rain chance \(text(at(report.daily.chance, day)))%"
         }
         let hours = stride(from: hour, to: hour + 2 * hoursPerDay, by: 3).filter { report.hourly.temperature.indices.contains($0) && report.hourly.code.indices.contains($0) }.map { index in
             "\(index / hoursPerDay == 0 ? "today" : "day+\(index / hoursPerDay)") \(index % hoursPerDay):00 \(text(report.hourly.temperature[index])) C \(report.hourly.code[index].map { sky($0).noun } ?? "?") \(text(report.hourly.chance[index]))%"

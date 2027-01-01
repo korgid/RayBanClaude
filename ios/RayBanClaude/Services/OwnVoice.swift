@@ -120,6 +120,16 @@ struct OwnVoice {
     private static let firstSyllable = 0xAC00
     private static let syllables = 11_172
 
+    /// How many letters have to be changed, added or left out
+    static func distance(_ a: [Character], _ b: [Character]) -> Int {
+        a.enumerated().reduce(Array(0...b.count)) { row, next in
+            b.enumerated().reduce(into: [next.offset + 1]) { new, other in
+                let change = row[other.offset] + (next.element == other.element ? 0 : 1)
+                new.append(min(change, row[other.offset + 1] + 1, new[other.offset] + 1))
+            }
+        }.last ?? 0
+    }
+
     /// "군병" → ㄱㅜㄴㅂㅕㅇ. The same sign at the beginning and the end of a syllable: "것이" and "거시" sound alike
     static func letters(_ text: String) -> [Character] {
         compact(text.precomposedStringWithCanonicalMapping).flatMap { character -> [Character] in

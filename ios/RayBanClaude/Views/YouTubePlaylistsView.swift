@@ -6,7 +6,7 @@ struct YouTubePlaylistsView: View {
 
     @State private var name = ""
     @State private var link = ""
-    @State private var rejected = false
+    @State private var problem: YouTubePlaylists.Problem?
 
     var body: some View {
         List {
@@ -19,8 +19,8 @@ struct YouTubePlaylistsView: View {
                         .keyboardType(.URL)
                     Button(tr("Add playlist", "재생목록 추가"), action: add)
                         .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || link.trimmingCharacters(in: .whitespaces).isEmpty)
-                    if rejected {
-                        Text(tr("This link has no playlist in it. Open the playlist in YouTube and copy its link.", "이 링크에는 재생목록이 없어요. 유튜브에서 재생목록을 열고 그 링크를 복사해 주세요."))
+                    if let problem {
+                        Text(Self.words(problem))
                             .foregroundStyle(Color.hudMuted)
                     }
                 } footer: {
@@ -42,11 +42,20 @@ struct YouTubePlaylistsView: View {
             .hudSection()
         }
         .navigationTitle(tr("YouTube playlists", "유튜브 재생목록"))
+        .onChange(of: name + link) { _, _ in if !(name + link).isEmpty { problem = nil } }
+    }
+
+    private static func words(_ problem: YouTubePlaylists.Problem) -> String {
+        switch problem {
+        case .name: return tr("The name needs at least one letter, so that you can say it.", "말로 부를 수 있게 이름에 글자를 넣어 주세요.")
+        case .full: return tr("\(YouTubePlaylists.maxItems) playlists are saved already. Delete one first.", "재생목록은 \(YouTubePlaylists.maxItems)개까지 저장해요. 쓰지 않는 것을 먼저 지워 주세요.")
+        case .link: return tr("This link has no playlist in it. Open the playlist in YouTube and copy its link.", "이 링크에는 재생목록이 없어요. 유튜브에서 재생목록을 열고 그 링크를 복사해 주세요.")
+        }
     }
 
     private func add() {
-        rejected = !playlists.add(name: name, link: link)
-        guard !rejected else { return }
+        problem = playlists.add(name: name, link: link)
+        guard problem == nil else { return }
         name = ""
         link = ""
     }

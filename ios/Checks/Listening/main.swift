@@ -52,6 +52,7 @@ do {
     print("What the button shows")
     func shown(_ place: ListeningPlace, _ all: [Device]) -> ListeningPlace { ListeningPlanner.shown(place: place, available: all) }
     check(shown(.automatic, [phone, glasses]) == .glasses && shown(.automatic, []) == .glasses, "nothing chosen, no car: glasses")
+    check(shown(.automatic, [phone, speaker]) == .other, "nothing chosen, no glasses: the other device")
     check(shown(.automatic, [phone, glasses, speaker]) == .glasses, "nothing chosen, speaker connected: glasses")
     check(shown(.automatic, [phone, glasses, car]) == .other, "nothing chosen, in the car: other device")
     check(shown(.glasses, [phone, glasses, car]) == .glasses && shown(.other, [phone, glasses, speaker]) == .other, "chosen: the choice")
@@ -62,10 +63,10 @@ do {
     for name in ["KIA MOTORS", "My Car", "K5", "HYUNDAI", "Genesis", "BMW 12345", "MB Bluetooth", "CAR MULTIMEDIA", "내 차", ""] {
         check(ListeningPlanner.kindOfVoiceDevice(name: name) == .car, "car: “\(name)”")
     }
-    for name in ["JBL Flip 6", "Marshall Emberton II", "Bose SoundLink Mini", "Bluetooth Speaker", "거실 스피커", "SRS-XB13", "브리츠 BZ"] {
+    for name in ["JBL Flip 6", "Marshall Emberton II", "Bose SoundLink Mini", "Bluetooth Speaker", "Beats Pill", "Soundcore 3", "Soundcore Mini", "거실 스피커", "SRS-XB13", "브리츠 BZ"] {
         check(ListeningPlanner.kindOfVoiceDevice(name: name) == .speaker, "speaker: “\(name)”")
     }
-    for name in ["Bose QC45", "AirPods Pro", "레오냐의 AirPods", "Galaxy Buds2 Pro", "WH-1000XM5", "Jabra Elite", "Shokz OpenRun"] {
+    for name in ["Bose QC45", "AirPods Pro", "레오냐의 AirPods", "Galaxy Buds2 Pro", "WH-1000XM5", "Jabra Elite", "LG-TONE-FP9", "AirDots S", "EarFun Air", "Nothing Ear (a)", "MOMENTUM 4", "soundcore Liberty 4", "Shokz OpenRun"] {
         check(ListeningPlanner.kindOfVoiceDevice(name: name) == .headset, "headset: “\(name)”")
     }
 }

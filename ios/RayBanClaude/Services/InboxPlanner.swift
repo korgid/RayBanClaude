@@ -172,7 +172,11 @@ enum InboxPlanner {
     }
 
     static func tellAddress(_ place: Place) -> String {
-        place.name == place.address ? "저장된 주소는 \(place.address)예요." : "\(place.name) 주소는 \(place.address)예요."
+        // Said as a number: 26(육)이에요, 12(이)예요
+        let last = place.address.last
+        let closed = last.map { "013678".contains($0) || !$0.isNumber && ($0.unicodeScalars.first.map { (0xAC00...0xD7A3).contains($0.value) && ($0.value - 0xAC00) % 28 != 0 } ?? false) } ?? false
+        let isIt = closed ? "이에요" : "예요"
+        return place.name == place.address ? "저장된 주소는 \(place.address)\(isIt)." : "\(place.name) 주소는 \(place.address)\(isIt)."
     }
 
     private static func title(_ item: Item) -> String { String(item.title.prefix(maxTitle)) }

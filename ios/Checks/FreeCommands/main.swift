@@ -44,7 +44,7 @@ free(.route(.registered(.home), travel: "car", navigator: nil), "차로 집까�
 free(.route(.registered(.work), travel: nil, navigator: "kakaomap"), "카카오맵으로 회사 안내해 줘", "회사까지 카카오 맵으로 길 안내해 줘")
 free(.route(.registered(.work), travel: nil, navigator: "kakaonavi"), "카카오내비로 회사 안내해 줘", "네비로 회사까지 안내해 줘")
 // Places by name and address
-free(.route(.named("서울역"), travel: nil, navigator: nil), "서울역까지 길 안내해 줘", "서울역으로 가자", "서울역 길 안내", "서울역으로 안내해 줘", "서울역 가는 길 알려줘")
+free(.route(.named("서울역"), travel: nil, navigator: nil), "서울역까지 길 안내해 줘", "서울역으로 가자", "서울역 길 안내", "서울역으로 안내해 줘", "서울역 가는 길 알려줘", "서울역 안내해 줘", "서울역에 데려다줘")
 free(.route(.named("롯데월드"), travel: nil, navigator: nil), "롯데월드까지 길 안내해 줘.", "롯데월드로 안내해 줘")
 free(.route(.named("서울 종로구 세종대로 175"), travel: nil, navigator: nil), "서울 종로구 세종대로 175으로 안내해 줘", "서울 종로구 세종대로 175까지 길 안내해 줘", "서울 종로구 세종대로 175으로 가자")
 free(.route(.named("이마트 성수점"), travel: nil, navigator: nil), "이마트 성수점까지 안내해 줘")
@@ -52,6 +52,7 @@ free(.route(.named("테헤란로"), travel: nil, navigator: nil), "테헤란로 
 free(.route(.named("세종대로"), travel: nil, navigator: nil), "세종대로로 안내해 줘", "세종대로까지 길 안내해 줘")
 free(.route(.nextEntry, travel: nil, navigator: nil), "다음 일정 장소로 안내해 줘.", "다음 일정으로 가자", "다음 일정 주소로 길 안내해 줘", "다음 일정 장소까지 길 안내")
 // Never guessed
+claude("자전거 타고 서울역까지 안내해 줘", "서울역에서 대구역까지 길 안내해 줘")
 claude("거기로 안내해 줘", "여기로 가자", "두 번째로 안내해 줘", "아까 그 식당으로 가자", "그 병원으로 안내해 줘", "근처 주유소로 안내해 줘", "주유소로 가자", "편의점까지 길 안내해 줘", "가까운 약국 가는 길 알려 줘",
        "3시 회의 주소로 가자", "3시까지 회사로 가자", "내일 회사로 안내해 줘", "엄마 집으로 가자", "친구 집까지 안내해 줘", "거래처 회사로 안내해 줘", "집 앞 편의점으로 안내해 줘", "집 말고 회사로 가자",
        "마트 들렀다가 집으로 가자", "집으로 안내하지 마", "집으로 가지 말자", "길 안내해 줘", "안내해 줘", "가자", "안내 종료", "길 안내 그만", "세종대로 길 안내해 줘", "을지로 안내해 줘",
@@ -76,7 +77,9 @@ free(.calendar(.day(2)), "모레 일정 알려 줘", "내일모레 일정")
 free(.calendar(.day(3)), "월요일 일정 알려 줘", "다음 주 월요일 일정 알려 줘", "28일 일정")
 free(.calendar(.day(9)), "3일 일정 알려 줘")
 free(.calendar(.span(from: 0, to: 2, name: "이번 주 남은")), "이번 주 일정 알려 줘")
-free(.calendar(.span(from: 1, to: 2, name: "이번 주말")), "이번 주말 일정 뭐야")
+free(.calendar(.span(from: 1, to: 2, name: "이번 주말")), "이번 주말 일정 뭐야", "주말 일정 알려 줘")
+free(.calendar(.span(from: 8, to: 9, name: "다음 주말")), "다음 주말 일정 알려 줘")
+free(.calendar(.day(-5)), "12월 20일 일정 알려 줘")
 free(.calendar(.span(from: 3, to: 9, name: "다음 주")), "다음 주 일정 정리해 줘")
 free(.calendar(.next), "다음 일정 뭐야", "다음 일정 언제야?", "다음 일정 알려 줘")
 claude("오늘 일정 추가해 줘", "내일 3시에 회의 일정 넣어 줘", "오늘 일정 취소해 줘", "오늘 오후 일정 알려 줘", "다음 치과 언제야?", "오늘 일정 메모 전체 읽어 줘", "방금 넣은 일정 알려 줘", "오늘하고 내일 일정 알려 줘",

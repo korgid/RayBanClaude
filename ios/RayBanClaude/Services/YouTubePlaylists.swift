@@ -36,16 +36,19 @@ final class YouTubePlaylists: ObservableObject {
 
     var names: [String] { items.map(\.name) }
 
-    /// Adds a playlist from its share link. Returns false if the link carries no playlist id.
-    @discardableResult
-    func add(name: String, link: String) -> Bool {
+    enum Problem { case name, full, link }
+
+    /// Adds a playlist from its share link. nil = added
+    func add(name: String, link: String) -> Problem? {
         let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxNameLength))
         // A name without a letter ("🎵") could neither be said nor told apart from the others
-        guard !Self.key(clean).isEmpty, items.count < Self.maxItems || items.contains(where: { Self.key($0.name) == Self.key(clean) }), let listId = Self.listId(in: link) else { return false }
+        guard !Self.key(clean).isEmpty else { return .name }
+        guard let listId = Self.listId(in: link) else { return .link }
+        guard items.count < Self.maxItems || items.contains(where: { Self.key($0.name) == Self.key(clean) }) else { return .full }
         items.removeAll { Self.key($0.name) == Self.key(clean) }
         items.append(Item(id: UUID(), name: clean, listId: listId))
         persist()
-        return true
+        return nil
     }
 
     func remove(at offsets: IndexSet) {
@@ -65,7 +68,9 @@ final class YouTubePlaylists: ObservableObject {
 
     /// "https://youtube.com/playlist?list=PL…&si=…" or a video link with "&list=PL…" → "PL…"; a bare id is taken as is
     static func listId(in link: String) -> String? {
-        let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Shared text often has a title in front: "내 노래 https://youtube.com/playlist?list=PL…"
+        let words = link.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+        let text = words.first { $0.contains("list=") } ?? words.joined(separator: " ")
         let fromLink = URLComponents(string: text)?.queryItems?.first { $0.name == "list" }?.value
         let candidate = fromLink ?? text
         let valid = (minIdLength...maxIdLength).contains(candidate.count)

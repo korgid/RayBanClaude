@@ -754,7 +754,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         }
         // Never to the middle of a district: without the exact position KakaoMap searches for the address
         let position = place.exact ? CLLocationCoordinate2D(latitude: place.point.latitude, longitude: place.point.longitude) : nil
-        let target = RouteTarget(name: kind.title, search: place.address, address: place.address, coordinate: position)
+        let target = RouteTarget(name: kind.title, search: Self.searchable(place.address), address: place.address, coordinate: position)
         return await navigate(to: target, travel: travel, navi: wantsNavi(navigator, travel))
     }
 
@@ -763,7 +763,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         guard let place = inbox.place(ref: ref) else {
             return ActionResult(ok: false, message: "That saved place is not known any more. Call claude_inbox again and use the new ref.")
         }
-        let target = RouteTarget(name: place.name, search: place.address, address: place.address, coordinate: nil)
+        let target = RouteTarget(name: place.name, search: Self.searchable(place.address), address: place.address, coordinate: nil)
         return await navigate(to: target, travel: travel, navi: wantsNavi(navigator, travel))
     }
 
@@ -816,7 +816,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     /// - Returns: what opened, and why it was not KakaoNavi although it was wanted
     private func openRoute(to target: RouteTarget, travel: TravelMode, navi: Bool) async -> (outcome: RouteOutcome, why: String?) {
         var position = target.coordinate
-        if position == nil, let address = target.address { position = await geocode(address) }
+        if position == nil, let address = target.address { position = await geocode(CalendarPlanner.address(in: address) ?? address) }
         if position == nil { position = await coordinate(of: target.search) }
         var why: String?
         if navi {
@@ -846,10 +846,16 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         return NaviApi.shared.navigateUrl(destination: destination, option: NaviOption(coordType: .WGS84))
     }
 
+    /// KakaoMap finds nothing for "… 15길 26, 101동 1203호"
+    private static func searchable(_ address: String) -> String { CalendarPlanner.address(in: address) ?? address }
+
     /// Position of a street address; nil when only the town was recognized (that would lead to its centre)
     private func geocode(_ address: String) async -> CLLocationCoordinate2D? {
         guard let mark = try? await CLGeocoder().geocodeAddressString(address, in: nil, preferredLocale: Locale(identifier: "ko_KR")).first,
               mark.thoroughfare != nil || mark.subThoroughfare != nil || mark.postalCode != nil else { return nil }
+        // The same street name exists in many towns: a hit in another one than the one named is none
+        let found = PlacePlanner.area(found: [mark.administrativeArea, mark.subAdministrativeArea, mark.locality, mark.subLocality], address: "")
+        guard PlacePlanner.agrees(address: address, area: found) else { return nil }
         return mark.location?.coordinate
     }
 

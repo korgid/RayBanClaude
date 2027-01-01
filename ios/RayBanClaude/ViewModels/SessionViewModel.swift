@@ -2172,6 +2172,13 @@ final class SessionViewModel: ObservableObject {
     private func askAboutStall() {
         guard callPause == nil, !callWatch.inProgress else { return } // asked after the call, if still needed
         stallAsked = true
+        // A "네" said in the room, or to the book, would have ended the whole meeting or reading: here it is only said
+        guard !meeting.isActive, reading == nil else {
+            let line = tr("The answer is taking longer. I am still waiting.", "답이 늦어지고 있어요. 조금 더 기다릴게요.")
+            notice = line
+            if !silentAnswer, !meeting.isActive || AudioSessionManager.shared.outputIsPrivate { sayInEar(line) }
+            return
+        }
         stallAnswerPending = true
         Chime.shared.stopWorkingBeep()
         speak(tr("No response. Shall I stop?", "응답이 없어요. 종료할까요?"), audioPath: nil)
@@ -2511,7 +2518,8 @@ final class SessionViewModel: ObservableObject {
             }
             // Right after the start Meta's SDK may not have said yet that the glasses belong to this app
             tries = 0
-            while !rayBanManager.isRegistered, tries < Self.glassesKnownTries {
+            // With the iPhone as camera nobody waits for the glasses
+            while activeFrameSource == .rayBan, !rayBanManager.isRegistered, tries < Self.glassesKnownTries {
                 try? await Task.sleep(nanoseconds: Self.shortcutReadyStep)
                 tries += 1
             }
@@ -2558,6 +2566,7 @@ final class SessionViewModel: ObservableObject {
             rayBanManager.prepareCapture() // Wake the camera before the question goes out
             Task { await sendText(usesKorean ? Self.gesturePhotoQuestionKorean : Self.gesturePhotoQuestion) }
         case .cancel:
+            dropTurn() // otherwise the answer still came after the cancelling
             speechManager.stopSpeaking()
             speechManager.stopListening()
             goIdle()
@@ -7347,10 +7356,11 @@ final class SessionViewModel: ObservableObject {
         let korean = usesKorean
         for number in stride(from: min(seconds, CaptureTiming.maxDelay), through: 1, by: -1) {
             guard !turnDropped || !isProcessing else { return }
-            speechManager.sayBriefly(CaptureTiming.spoken(number, korean: korean), urgent: true)
+            // A question typed during a meeting: not a sound in the room
+            if !silentAnswer { speechManager.sayBriefly(CaptureTiming.spoken(number, korean: korean), urgent: true) }
             try? await Task.sleep(nanoseconds: Self.countdownStep)
         }
-        speechManager.sayBriefly(CaptureTiming.shutterWord(korean: korean), urgent: true)
+        if !silentAnswer { speechManager.sayBriefly(CaptureTiming.shutterWord(korean: korean), urgent: true) }
         try? await Task.sleep(nanoseconds: Self.shutterPause)
     }
 
@@ -7402,6 +7412,7 @@ final class SessionViewModel: ObservableObject {
     /// "촬영할게요." – spoken to the end before the camera (and its light) starts
     private func announceCamera() async {
         Chime.shared.stopWorkingBeep()
+        guard !silentAnswer else { return }
         await waitForSpeechQuiet()
         await sayAndWait(tr("Taking a photo.", "촬영할게요."))
     }

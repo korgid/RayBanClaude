@@ -651,9 +651,11 @@ final class DirectClaudeClient {
     private static let essentialsReading = """
 
 
-    READING AIDE (독서): the app itself takes pictures of a book and explains difficult words every few minutes, or reads the book aloud page by page. You cannot \
-    switch it. Asked for it in other words: tell them to say "독서시작" or "책 읽어 줘" (end: "독서종료"); level, interval and number of \
-    pictures are under 설정 → 독서.
+    READING AIDE (독서): the app itself takes pictures of a book and explains difficult words every few minutes, or reads the book aloud page by page. You \
+    switch it with the tool `reading`, whatever words they use: go by what they want, not by fixed words, and never tell them to say a certain word. \
+    Speech recognition mishears: "독서 종류" while a book is read is 독서 종료. Call it alone, without any text; the app answers by itself. \
+    Not for a question about the book or its words, also when it contains 그만, 끝, 다시 or 계속 ("그가 왜 전쟁을 그만뒀어"): answer that. \
+    When two wishes are equally likely, ask back in one short question instead. Interval and number of pictures are under 설정 → 독서.
     """
 
     private static let essentialsMeeting = """
@@ -823,6 +825,18 @@ final class DirectClaudeClient {
                 "name": "open_claude",
                 "description": "Open the official Claude app. Only when the user asks for that app in this message.",
                 "input_schema": ["type": "object", "properties": [String: Any]()],
+            ])
+            tools.append([
+                "name": "reading",
+                "description": "The reading aide (독서): start, stop or change it, as the person wishes. " + ReadingWish.explained,
+                "input_schema": [
+                    "type": "object",
+                    "properties": [
+                        "action": ["type": "string", "enum": ReadingWish.allCases.map(\.rawValue)],
+                        "value": ["type": "string", "description": "level: one of \(ReadingLevel.allCases.map(\.korean).joined(separator: ", ")). explain_delay: minutes. picture_wait: seconds"],
+                    ],
+                    "required": ["action"],
+                ],
             ])
             if AppFeatures.essentialsOnly, !webSearch {
                 tools.append([

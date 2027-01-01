@@ -77,7 +77,7 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
             while true {
                 try? await Task.sleep(nanoseconds: Self.look)
                 guard let self, self.player === watched else { return }
-                guard !watched.isPlaying else { silent = 0; continue }
+                guard !watched.isPlaying, !self.isHeld else { silent = 0; continue }
                 silent += 1
                 guard silent > 1 else { continue }
                 guard silent <= Self.patience else {
@@ -91,6 +91,27 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
                 if (try? AudioSessionManager.shared.configureForVoiceChat()) != nil { watched.play() }
             }
         }
+    }
+
+    /// Stopped in the middle because the user begins to speak
+    private(set) var isHeld = false
+    /// The word that was cut off is heard once more
+    private static let backUp: TimeInterval = 0.4
+
+    func hold() {
+        guard !isHeld, let player else { return }
+        isHeld = true
+        next?.player.stop()
+        next = nil
+        player.pause()
+    }
+
+    func goOn() {
+        guard isHeld else { return }
+        isHeld = false
+        guard let player else { return }
+        player.currentTime = max(0, player.currentTime - Self.backUp)
+        player.play() // refused right now: `watch` tries again
     }
 
     /// Seconds until the sound that is being heard is over; nil: nothing is heard
@@ -140,6 +161,7 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
     /// Cancels without triggering the completion callback (otherwise listening would start twice).
     func stop() {
         completion = nil
+        isHeld = false
         player?.stop()
         player = nil
         next?.player.stop()
@@ -606,6 +628,12 @@ final class SpeechManager: NSObject, ObservableObject {
         meetingListener.onText = { [weak self] text in
             MainActor.assumeIsolated { self?.handleEngineText(text) }
         }
+        meetingListener.onVoice = { [weak self] voice in
+            MainActor.assumeIsolated {
+                guard let self, self.hearsTalk, !self.meetingMode, self.listenMode == nil else { return }
+                self.onReaderVoice?(voice)
+            }
+        }
         meetingListener.onFailure = { [weak self] in
             MainActor.assumeIsolated { self?.engineDidFail() }
         }
@@ -865,6 +893,9 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Something was said while a book is read; with what the app said itself lately, and whether that came out of a loudspeaker
     var onReaderTalk: ((String, [String], Bool) -> Void)?
+    /// Somebody begins or stops speaking, before there are words
+    var onReaderVoice: ((VoiceOnset.Event) -> Void)?
+    func judgeVoice(meant: Bool) { meetingListener.judgeVoice(meant: meant) }
     private var hearsTalk = false
     /// Its own words arrive in the microphone's text a few seconds later
     private var recentlySaid: [String] = []
@@ -1720,8 +1751,8 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     private func pumpBriefs() {
-        if briefPlaying, briefUtteranceId == nil, case .sound(let wave)? = briefQueue.first { briefPlayer.lineUp(wave) }
-        guard !briefPlaying, !briefQueue.isEmpty else { return }
+        if briefPlaying, !briefsHeld, briefUtteranceId == nil, case .sound(let wave)? = briefQueue.first { briefPlayer.lineUp(wave) }
+        guard !briefPlaying, !briefQueue.isEmpty, !briefsHeld else { return }
         briefPlaying = true
         briefToken += 1
         let token = briefToken
@@ -1752,7 +1783,24 @@ final class SpeechManager: NSObject, ObservableObject {
         pumpBriefs()
     }
 
+    private var briefsHeld = false
+
+    /// The user begins to speak: the sentence stops where it is, and goes on there when nothing was meant for the app
+    func holdBriefs() {
+        guard !briefsHeld else { return }
+        briefsHeld = true
+        if briefUtteranceId != nil { briefSynthesizer.pauseSpeaking(at: .immediate) } else { briefPlayer.hold() }
+    }
+
+    func releaseBriefs() {
+        guard briefsHeld else { return }
+        briefsHeld = false
+        if briefUtteranceId != nil { briefSynthesizer.continueSpeaking() } else { briefPlayer.goOn() }
+        pumpBriefs()
+    }
+
     private func stopBrief() {
+        briefsHeld = false
         briefPlaying = false
         briefUtteranceId = nil
         briefPlayer.stop()
@@ -1818,7 +1866,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private var ownVoice = OwnVoice()
     private var briefVoice = OwnVoice()
     private var spokenLast = ""
-    private var lastBrief = ""
+    private(set) var lastBrief = ""
     /// The app says a wake word itself ("“민자야”라고 불러 주세요"): then it does not call
     private var saysWakeWord = false
     /// What was said to the end last, and when: its last word may still be in the air when the listening starts
@@ -1885,6 +1933,9 @@ final class SpeechManager: NSObject, ObservableObject {
             }
         }
     }
+
+    /// Switched off in Settings while an answer is being spoken
+    func stopCuttingIn() { stopBargeListening() }
 
     private func stopBargeListening() {
         guard bargeRequest != nil else { return }

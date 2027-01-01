@@ -11,6 +11,8 @@ import CoreGraphics // CGRect's own functions; on Linux Foundation brings them
 /// that and keep their meaning: the middle of what they stood for.
 enum ReadingLevel: String, Codable, CaseIterable, Identifiable {
     case elementaryLower, elementary, middle1, middle, middle3, high1, high, high3, university, adult, wellRead
+    /// Five more above the well-read adult (user, 2027-01-01)
+    case classics, humanities, graduate, researcher, critic
 
     var id: String { rawValue }
 
@@ -29,6 +31,11 @@ enum ReadingLevel: String, Codable, CaseIterable, Identifiable {
         case .university: return "대학생"
         case .adult: return "일반 성인"
         case .wellRead: return "책을 많이 읽는 성인"
+        case .classics: return "고전을 즐겨 읽는 독자"
+        case .humanities: return "인문학 전공자"
+        case .graduate: return "대학원생"
+        case .researcher: return "연구자"
+        case .critic: return "비평가"
         }
     }
 
@@ -45,6 +52,11 @@ enum ReadingLevel: String, Codable, CaseIterable, Identifiable {
         case .university: return "University student"
         case .adult: return "Adult"
         case .wellRead: return "Well-read adult"
+        case .classics: return "Reader of classics"
+        case .humanities: return "Humanities graduate"
+        case .graduate: return "Graduate student"
+        case .researcher: return "Researcher"
+        case .critic: return "Critic"
         }
     }
 
@@ -61,8 +73,31 @@ enum ReadingLevel: String, Codable, CaseIterable, Identifiable {
         case .university: return "a Korean university student outside their own subject"
         case .adult: return "an educated Korean adult without special knowledge of the book's field"
         case .wellRead: return "a Korean adult who reads a lot: only rare words, technical terms, allusions and background knowledge are difficult"
+        case .classics: return "a Korean adult who reads the classics for pleasure and likes to see how they speak to each other and to their time"
+        case .humanities: return "a Korean graduate of the humanities, at home with concepts and arguments"
+        case .graduate: return "a Korean graduate student who reads this book for a seminar and has to defend a reading of it"
+        case .researcher: return "a Korean scholar of the field who reads this book closely"
+        case .critic: return "a Korean critic who weighs the book and will write about it"
         }
     }
+
+    /// Whose words count as difficult. The five highest levels ask for deeper explanations, not for fewer: an old or Sino-Korean
+    /// word is never passed over (user, 2027-01-01)
+    var wordReader: String { depth == nil ? reader : Self.wellRead.reader }
+
+    /// What an S and a K line are about at the five highest levels; nil = as written for everybody
+    var depth: String? {
+        switch self {
+        case .classics: return "the time and the situation the sentence answers to, and a well-known classic that says the same or the opposite"
+        case .humanities: return "the key concept behind the sentence and its place in the argument: premise, step, example or conclusion, and what silently has to be granted for it"
+        case .graduate: return "a place that can be read in more than one way: name two readings and the words on these pages that speak for each"
+        case .researcher: return "a term whose choice in translation carries the meaning, or a question that is known to be debated about this passage: what hangs on it for the argument"
+        case .critic: return "a weak spot: a step that does not follow, a case that is left out, the strongest objection and how the author could answer it, or what the claim would mean today"
+        case .elementaryLower, .elementary, .middle1, .middle, .middle3, .high1, .high, .high3, .university, .adult, .wellRead: return nil
+        }
+    }
+    /// Letters of one explanation
+    var longestNote: Int { depth == nil ? 130 : 190 }
 
     /// As they are said, without spaces
     fileprivate static let spoken: [(words: String, level: ReadingLevel)] = [
@@ -71,7 +106,9 @@ enum ReadingLevel: String, Codable, CaseIterable, Identifiable {
         ("중학교3학년|중학생3학년|중3|중학교삼학년|중삼", .middle3),
         ("고등학교1학년|고등학생1학년|고1|고등학교일학년|고일", .high1), ("고등학교2학년|고등학생2학년|고2|고등학교이학년|고이|고등학생|고등학교|고등", .high),
         ("고등학교3학년|고등학생3학년|고3|고등학교삼학년|고삼", .high3),
-        ("대학생|대학교", .university), ("책을많이읽는성인|전문가", .wellRead), ("일반성인|일반인|성인|어른", .adult),
+        ("대학생|대학교", .university), ("책을많이읽는성인|책을많이읽는사람|다독가", .wellRead),
+        ("고전을즐겨읽는독자|고전을즐겨읽는사람|고전독자|고전애호가", .classics), ("인문학전공자|인문학전공|전공자", .humanities),
+        ("대학원생|대학원", .graduate), ("연구자|학자|전문가", .researcher), ("비평가|평론가", .critic), ("일반성인|일반인|성인|어른", .adult),
     ]
 }
 
@@ -267,8 +304,8 @@ enum ReadingField: String, Codable, CaseIterable, Identifiable {
     fileprivate var line: String {
         switch self {
         case .comprehension: return "S|the first three to six words of a sentence of the passage, exactly as printed|explanation"
-        case .vocabulary: return "W|a word of the passage, in its dictionary form|explanation"
-        case .language: return "L|the word or words of the passage as printed|explanation"
+        case .vocabulary: return "W|a word of the passage, in its dictionary form|its part of speech|explanation"
+        case .language: return "L|the word or words of the passage as printed|its part of speech|explanation"
         case .knowledge: return "K|a name, an event or an idea of the passage|explanation"
         }
     }
@@ -297,6 +334,12 @@ struct ReadingNote: Equatable {
     var corrected = ""
     /// The number of its page in the book, when that is known
     var page: Int?
+    /// "명사", "부사" … (user, 2027-01-01: "품사 설명은 어떤 품사인지 알려주고"); nil for everything that is not one word
+    var wordClass: String?
+    /// The nine of Korean school grammar, the dependent noun by its own name, and what is no word of its own
+    static let wordClasses = ["명사", "대명사", "수사", "동사", "형용사", "관형사", "부사", "조사", "감탄사", "의존 명사", "어미", "접사"]
+    private var classSaid: String { wordClass.map { $0 + (ReadingPlanner.ends($0) == 0 ? "예요. " : "이에요. ") } ?? "" }
+    private var classShown: String { wordClass.map { " (\($0))" } ?? "" }
     private var pageName: String { page.map { "\($0)쪽" } ?? "이 쪽" }
 
     static let chapter = "chapter"
@@ -310,13 +353,13 @@ struct ReadingNote: Equatable {
         let around = place == last ? "" : place.neighbours.map { " " + $0 } ?? ""
         switch kind {
         case .word, .language, .knowledge: return "\(there), \(term)." + around
-        case .correction: return "\(there), “\(term)”\(ReadingPlanner.ro(term)) 시작하는 문장은 고쳐 읽었어요." + around
+        case .correction: return "\(there), “\(term)”\(ReadingPlanner.ro(term)) 시작하는 문장은 비문이에요." + around
         default: return "\(there), “\(term)”\(ReadingPlanner.ro(term)) 시작하는 문장이에요." + around
         }
     }
 
     /// Behind the place
-    var spokenAfterLead: String { kind == .correction ? change + " " + explanation : explanation }
+    var spokenAfterLead: String { kind == .correction ? change + " " + explanation : classSaid + explanation }
 
     /// Only the words that are different: two long sentences that are nearly the same cannot be compared by ear
     private var change: String {
@@ -329,10 +372,10 @@ struct ReadingNote: Equatable {
 
     var spoken: String {
         switch kind {
-        case .word, .knowledge: return "\(term). \(explanation)"
-        case .language: return "‘\(term)’, 우리말 규칙이에요. \(explanation)"
+        case .word, .knowledge: return "\(term). \(classSaid)\(explanation)"
+        case .language: return "‘\(term)’, 우리말 규칙이에요. \(classSaid)\(explanation)"
         case .sentence: return "“\(term)” 이 문장은요, \(explanation)"
-        case .correction: return (place?.spoken.map { "\($0)에서 시작하는 문장은 고쳐 읽었어요." } ?? "“\(term)”\(ReadingPlanner.ro(term)) 시작하는 문장은 고치면 더 잘 읽혀요.") + " \(change) \(explanation)"
+        case .correction: return (place?.spoken.map { "\($0)에서 시작하는 문장은 비문이에요." } ?? "“\(term)”\(ReadingPlanner.ro(term)) 시작하는 문장은 비문이에요.") + " \(change) \(explanation)"
         case .gist: return (term == Self.chapter ? "이 장을 정리할게요. " : "\(pageName)을 정리할게요. ") + explanation
         case .question: return "생각해 볼 물음이에요. " + explanation
         }
@@ -340,9 +383,9 @@ struct ReadingNote: Equatable {
 
     var shown: String {
         switch kind {
-        case .word, .language, .knowledge: return "\(term): \(explanation)"
+        case .word, .language, .knowledge: return "\(term)\(classShown): \(explanation)"
         case .sentence: return "“\(term) …” \(explanation)"
-        case .correction: return "고쳐 읽은 문장\n책: \(printed)\n고침: \(corrected)\n\(explanation)"
+        case .correction: return "비문\n책: \(printed)\n고침: \(corrected)\n\(explanation)"
         case .gist: return (term == Self.chapter ? "이 장: " : "\(pageName): ") + explanation
         case .question: return "생각해 볼 물음: " + explanation
         }
@@ -516,7 +559,9 @@ enum ReadingPlanner {
     }
 
     /// One of the reading's own commands, said into the reading
-    static func isCommand(_ text: String) -> Bool {
+    static func isCommand(_ text: String) -> Bool { isExactCommand(text) || ReadingWish.of(text) != nil }
+
+    static func isExactCommand(_ text: String) -> Bool {
         asksToExplain(text, silent: false) || delay(askedBy: text) != nil || asksToGoOn(text) || asksToPhotograph(text) || asksToCollect(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil || noteSpeed(askedBy: text, reading: true) != nil
             || gap(askedBy: text, reading: true) != nil || style(askedBy: text, reading: true) != nil || level(askedBy: text) != nil
             || wait(askedBy: text, reading: true) != nil
@@ -658,7 +703,7 @@ enum ReadingPlanner {
         return englishStop.contains(words) || matches(words, stopPattern)
     }
 
-    fileprivate static func compact(_ text: String) -> String {
+    static func compact(_ text: String) -> String {
         String(text.lowercased().filter { $0.isLetter || $0.isNumber })
     }
 
@@ -770,17 +815,27 @@ enum ReadingPlanner {
         listener use it when reading and writing? If not, leave it out.
         \(ReadingField.allCases.filter(fields.contains).map { "- " + $0.rule }.joined(separator: "\n"))
         - Choose the 2 or 3 most valuable for a page, not one of each kind by force. If you are told how often each kind has come so far, prefer the ones that are behind, \
-        provided the page really offers something.\(fields.contains(.vocabulary) ? difficultWords(level) : "")
+        provided the page really offers something.\(fields.contains(.vocabulary) ? difficultWords(level) : "")\(level.depth.map(depthRules) ?? "")
         - Say what the word or sentence does here: why the author brings up exactly this example, or chooses this word, at this point; which claim \
         it supports or limits; how it follows from what came before. The bare meaning at most in half a sentence.
         - Never an entry of a dictionary or an encyclopaedia. Who a people or a person was, in which century and where, is said only as far \
         as the argument needs it. If your explanation (other than an L line) would fit the same word in any other book, it is wrong.
-          Wrong: W|등대|바닷가에서 불빛으로 뱃길을 알려 주는 탑이에요.
-          Right: W|등대|바로 앞에서 말한 흔들리지 않는 원칙을 눈에 보이게 바꾼 말이에요. 파도는 움직여도 등대는 제자리라서, 지도자도 그래야 한다는 주장을 받쳐 줘요.
+          Wrong: W|등대|명사|바닷가에서 불빛으로 뱃길을 알려 주는 탑이에요.
+          Right: W|등대|명사|바로 앞에서 말한 흔들리지 않는 원칙을 눈에 보이게 바꾼 말이에요. 파도는 움직여도 등대는 제자리라서, 지도자도 그래야 한다는 주장을 받쳐 줘요.
         - Only what these pages, the text read before or well-established facts bear out. The author's own claim is given as 저자는 …라고 해요; where you \
         interpret, say so: …로 볼 수 있어요. When the reason is not clear from the text, do not invent one.
-        - Korean, words that \(level.reader) knows, but do not talk down. Two short sentences, three at most, together at most 130 letters, \
+        - Korean, words that \(level.reader) knows, but do not talk down. Two short sentences, three at most, together at most \(level.longestNote) letters, \
         no brackets, no Chinese characters, no "|". Every sentence ends in ~요, never in ~니다. Leave out what is listed as already explained.
+        """
+    }
+
+    /// The higher the level, the greater the temptation to invent a scholar, an original word or a quotation
+    private static func depthRules(_ depth: String) -> String {
+        "\n" + """
+        - This reader does not need the sentence retold. At least one S or K line of a page is about: \(depth). Show it on the words of this page.
+        - Everything from outside these pages must be common knowledge about this book that you are certain of. No name of a scholar, no school, no quotation, \
+        no word of the original language, no year and no other edition unless you are certain of it; otherwise say it without the name, from the text alone, \
+        or leave it out. Nothing invented, no "학계에서는" without knowing it. An interpretation of your own is marked: …로 볼 수 있어요.
         """
     }
 
@@ -788,12 +843,15 @@ enum ReadingPlanner {
     /// with Chinese characters, and "기준을 완전히 갈아엎지는 마")
     private static func difficultWords(_ level: ReadingLevel) -> String {
         "\n" + """
-        - In addition to these 2 or 3, no difficult word is passed over: a W line also for every word that this reader may well not know for certain (\(level.reader)), above all \
+        - In addition to these 2 or 3, no difficult word is passed over: a W line also for every word that this reader may well not know for certain (\(level.wordReader)), above all \
         one printed with Chinese characters, an uncommon word of Chinese origin (such as 간언 or 혜안), a four-character idiom, an old word. \
         Not the everyday ones, no names; up to 4 more a page, the hardest when there are more, none when there is none. Here the plain meaning comes first, in one short \
         sentence, with the meaning of its syllables in Korean letters when you are certain of it, and then what the word does here: \
-        W|혜안|슬기로울 혜, 눈 안을 써서 꿰뚫어 보는 눈이라는 뜻이에요. 여기서는 겉모습에 속지 않는 지도자의 능력을 가리켜요. \
+        W|혜안|명사|슬기로울 혜, 눈 안을 써서 꿰뚫어 보는 눈이라는 뜻이에요. 여기서는 겉모습에 속지 않는 지도자의 능력을 가리켜요. \
         The word itself is written in Korean letters only, too.
+        - The part of speech in W and L lines is one of 명사, 대명사, 수사, 동사, 형용사, 관형사, 부사, 조사, 감탄사 (of Korean school grammar; 의존 명사, 어미 and 접사 by these names), \
+        for the word as it is used in this sentence; 모든 and 새 are 관형사, 있다 is 형용사 when it means to exist. - when it is an expression of several words or you are not certain. \
+        It is said by the app: do not repeat it in the explanation, except in an L line whose rule hangs on it (같이 as 부사 or 조사, 만큼 as 의존 명사 or 조사).
         """
     }
 
@@ -814,8 +872,9 @@ enum ReadingPlanner {
 
     private static let correctionRules = """
         - Check every sentence as a careful Korean editor does. A sentence is broken, as happens in literal translations, when subject and predicate do not \
-        fit together, a subject is doubled, 그 or 자신 points to the wrong person or to nobody, a particle, an ending or a tense is wrong, a part is missing or doubled, \
-        or a listener would take it for something else than what is meant. Not one that is merely long, old-fashioned, formal, stiff or not to your taste. \
+        fit together, a subject is doubled, 그 or 자신 points to the wrong person or to nobody, a particle, an ending or a tense is wrong, a part that grammar demands is missing or doubled. \
+        The listener is told 비문이에요, so it must be a fault of grammar that every Korean teacher would mark. Not one that is merely long, old-fashioned (하였으되, 이러하매), formal, \
+        stiff, translated word for word, inverted, left unfinished on purpose, or not to your taste. \
         At most 2 a page, the worst ones; none when there is none.
         - Change as few words as possible, and never the meaning. One sentence stays one sentence.
         - First make sure that it is the book and not your reading: every letter of the place must be sharp on the photo. In doubt leave it as printed, without an E line. \
@@ -1336,17 +1395,28 @@ enum ReadingPlanner {
     }
     private static let wordsToFind = 3
 
+    /// "명사|꿰뚫어 보는 눈이에요." → the part of speech; whatever else stands there is taken off when it is only a dash or a word or two
+    static func takeWordClass(_ rest: inout String) -> String? {
+        let parts = rest.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: trimmed) }
+        guard parts.count == 2, parts[0].count <= longestClass else { return nil }
+        rest = parts[1]
+        let name = compact(parts[0])
+        return ReadingNote.wordClasses.first { compact($0) == name }
+    }
+    private static let longestClass = 12
+
     fileprivate static func note(_ line: String) -> ReadingNote? {
         let line = line.replacingOccurrences(of: lineEnd, with: "")
         if let correction = correction(line) { return correction }
-        let parts = line.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: trimmed) }
+        var parts = line.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: trimmed) }
         guard parts.count == 3, !parts[1].isEmpty else { return nil }
+        let wordClass = ["W", "L"].contains(parts[0].uppercased()) ? takeWordClass(&parts[2]) : nil
         // An answer that was cut off in the middle ends without a full stop: half an explanation is not read out
         let explanation = parts[2].replacingOccurrences(of: "|", with: " ")
         guard let last = explanation.last, sentenceEnds.contains(last) else { return nil }
         switch parts[0].uppercased() {
-        case "W": return ReadingNote(kind: .word, term: parts[1], explanation: explanation)
-        case "L": return ReadingNote(kind: .language, term: parts[1], explanation: explanation)
+        case "W": return ReadingNote(kind: .word, term: parts[1], explanation: explanation, wordClass: wordClass)
+        case "L": return ReadingNote(kind: .language, term: parts[1], explanation: explanation, wordClass: wordClass)
         case "K": return ReadingNote(kind: .knowledge, term: parts[1], explanation: explanation)
         case "G": return ReadingNote(kind: .gist, term: parts[1].lowercased(), explanation: explanation)
         case "Q": return ReadingNote(kind: .question, term: parts[1].lowercased(), explanation: explanation)
@@ -2179,7 +2249,7 @@ struct ReadingSession: Equatable {
     /// "독해 3개, 낱말 2개"
     var tally: String {
         let fields = ReadingField.allCases.compactMap { field in counts[field.kind].map { "\(field.korean) \($0)개" } }
-        return (fields + (counts[.correction].map { ["고쳐 읽은 문장 \($0)개"] } ?? [])).joined(separator: ", ")
+        return (fields + (counts[.correction].map { ["비문 \($0)개"] } ?? [])).joined(separator: ", ")
     }
     /// For the question, so that no field is forgotten over the pages
     var balance: String { ReadingField.allCases.map { "\($0.letter) \(counts[$0.kind] ?? 0)" }.joined(separator: ", ") }

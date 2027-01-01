@@ -194,3 +194,100 @@ struct ReadingBookmark: Codable, Equatable {
 
     var isEmpty: Bool { sentences.isEmpty && last.isEmpty }
 }
+
+/// What the user wants the reading to do, understood by its meaning and not by fixed words (user, 2027-01-01: "맥락이 맞으면
+/// 명령에 따르는 것으로"). The usual ways to say it are understood here, at once and without cost; everything else goes to Claude,
+/// which has the same list as the tool `reading`. Both end in the words of a command that the app knows.
+enum ReadingWish: String, CaseIterable {
+    case start, stop, pause, goOn = "go_on", again, explain, nextPage = "next_page", photograph, severalPages = "several_pages", pagesDone = "pages_done"
+    case slower, faster, explainSlower = "explain_slower", explainFaster = "explain_faster", shorterPauses = "shorter_pauses", longerPauses = "longer_pauses"
+    case readAndExplain = "read_and_explain", explainAfterPage = "explain_after_page", readOnly = "read_only", explainOnly = "explain_only", readMyself = "read_myself"
+    case level, explainDelay = "explain_delay", pictureWait = "picture_wait", showPicture = "show_picture", resumeBook = "resume_book"
+
+    /// - Parameter value: a level, minutes or seconds
+    /// - Returns: nil when the value is missing or makes no sense
+    func command(value: String? = nil) -> String? {
+        let number = value.flatMap { Int($0.filter(\.isNumber)) }
+        switch self {
+        case .start: return "독서시작"
+        case .stop: return "독서종료"
+        case .pause: return Self.pauseWords
+        case .goOn: return "계속 읽어 줘"
+        case .again: return "다시 읽어 줘"
+        case .explain: return "설명 시작"
+        case .nextPage: return "다음 페이지"
+        case .photograph: return "페이지 분석해 줘"
+        case .severalPages: return "여러 쪽 찍어 줘"
+        case .pagesDone: return "다 찍었어"
+        case .slower: return "조금 천천히 읽어 줘"
+        case .faster: return "더 빨리 읽어 줘"
+        case .explainSlower: return "설명은 더 천천히 해 줘"
+        case .explainFaster: return "설명은 더 빨리 해 줘"
+        case .shorterPauses: return "마침표에서 더 짧게 쉬어 줘"
+        case .longerPauses: return "마침표에서 더 길게 쉬어 줘"
+        case .readAndExplain: return "설명은 읽으면서 바로 해 줘"
+        case .explainAfterPage: return "설명은 한 쪽 다 읽고 해 줘"
+        case .readOnly: return "전체 읽기만 해 줘"
+        case .explainOnly: return "설명만 해 줘"
+        case .readMyself: return "직접 읽기 시작"
+        case .level: return value.map { "설명 수준을 \($0)으로 바꿔 줘" }.flatMap { ReadingPlanner.level(askedBy: $0) == nil ? nil : $0 }
+        case .explainDelay: return number.map { $0 == 0 ? "바로 설명해 줘" : "\($0)분 뒤에 설명해 줘" } ?? "내가 원할 때 설명해 줘"
+        case .pictureWait: return number.map { "촬영 시간 \($0)초로 바꿔 줘" }
+        case .showPicture: return "페이지 사진 보여 줘"
+        case .resumeBook: return "이어서 읽어 줘"
+        }
+    }
+
+    /// Has no command of its own: only while a question is open "잠깐만" is an answer
+    static let pauseWords = "독서 잠깐 멈춰 줘"
+
+    private static let longest = 26
+    /// Words of a question about the book: "군주가 왜 전쟁을 그만뒀어"
+    private static let asking = "(왜|뭐|뭘|뭔|무슨|무엇|누구|누가|어떻게|어디|언제|얼마|몇|뜻|의미|이유|차이)"
+    private static let please = "(줘|줘요|주세요|줄래|줄래요|주실래요|줄수있어|줄수있어요|봐|봐요|자|래|래요|게|게요|고싶어|고싶어요|겠어|겠어요|면돼|도돼|도돼요|해|해요|까|까요|됐어|됐어요|야겠다|야겠어|부탁해|부탁해요)"
+    private static let book = "(독서|책|읽기|읽는거|읽는것|낭독|책읽기)"
+
+    /// Only while a book is being read, and only what is none of the exact commands (`ReadingPlanner.isExactCommand`).
+    /// nil = not certain: a wrong command in the middle of a book is worse than a moment of waiting
+    /// (examples: 오늘은여기까지만읽자, 너무빨라 and 아까그부분다시읽어줄래, https://regex101.com)
+    static func of(_ text: String) -> ReadingWish? {
+        let words = ReadingPlanner.compact(text).replacingOccurrences(of: "^(민자야|저기|있잖아|그럼|그러면|음|어|아|자)", with: "", options: .regularExpression)
+        func has(_ pattern: String) -> Bool { words.range(of: pattern, options: .regularExpression) != nil }
+        guard (2...longest).contains(words.count), !has(asking), !ReadingPlanner.asksToShowPicture(text) else { return nil }
+        // "독서종료" as the recognition writes it when it is not sure
+        if has("^(독서|독소|독사|덕서|도서)(를|을|는|은|좀|이제)*(종료|종류|종로|정료|종려|종뇨|종요)(해|할게|할래|하자|시켜|시켜줘|줘|해줘|해주세요|할까|부탁해)?(요)?$") { return .stop }
+        let explains = has("(설명|풀이)")
+        if has("(속도|말|읽|너무|좀|조금|더|설명).*(천천히|느리게|느긋|늦춰|줄여)|너무(빨라|빠른|빠르)|^(천천히|느리게)") , !has("(쉬어|쉼|마침표)") { return explains ? .explainSlower : .slower }
+        if has("(속도|말|읽|너무|좀|조금|더|설명).*(빨리|빠르게|올려|높여)|너무(느려|느린|느리)|^빠르게"), !has("(쉬어|쉼|마침표|넘어|넘겨|찍)") { return explains ? .explainFaster : .faster }
+        // Something is explained: which passage, and whether instead of reading, is for Claude to find out
+        if explains {
+            return has("^(지금|이제)?(까지)?(이쪽|이페이지|지금까지|여기까지|읽은|방금읽은|이번쪽).*(설명|풀이).*\(please)$") && !has("(말고|없이|그만|빼)") ? .explain : nil
+        }
+        if has("(사진|페이지|쪽|장|책).*(다시|새로|또).*(찍|촬영).*\(please)$") || has("^(다시|새로|또|한번더|한장더).*(찍|촬영).*\(please)$") { return .photograph }
+        if has("^(이제|자)?(다음|뒷|뒤)(쪽|장|페이지).*(넘|가|읽|찍|보).*") || has("(책장|페이지|쪽|장|책)(을|를)?(막|방금|이제|다)?넘겼") || has("^(이제|방금|막|다)넘겼") { return .nextPage }
+        if has("^(이제|그럼|다시|자)*(계속|이어서|마저|하던대로|진행)(해서|책)?(쭉)?(읽|들|하|해|가|진행).*") && has("\(please)$") { return .goOn }
+        if has("^(\(book)(은|는|를|을)?)?(잠깐|잠시|잠깐만|잠시만|조금|좀|조금만|일단)(만|동안)?(\(book)(은|는|를|을)?)?(만)?(멈춰|멈추|중지|정지|쉬|쉴|기다|조용|스톱|있어|그대로)") || has("^(화장실|전화좀|물좀).*(올게|갔다|받|마시)") || has("^(이따가|이따|조금있다|조금있다가)(다시|마저)?(읽|듣|하)") { return .pause }
+        if has("(다시|한번더|또한번|처음부터|되돌려|못들었|놓쳤).*(읽|들려|말해|낭독|부탁)") && has("\(please)$") || has("^(방금|아까|앞에)?(거|것|말|부분|문장)?(을|를)?(잘)?(못들었|놓쳤)") { return .again }
+        let ends = "(그만|종료|끝내|끝낼|끝낸|끝마|마칠|마치|마무리|중단|접자|접을|덮을|덮자|꺼줘|끌게|끄자|관둘)"
+        if has("\(book).*\(ends)") && (has("\(please)$") || has("(그만|종료|마무리|중단)$")) { return .stop }
+        if has("^(오늘은|오늘|이제|일단)*(여기까지|그만)(만)?(읽|하|할|듣|들을|볼|보|끝|마|해)") && has("\(please)$") || has("^(오늘은|이제)(여기까지|그만|끝)(만)?(요)?$") { return .stop }
+        return nil
+    }
+
+    /// Meant for the reading, but how is for Claude to find out: "아까 그 목소리 말고 설명 좀 줄여서 해 줘"
+    static func seems(_ text: String) -> Bool {
+        let words = ReadingPlanner.compact(text)
+        return words.range(of: "(책|독서|읽|설명|페이지|쪽|사진|찍|촬영|속도|수준|쉼)", options: .regularExpression) != nil
+            && words.range(of: "(줘|줘요|주세요|줄래|줄래요|주실래요|하자|읽자|할래|할래요|할게|할게요|싶어|싶어요|바꿔|바꾸자|멈춰|그만|말아|말아요|마)$", options: .regularExpression) != nil
+    }
+
+    /// For the tool: what each name does
+    static let explained = """
+        start = begin a reading; stop = end it; pause = be quiet for a while, the book stays open; go_on = read on; again = the page or the last sentence once more; \
+        explain = explain what was read, now; next_page = the page has been turned, photograph the new one; photograph = take this page anew; several_pages = photograph several pages first; \
+        pages_done = all of them are photographed; slower, faster = reading speed; explain_slower, explain_faster = only the explanations; shorter_pauses, longer_pauses = between sentences; \
+        read_and_explain = read aloud with explanations in between; explain_after_page = read aloud, explanations at the end of the page; read_only = read aloud without explanations; \
+        explain_only = no reading aloud; read_myself = the person reads; level = for whom it is explained (value); explain_delay = minutes until the explanation (value; 0 = at once, no value = only when asked); \
+        picture_wait = seconds before a picture (value); show_picture = the last picture on the screen; resume_book = go on where the last reading ended
+        """
+}

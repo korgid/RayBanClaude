@@ -136,13 +136,27 @@ for text in ["다시 읽어 줘", "한 번 더", "못 들었어", "방금 거 �
 for text in ["그.", "", "등불이 무슨 뜻이야", "네가 읽은 거 요약해 줘", "아니키가 뭐야", "다음 주 날씨", "독서종료", "넘겼어야 했나"] { check(ReadingPlanner.reply(text) == nil, "something else: \(text)") }
 check(ReadingPlanner.isUnclear("그.") && !ReadingPlanner.isUnclear("등불이 무슨 뜻이야"), "a noise is no question")
 
+print("Parts of speech")
+if case .notes(let classed) = ReadingPlanner.answer("W|혜안|명사|꿰뚫어 보는 눈이에요.\nL|만큼|의존명사|앞말과 띄어 써요.\nW|일석이조|-|한 번에 둘을 얻는다는 뜻이에요.\nW|결코|부사|아니라는 말과 짝을 이뤄요.", explained: []) {
+    check(classed.map(\.wordClass) == ["명사", "의존 명사", nil, "부사"], "told apart from the explanation")
+    check(classed[0].spoken == "혜안. 명사예요. 꿰뚫어 보는 눈이에요." && classed[0].shown == "혜안 (명사): 꿰뚫어 보는 눈이에요." && classed[0].spokenAfterLead == "명사예요. 꿰뚫어 보는 눈이에요.", "said and shown")
+    check(classed[2].spoken == "일석이조. 한 번에 둘을 얻는다는 뜻이에요.", "not certain: nothing is claimed")
+} else { check(false, "explanations with a part of speech") }
+
 print("Level")
-for (text, level) in [("설명 수준 고1로 바꿔 줘", ReadingLevel.high1), ("수준을 중학생으로", .middle), ("중학교 3학년 수준으로 설명해 줘", .middle3), ("초등학교 저학년 눈높이에 맞춰 설명해 줘", .elementaryLower), ("설명 수준을 대학생으로 바꿔 줘", .university), ("성인 수준으로 바꿔 줘", .adult)] {
+for (text, level) in [("설명 수준 고1로 바꿔 줘", ReadingLevel.high1), ("수준을 중학생으로", .middle), ("중학교 3학년 수준으로 설명해 줘", .middle3), ("초등학교 저학년 눈높이에 맞춰 설명해 줘", .elementaryLower), ("설명 수준을 대학생으로 바꿔 줘", .university), ("성인 수준으로 바꿔 줘", .adult),
+                      ("설명 수준을 대학원생으로 바꿔 줘", .graduate), ("비평가 수준으로 설명해 줘", .critic), ("연구자 눈높이에 맞춰 설명해 줘", .researcher), ("수준을 인문학 전공자로 바꿔 줘", .humanities),
+                      ("고전을 즐겨 읽는 독자 수준으로 해 줘", .classics)] {
     check(ReadingPlanner.level(askedBy: text) == level, text)
 }
 for text in ["고1 수학 알려 줘", "수준이 어때", "중학생 수준이 뭐야"] { check(ReadingPlanner.level(askedBy: text) == nil, "not: \(text)") }
 check(Set(ReadingLevel.allCases.map { ReadingPlanner.instructions(level: $0) }).count == ReadingLevel.allCases.count, "every level asks differently")
 check(["elementary", "middle", "high", "adult"].allSatisfy { ReadingLevel(rawValue: $0) != nil }, "levels stored before are still known")
+
+check(ReadingLevel.allCases.count == 16 && ReadingLevel.allCases.suffix(5) == [.classics, .humanities, .graduate, .researcher, .critic], "five levels above the well-read adult")
+check(ReadingLevel.allCases.filter { $0.depth != nil }.allSatisfy { ReadingPlanner.aloudInstructions(level: $0).contains("unless you are certain of it") && $0.wordReader == ReadingLevel.wellRead.reader },
+      "the high levels invent nothing and do not pass over difficult words")
+check(!ReadingPlanner.aloudInstructions(level: .wellRead).contains("unless you are certain of it"), "the levels before are unchanged")
 
 print("Another level in the middle of a page")
 let waiting: [ReadingPiece] = [.nextPage, .text(first), .note(lamp, opens: true), .text(next), .note(daily, opens: true)]
@@ -306,10 +320,10 @@ let lessons = learning.take(rich + "\n")
 check(learning.notes.map(\.kind) == [.correction, .sentence, .language, .knowledge, .gist, .gist, .question], "every kind of line: \(learning.notes.map(\.kind))")
 check(lessons.compactMap(\.text).contains { $0.contains(mended) } && !lessons.compactMap(\.text).contains { $0.contains(broken) }, "the corrected sentence is read")
 let fix = learning.notes[0]
-check(fix.place == nil && fix.spoken.hasPrefix("“그는 당신의 도움을”로 시작하는 문장은 고치면"), "lines that were not marked are not counted: \(fix.spoken)")
+check(fix.place == nil && fix.spoken.hasPrefix("“그는 당신의 도움을”로 시작하는 문장은 비문이에요"), "lines that were not marked are not counted: \(fix.spoken)")
 let markedFix = read("P|left\nT|\(first)⏎ \(mended.replacingOccurrences(of: "받았기 때문에", with: "받았기 때⏎문에"))⏎\nE|\(broken)|\(mended)|주어가 두 번 겹쳐요.\nP|right\nT|\(next)⏎").reader.notes.first
-check(markedFix?.lead(after: nil) == "왼쪽 위에서 두 번째 줄, “그는 당신의 도움을”로 시작하는 문장은 고쳐 읽었어요. 앞 문장은 ‘\(ReadingPlace.start(of: first)!)’\(ReadingPlanner.ro(ReadingPlace.start(of: first)!)) 시작해요.", markedFix?.lead(after: nil) ?? "no place")
-check(markedFix?.spoken.hasPrefix("왼쪽 위에서 두 번째 줄에서 시작하는 문장은 고쳐 읽었어요. 책에는 ‘그는’이라고") == true && fix.kept.contains(broken) && fix.kept.contains(mended), markedFix?.spoken ?? "-")
+check(markedFix?.lead(after: nil) == "왼쪽 위에서 두 번째 줄, “그는 당신의 도움을”로 시작하는 문장은 비문이에요. 앞 문장은 ‘\(ReadingPlace.start(of: first)!)’\(ReadingPlanner.ro(ReadingPlace.start(of: first)!)) 시작해요.", markedFix?.lead(after: nil) ?? "no place")
+check(markedFix?.spoken.hasPrefix("왼쪽 위에서 두 번째 줄에서 시작하는 문장은 비문이에요. 책에는 ‘그는’이라고") == true && fix.kept.contains(broken) && fix.kept.contains(mended), markedFix?.spoken ?? "-")
 check(ReadingPlanner.difference("나는 밥을 먹는다.", "나는 밥을 먹었다.") == ("밥을 먹는다", "밥을 먹었다") && ReadingPlanner.difference("가 나 다 라", "가 나 다 더 라") == ("다 라", "다 더 라") && ReadingPlanner.difference("가 가 나", "가 나") == ("가 가 나", "가 나"), "only the words that differ: \(ReadingPlanner.difference("가 나 다 라", "가 나 다 더 라"))")
 check(read("T|\(broken)\nE|\(broken)|\(mended)|주어가 두 번 겹쳐요.").reader.notes.isEmpty, "said to be corrected but read as printed: not claimed")
 check(read("T|\(mended)\nE|\(mended)|\(mended)|같아요.\nE|[?] 말|고친 말|몰라요.").reader.notes.isEmpty, "nothing changed, or not legible")
@@ -320,7 +334,7 @@ check(ReadingPlanner.withoutNotes(lessons).compactMap(\.note).map(\.kind) == [.c
 var learned = ReadingSession(startedAt: Date(timeIntervalSince1970: 0))
 learned.beginRound(at: Date(timeIntervalSince1970: 0))
 _ = learned.finishRound(.pages(learning.notes), at: Date(timeIntervalSince1970: 1))
-check(learned.tally == "독해 1개, 문법·맞춤법 1개, 배경지식 1개, 고쳐 읽은 문장 1개" && learned.balance == "S 1, W 0, L 1, K 1" && learned.explained.count == 4 && learned.recap == "저자는 동맹이 힘이라고 해요.", learned.tally)
+check(learned.tally == "독해 1개, 문법·맞춤법 1개, 배경지식 1개, 비문 1개" && learned.balance == "S 1, W 0, L 1, K 1" && learned.explained.count == 4 && learned.recap == "저자는 동맹이 힘이라고 해요.", learned.tally)
 check((try? JSONDecoder().decode(ReadingBookmark.self, from: Data("{\"sentences\":[],\"terms\":[],\"read\":[],\"last\":[1]}".utf8)))?.last == [1], "a bookmark of an older version")
 check(ReadingRecord.note(startedAt: Date(timeIntervalSince1970: 0), levels: [.middle], parts: [ReadingRecordPart(time: Date(timeIntervalSince1970: 0), notes: learning.notes)]).contains("분야별로 모아 보기\n독해: 그가 당신의 도움을\n문법·맞춤법: 때문에\n배경지식: 격퇴"), "the note by fields")
 let onlyWords = ReadingPlanner.aloudInstructions(level: .middle, gist: false, fields: [.vocabulary])

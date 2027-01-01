@@ -652,6 +652,17 @@ struct ContentView: View {
                     .font(.hudMono(11, weight: .medium))
                     .foregroundStyle(Color.hudViolet)
             }
+            // So large that it is seen from the book (user, 2027-01-01)
+            if let sign = viewModel.talkSign ?? (viewModel.state == .listening ? .hearing : nil) {
+                HStack(spacing: 10) {
+                    Image(systemName: sign == .hearing ? "ear" : sign == .again ? "questionmark.bubble" : "ellipsis.bubble")
+                        .font(.system(size: 20, weight: .semibold))
+                    Text(tr(sign.english, sign.korean)).font(.system(size: 19, weight: .semibold)).lineLimit(3)
+                    Spacer()
+                }
+                .foregroundStyle(Color.hudViolet)
+                .accessibilityElement(children: .combine)
+            }
             if let place = viewModel.stack.place {
                 Text(tr(place.english, place.korean)).font(.hudMono(11)).foregroundStyle(Color.hudInk).frame(maxWidth: .infinity, alignment: .leading)
             }

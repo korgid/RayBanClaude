@@ -120,6 +120,105 @@ struct MeetingChunker {
     }
 }
 
+/// Somebody near the iPhone begins to speak: known long before the words are (user, 2027-01-01: "듣고 있는지 알 수가 없어").
+/// Only the sound is looked at: clearly louder than the room, and with the even vibration of a voice, which a page being
+/// turned does not have. Only used while nothing of the app's own can be heard by the microphone.
+struct VoiceOnset {
+    enum Event: Equatable {
+        case began
+        /// Quiet again; for so many seconds there was a voice
+        case ended(seconds: Double)
+    }
+
+    /// So many of the last steps of a tenth of a second have a voice: it has begun
+    private static let needed = 3
+    private static let window = 4
+    /// So many without one: it is over
+    private static let quietSteps = 6
+    private static let lowestLevel: Float = 0.003
+    private static let aboveRoom: Float = 3
+    private static let even: Float = 0.5
+    /// The room's level follows slowly upwards and at once downwards
+    private static let rise: Float = 1.005
+    private static let lowestRoom: Float = 0.0005
+    private static let louderAfterMistake: Float = 1.5
+    private static let highestDemand: Float = 4
+    /// Every second sample is enough: 8 kHz, and voices from 80 to 400 Hz
+    private static let stride = 2
+    private static let lags = 20...100
+
+    private var rest: [Float] = []
+    private var recent: [Bool] = []
+    private var quiet = 0
+    private var voiced = 0
+    private var room: Float = 0.002
+    private var demand: Float = 1
+    private(set) var isVoice = false
+
+    mutating func reset() {
+        rest = []
+        recent = []
+        quiet = 0
+        voiced = 0
+        isVoice = false
+    }
+
+    /// It was nobody who meant the app: louder next time
+    mutating func wasMistaken() { demand = min(demand * Self.louderAfterMistake, Self.highestDemand) }
+    mutating func wasRight() { demand = 1 }
+
+    mutating func add(_ new: [Float]) -> [Event] {
+        rest.append(contentsOf: new)
+        var events: [Event] = []
+        while rest.count >= MeetingChunker.frame {
+            let step = Array(rest[..<MeetingChunker.frame])
+            rest.removeFirst(MeetingChunker.frame)
+            if let event = look(at: step) { events.append(event) }
+        }
+        return events
+    }
+
+    private mutating func look(at step: [Float]) -> Event? {
+        let level = MeetingChunker.loudness(step)
+        let isLoud = level > max(Self.lowestLevel, room * Self.aboveRoom) * demand
+        room = max(Self.lowestRoom, min(room * Self.rise, level))
+        let hasVoice = isLoud && Self.evenness(step) > Self.even
+        recent = Array((recent + [hasVoice]).suffix(Self.window))
+        if isVoice {
+            if hasVoice { voiced += 1 }
+            quiet = hasVoice ? 0 : quiet + 1
+            guard quiet >= Self.quietSteps else { return nil }
+            let seconds = Double(voiced * MeetingChunker.frame) / Double(MeetingChunker.rate)
+            let left = rest
+            reset()
+            rest = left
+            return .ended(seconds: seconds)
+        }
+        guard recent.filter({ $0 }).count >= Self.needed else { return nil }
+        isVoice = true
+        voiced = Self.needed
+        quiet = 0
+        return .began
+    }
+
+    /// 1: the sound repeats itself exactly at the pitch of a voice, 0: it does not at all
+    static func evenness(_ step: [Float]) -> Float {
+        let thin = Swift.stride(from: 0, to: step.count, by: stride).map { step[$0] }
+        let middle = thin.reduce(0, +) / Float(max(thin.count, 1))
+        let wave = thin.map { $0 - middle }
+        return lags.map { lag -> Float in
+            var (product, first, second): (Float, Float, Float) = (0, 0, 0)
+            (0..<max(wave.count - lag, 0)).forEach { at in
+                product += wave[at] * wave[at + lag]
+                first += wave[at] * wave[at]
+                second += wave[at + lag] * wave[at + lag]
+            }
+            let size = (first * second).squareRoot()
+            return size > 0 ? product / size : 0
+        }.max() ?? 0
+    }
+}
+
 /// What the meeting's own recognition did, for the line at the end of the meeting. Counted under the listener's lock.
 struct MeetingEngineCounts: Equatable {
     var pieces = 0

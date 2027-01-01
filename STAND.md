@@ -263,6 +263,15 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Spaces: one behind a comma is put back (`spaced`); for other line ends the instruction asks for it.
 - Not tested on the iPhone.
 
+## Heard, higher levels, 비문, commands by meaning, settings at once (branch `claude/reading-aide`, 2027-01-01 from 13:27, all asked for by the user; not in 202701011152)
+- **The user could not tell whether a question was being heard.** As soon as somebody near the iPhone begins to speak the book stops (`VoiceOnset` in `MeetingChunker.swift`: louder than the room and with a voice's even vibration; 0.33 s in the cloud, a page being turned does not count), only when the sound is on glasses or earphones. Understood: one soft tone, "생각하는 중 · “…”" in large letters in the banner, after 2.5 s "찾아보고 있어요." Nothing for the app: the sentence goes on where it stopped (`TalkHold`), after two such voices it is not stopped again for three minutes. A voice without words: asked once more, at most every three minutes. Through a loudspeaker the name still has to come first, and the book stops only when the words are known.
+- **Five levels above the well-read adult** (`ReadingLevel.depth`): classics, humanities, graduate, researcher, critic. Difficult words stay those of the well-read adult. The instruction forbids names, quotations and original words that are not certain. Tried on one real page: each level explains differently.
+- **"비문이에요"** is said for every broken sentence, with place, original, correction and reason; old-fashioned or inverted sentences do not count (tried on a made-up page: two of two found, none wrongly). "전체 읽기만" still reads as printed and says nothing.
+- **Parts of speech** in word and grammar explanations (`ReadingNote.wordClass`, the nine of school grammar, 의존 명사, 어미, 접사): "혜안. 명사예요. …".
+- **Commands by meaning** (`ReadingWish` in `ReadingFlow.swift`): usual wordings at once and free, everything else through Claude's tool `reading`, which ends in the words of a known command (`follow`). Questions about the book are counterexamples in `ios/Checks/Talk`; add new wording there first. Before, Claude had no tool and told the user to say "독서종료".
+- **Settings count for what is running** (`applyWhileRunning`), at "저장": voice, microphone during a reading, records, way of taking pictures, language of the meeting, listening time. The language of a live translation is chosen at its start.
+- Not tested on the iPhone.
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

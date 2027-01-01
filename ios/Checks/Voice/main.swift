@@ -223,6 +223,27 @@ if arguments.count >= 4 {
         check(tempos.enumerated().allSatisfy { ($0.offset == 1 ? 5.5...8.7 : 5.8...7.3).contains($0.element) }, "every sentence of a book at the same tempo, slowly, too: \(tempos.map { String(format: "%.1f", $0) })")
     }
 
+    print("4b. Somebody begins to speak into a reading")
+    do {
+        var dice = SystemRandomNumberGenerator()
+        func noise(_ seconds: Double, _ level: Float) -> [Float] { (0..<Int(seconds * 16_000)).map { _ in Float.random(in: -1...1, using: &dice) * level } }
+        func events(_ sound: [Float]) -> [(at: Double, what: VoiceOnset.Event)] {
+            var onset = VoiceOnset()
+            return stride(from: 0, to: sound.count, by: 1024).flatMap { start in
+                onset.add(Array(sound[start..<min(start + 1024, sound.count)])).map { (Double(start + 1024) / 16_000, $0) }
+            }
+        }
+        let asked = engine.speak("이 문장은 왜 이렇게 쓴 거야?", speed: 1, rest: 0.28).map { NaturalVoiceEngine.resampled($0, to: 16_000) } ?? []
+        let peak = max(asked.map(abs).max() ?? 1, 0.01)
+        for level: Float in [0.3, 0.08, 0.03] {
+            let found = events(noise(3, 0.001) + zip(asked, noise(4, 0.001)).map { $0 / peak * level + $1 } + noise(2, 0.001))
+            check(found.first?.what == .began && found.first.map { $0.at < 3.7 } == true && found.count == 2, "heard within \(String(format: "%.2f", (found.first?.at ?? 99) - 3)) s, and its end, at level \(level)")
+        }
+        let page = (0..<12).flatMap { noise(0.12, 0.05 + 0.1 * Float($0 % 3)) + noise(0.03, 0.01) }
+        let chime = (0..<2_560).map { Float(sin(2 * Double.pi * 1_047 * Double($0) / 16_000)) * 0.2 }
+        check(events(noise(2, 0.001) + page + noise(1, 0.001) + chime + noise(1, 0.001)).isEmpty, "a page being turned and the app's own tone are nobody")
+    }
+
     print("5. The voice as the app uses it: made in the background, the iPhone's voice steps in")
     let voice = NaturalVoice(folder: arguments[1])
     var got: [String] = []

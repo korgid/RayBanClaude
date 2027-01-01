@@ -75,6 +75,8 @@ final class Chime {
     private let endWav = Chime.makeWAV(tones: [(880, 0.10), (587, 0.14)])
     /// How long the ending tones take, with a little room
     static let endLength: UInt64 = 450_000_000
+    /// One soft "띵": what you said has been understood
+    private let heardWav = Chime.makeWAV(tones: [(1047, 0.16)])
     private let shutterWav = Chime.makeShutterWAV()
     /// One second of nothing, to be repeated
     static let silence = Chime.makeWAV(tones: [(0, 1)])
@@ -120,6 +122,10 @@ final class Chime {
 
     func play() {
         playData(wav, volume: 0.7)
+    }
+
+    func playHeard() {
+        playData(heardWav, volume: 0.6)
     }
 
     /// The listening is over: the two tones the other way round

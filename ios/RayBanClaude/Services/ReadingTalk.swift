@@ -1,5 +1,67 @@
 import Foundation
 
+/// What the user can see and hear while speaking into a reading (user, 2027-01-01: "듣고 있는지 알 수가 없어")
+enum TalkSign: Equatable {
+    case hearing
+    case thinking(String)
+    case again
+
+    var korean: String {
+        switch self {
+        case .hearing: return "듣는 중"
+        case .thinking(let words): return words.isEmpty ? "생각하는 중" : "생각하는 중 · “\(words)”"
+        case .again: return "잘 못 들었어요 · 다시 말씀해 주세요"
+        }
+    }
+    var english: String {
+        switch self {
+        case .hearing: return "Listening"
+        case .thinking(let words): return words.isEmpty ? "Thinking" : "Thinking · “\(words)”"
+        case .again: return "Not understood · please say it again"
+        }
+    }
+}
+
+/// Somebody has begun to speak and the book has stopped: what happens next, until words show whether it was for the app
+struct TalkHold {
+    enum Step: Equatable { case wait, goOn, take(String), askAgain }
+
+    private let began: Date
+    private var ended: Date?
+    private var seconds: Double = 0
+    private var words: (text: String?, at: Date)?
+
+    /// The words come about a second after the voice
+    private static let writing: TimeInterval = 1.8
+    /// A breath between two halves of a question
+    private static let breath: TimeInterval = 1.4
+    private static let longest: TimeInterval = 12
+    /// Shorter than this it was a cough or a word to oneself: not worth a question
+    private static let worthAsking = 1.2
+
+    init(at now: Date) { began = now }
+
+    mutating func speaks() { ended = nil }
+    mutating func quiet(after seconds: Double, at now: Date) {
+        self.seconds += seconds
+        ended = now
+    }
+    /// - Parameter waiting: nil when it was clearly not for the app
+    mutating func heard(_ waiting: String?, at now: Date) { words = (waiting, now) }
+
+    func step(at now: Date, mayAsk: Bool) -> Step {
+        if now.timeIntervalSince(began) >= Self.longest { return .goOn }
+        guard let ended else { return .wait }
+        guard let words else {
+            guard now.timeIntervalSince(ended) >= Self.writing else { return .wait }
+            return mayAsk && seconds >= Self.worthAsking ? .askAgain : .goOn
+        }
+        guard let text = words.text else { return .goOn }
+        guard now.timeIntervalSince(max(ended, words.at)) >= Self.breath else { return .wait }
+        return ReadingTalk.seemsAsked(text) ? .take(text) : .goOn
+    }
+}
+
 /// While a book is read or explained the iPhone's microphone hears on, and what the user says is done (user, 2026-12-31).
 /// What is not clearly meant for the app is left out: it would cost money, and the reading would stop for nothing.
 /// Decisions only, without microphone or voice: checked before every build (ios/Checks/Talk).
@@ -49,12 +111,23 @@ struct ReadingTalk {
         }
         guard close else { return nil }
         let whole = pending.flatMap { now.timeIntervalSince($0.at) <= Self.breath ? $0.text + " " + text : nil } ?? text
-        guard (Self.shortest...Self.longest).contains(OwnVoice.compact(whole).count), asks(whole) else {
+        guard (Self.shortest...Self.longest).contains(OwnVoice.compact(whole).count), asks(whole) || ReadingWish.seems(whole) else {
             pending = (text, now)
             return nil
         }
         pending = nil
         return .question(whole)
+    }
+
+    /// Words that were heard and are no whole question: the rest may still come
+    func waiting(at now: Date) -> String? { pending.flatMap { now.timeIntervalSince($0.at) <= Self.breath ? $0.text : nil } }
+    mutating func forget() { pending = nil }
+
+    /// Said into the reading, nothing more came, and it has a word of asking in it: the end was only misheard
+    /// (examples: 은혜가무슨뜻인 and 이부분이해, https://regex101.com)
+    static func seemsAsked(_ text: String) -> Bool {
+        let words = OwnVoice.compact(text)
+        return (shortest...longest).contains(words.count) && words.range(of: "(무슨|무엇|뭐|뭔|왜|뜻|의미|이해|설명|알려|어떻게|누구)", options: .regularExpression) != nil
     }
 
     /// "이 문장 무슨 뜻이야", "군주가 왜 미움을 받아", "쉽게 설명해 줘"

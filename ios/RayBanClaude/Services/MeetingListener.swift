@@ -14,6 +14,7 @@ final class MeetingListener: @unchecked Sendable {
     private var active = false
     private var shaper = SoundShaper(.voice)
     private var chunker = MeetingChunker()
+    private var onset = VoiceOnset()
 
     /// Shorter pieces while another language is being interpreted (the piece that is growing simply ends sooner)
     func setQuick(_ quick: Bool) {
@@ -32,6 +33,15 @@ final class MeetingListener: @unchecked Sendable {
 
     /// A piece of talk, written down. Called on the main thread.
     var onText: ((String) -> Void)?
+    /// Somebody begins or stops speaking into a reading, before there are words. Called on the main thread.
+    var onVoice: ((VoiceOnset.Event) -> Void)?
+
+    /// Whether the last voice was meant for the app
+    func judgeVoice(meant: Bool) {
+        lock.lock()
+        if meant { onset.wasRight() } else { onset.wasMistaken() }
+        lock.unlock()
+    }
     /// The model could not be opened. Called on the main thread, once.
     var onFailure: (() -> Void)?
     /// For checks: makes the recognizer (the app takes the one it has fetched)
@@ -79,6 +89,7 @@ final class MeetingListener: @unchecked Sendable {
         chunker.reset()
         chunker.talk = talk
         chunker.answers = true
+        onset.reset()
         active = true
         lock.unlock()
     }
@@ -118,7 +129,9 @@ final class MeetingListener: @unchecked Sendable {
         }
         let samples = Array(UnsafeBufferPointer(start: data[0], count: Int(voice.frameLength)))
         let pieces = chunker.add(samples)
+        let voices = chunker.talk ? onset.add(samples) : []
         lock.unlock()
+        voices.forEach { voice in DispatchQueue.main.async { [weak self] in self?.onVoice?(voice) } }
         pieces.forEach(enqueue)
     }
 

@@ -9,11 +9,11 @@ import UIKit
 @MainActor
 final class DirectClaudeClient {
     /// Expired or deleted: the settings show a line above everything else until an answer comes again
-    static var keyWasRefused: Bool {
+    nonisolated static var keyWasRefused: Bool {
         get { UserDefaults.standard.bool(forKey: keyRefusedKey) }
         set { if newValue != keyWasRefused { UserDefaults.standard.set(newValue, forKey: keyRefusedKey) } }
     }
-    private static let keyRefusedKey = "RayBanClaudeKeyRefused"
+    private nonisolated static let keyRefusedKey = "RayBanClaudeKeyRefused"
 
     struct ToolOutput {
         let text: String

@@ -84,7 +84,7 @@ struct SideMenu: View {
             .frame(minHeight: HUDMetrics.button)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 
     @ViewBuilder
@@ -166,7 +166,7 @@ struct SideMenu: View {
             }
             .accessibilityLabel(tr("Reset conversation", "대화 새로 시작"))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
     }
@@ -196,7 +196,7 @@ struct SideMenu: View {
             .frame(minHeight: 50)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 
     @ViewBuilder
@@ -224,6 +224,6 @@ struct SideMenu: View {
             .frame(minHeight: 46)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 }

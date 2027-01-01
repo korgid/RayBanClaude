@@ -840,7 +840,8 @@ enum ReadingPlanner {
         \(explanationRules(level, fields))
 
         Answer with one line for each, nothing else, no numbering and no Markdown:
-        N|118|119: always the very first line, the page numbers printed on the left and the right page, ? for one that you cannot see; N|118 when only one page is open
+        N|118|119: always the very first line, the page numbers printed on the left and the right page, ? for one that you cannot see; N|118 when only one page is open. \
+        Look for them in all corners and at the middle of the upper and lower edge of each page, also beside a running title; they are small, and the right one is one more than the left one
         C|left|bottom: only when running text of a page is missing on every photo. First the page (left, right or both), then where it is missing: \
         bottom, top, left, right (it goes on beyond that edge of the photo) or covered (a hand or an object lies on the text); several with commas
         \(lineList)
@@ -875,7 +876,8 @@ enum ReadingPlanner {
         to understand in between what the author means.
 
         Answer line by line in reading order (left page, then right page), nothing else, no numbering and no Markdown:
-        N|118|119: always the very first line, the page numbers printed on the left and the right page, ? for one that you cannot see; N|118 when only one page is open
+        N|118|119: always the very first line, the page numbers printed on the left and the right page, ? for one that you cannot see; N|118 when only one page is open. \
+        Look for them in all corners and at the middle of the upper and lower edge of each page, also beside a running title; they are small, and the right one is one more than the left one
         C|left|bottom: right behind it, only when running text of a page is missing on every photo. First the page (left, right or both), then where it \
         is missing: bottom, top, left, right (it goes on beyond that edge of the photo) or covered (a hand or an object lies on the text); several with commas
         P|left or P|right, a line of its own before the first text of each page when two pages are open
@@ -894,7 +896,7 @@ enum ReadingPlanner {
         with \(pageEnd) instead of \(lineEnd) at the place where the left page ends and the right one begins, and with \
         the space behind it unless it divides a word (만약\(pageEnd) 그들이, 떨\(pageEnd)어졌다).
         - Mark every printed line end inside of a T, BT or HT line with \(lineEnd), at exactly the place where the line ends in the book, also inside of a word \
-        (떨\(lineEnd)어졌다) and behind the last letter of a line with which the T line ends. A T line that ends in the middle of a printed line, because the \
+        (떨\(lineEnd)어졌다). Between two words their space stays, behind the mark: 점을\(lineEnd) 취하려고, 않으므로,\(lineEnd) 군주는. Also behind the last letter of a line with which the T line ends. A T line that ends in the middle of a printed line, because the \
         next sentence begins in the same line, has none at its end. As many \(lineEnd) as there are printed lines: they are counted, so that the \
         listener can be told in which line something stands. They are not read out.
         - Before you begin, go around both pages: are the first and the last line of the running text there, and the beginning and the end of \
@@ -990,11 +992,80 @@ enum ReadingPlanner {
         unread.filter { $0.note?.isExplanation != true || $0 == saying }
     }
 
-    /// The page is read without explanations: those of this page are gone, those of the next one stay
-    static func withoutNotesOnPage(_ unread: [ReadingPiece]) -> [ReadingPiece] {
-        let page = unread.prefix { $0 != .nextPage }
-        return page.filter { !$0.isNote } + unread.dropFirst(page.count)
+    /// "전체 읽기만": explanations are there, but they are not said (user, 2027-01-01: always both, whatever is chosen). Those whose
+    /// text is over are taken off the front; the others stay where they are, so that they count as soon as they are wanted
+    static func passedNotes(_ unread: [ReadingPiece]) -> (passed: [ReadingPiece], rest: [ReadingPiece]) {
+        let passed = unread.prefix(while: \.isNote)
+        return (Array(passed), Array(unread.dropFirst(passed.count)))
     }
+
+    /// Without explanations a broken sentence is read as it is printed: nobody would say that it was corrected
+    static func asPrinted(_ unread: [ReadingPiece]) -> [ReadingPiece] {
+        let page = unread.prefix { $0 != .nextPage }
+        var result: [ReadingPiece] = []
+        for piece in page {
+            if let note = piece.note, note.kind == .correction, let place = result.lastIndex(where: { $0.text != nil }), case .text(let text, let opens) = result[place],
+               let printed = swapped(text, note.corrected, note.printed) {
+                result[place] = .text(printed, opens: opens)
+            } else {
+                result.append(piece)
+            }
+        }
+        return result + unread.dropFirst(page.count)
+    }
+
+    private static func swapped(_ text: String, _ from: String, _ to: String) -> String? {
+        guard !from.isEmpty, !to.isEmpty, let place = text.range(of: from) else { return nil }
+        return text.replacingCharacters(in: place, with: to)
+    }
+
+    /// The pages were explained first and are read aloud now: every explanation behind the text it belongs to
+    /// - Parameter notes: those that are still looking for their text
+    static func merged(_ pieces: [ReadingPiece], _ notes: inout [ReadingNote]) -> [ReadingPiece] {
+        var result: [ReadingPiece] = []
+        for piece in pieces {
+            guard case .text(var text, let opens) = piece else {
+                result.append(piece)
+                continue
+            }
+            let words = compact(text)
+            let own = notes.compactMap { note -> (note: ReadingNote, at: String.Index)? in
+                guard note.kind != .gist, note.kind != .question else { return nil }
+                let term = compact(note.kind == .correction ? note.printed : note.term)
+                guard !term.isEmpty else { return nil }
+                // "기만하다" stands there as "기만했다"
+                let stem = note.kind == .sentence || note.kind == .correction ? term : String(term.prefix(max(min(term.count, 2), term.count - 2)))
+                return words.range(of: stem).map { (note, $0.lowerBound) }
+            }.sorted { $0.at < $1.at }.map(\.note)
+            notes.removeAll(where: own.contains)
+            let said = own.filter { note in
+                guard note.kind == .correction else { return true }
+                guard let corrected = swapped(text, note.printed, note.corrected) else { return false }
+                text = corrected
+                return true
+            }
+            result.append(.text(text, opens: opens))
+            result += said.enumerated().map { .note($0.element, opens: $0.offset == 0) }
+        }
+        return result
+    }
+
+    /// The very first sentence of a page begins only when the second one follows it without a hole (user, 2027-01-01: after the
+    /// first full stop it was quiet for too long). The rest of the answer is still on its way then, and its sound has to be made
+    /// - Parameters:
+    ///   - second: the next piece of the book; nil = has not come yet
+    ///   - isMade: its sound is there
+    ///   - making: seconds of work for one second of sound on this iPhone
+    ///   - waited: since the first sentence was there
+    static func beginsPage(first: String, second: String?, isMade: Bool, making: Double?, isComplete: Bool, waited: TimeInterval) -> Bool {
+        if waited >= longestFirstWait || isMade { return true }
+        guard let second else { return isComplete }
+        // It is made while the first one is being heard
+        return Double(second.count) * (making ?? usualMaking) <= Double(first.count) * safeShare
+    }
+    static let longestFirstWait: TimeInterval = 6
+    private static let usualMaking = 0.5
+    private static let safeShare = 0.7
 
     /// "사람들은"으로, "그러나"로, "말"로
     static func ro(_ word: String) -> String { [0, 8].contains(ends(word)) ? "로" : "으로" }
@@ -1099,6 +1170,13 @@ enum ReadingPlanner {
         let words = text.uppercased()
         if words.contains("UNREADABLE") { return .unreadable }
         return words.contains("NONE") ? .nothingNew : .broken
+    }
+
+    /// A space that got lost behind a comma at the end of a printed line (seen on the user's iPhone, 2027-01-01: "않으므로,군주는").
+    /// Only between two Korean letters: "1,000" stays
+    static func spaced(_ text: String) -> String {
+        // "않으므로,군주는" → "않으므로, 군주는" (https://regex101.com)
+        text.replacingOccurrences(of: "(?<=[가-힣]),(?=[가-힣])", with: ", ", options: .regularExpression)
     }
 
     /// Cut after a full stop, with the quotation mark or bracket that closes behind it; "3.5" and "1. 서론" stay whole
@@ -1731,7 +1809,7 @@ struct PageReader {
         // What stands behind the end of the page belongs to the lines of the next one
         let ends = all.filter { end in turn.map { end <= $0 } ?? true }
         if turn != nil { carried = all.count - ends.count }
-        let text = marked.filter { $0 != mark && $0 != pageMark }.split(separator: " ").joined(separator: " ")
+        let text = ReadingPlanner.spaced(marked.filter { $0 != mark && $0 != pageMark }).split(separator: " ").joined(separator: " ")
         let sentences = ReadingPlanner.sentences(text)
         var before = 0
         for sentence in sentences {
@@ -1981,9 +2059,17 @@ enum ReadingGap: String, Codable, CaseIterable, Identifiable {
 }
 
 /// How the book is read: the speed of the voice and the pauses
+/// Who is heard: the book in the app's own voice, its explanations in a man's, so that the ear knows at once where one begins
+/// (user, 2027-01-01: number 7 of the samples, without a choice in Settings). Both lie in the same file of the engine.
+enum ReadingVoice: Int32 {
+    /// Number of the sample minus one
+    case book = 0, explaining = 6
+}
+
 struct ReadingPace: Hashable {
     var speed: ReadingSpeed = .normal
     var gap: ReadingGap = .medium
+    var voice: ReadingVoice = .book
 
     var rate: Float { speed.rate }
     var appleFactor: Float { speed.appleFactor }
@@ -1993,8 +2079,11 @@ struct ReadingPace: Hashable {
     var longRest: TimeInterval { rest * 1.25 }
 
     func slower(by steps: Int) -> ReadingPace {
-        ReadingPace(speed: (0..<steps).reduce(speed) { now, _ in now.changed(by: .slower) ?? now }, gap: gap)
+        ReadingPace(speed: (0..<steps).reduce(speed) { now, _ in now.changed(by: .slower) ?? now }, gap: gap, voice: voice)
     }
+
+    /// The same pace, said by the one who explains
+    var explaining: ReadingPace { ReadingPace(speed: speed, gap: gap, voice: .explaining) }
 
     /// Two steps slower: for the place of an explanation, which is looked for in the book meanwhile
     var forPlaces: ReadingPace {

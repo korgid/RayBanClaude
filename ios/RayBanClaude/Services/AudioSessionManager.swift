@@ -97,6 +97,9 @@ final class AudioSessionManager {
         if !alreadyConfigured {
             try session.setCategory(.playAndRecord, mode: mode, options: wanted)
         }
+        // While the microphone is on, iOS holds back every vibration, and no button could be felt during a reading
+        // (user, 2027-01-01). Not in a meeting or a conversation: the microphone would hear it
+        if session.allowHapticsAndSystemSoundsDuringRecording != hearsReader { try? session.setAllowHapticsAndSystemSoundsDuringRecording(hearsReader) }
         // Say before switching on which device is wanted: otherwise iOS opens the last one first, and the car
         // shows a phone call for a moment although the sound belongs on the glasses
         if !sessionActive { routeToBluetoothMicIfAvailable() }

@@ -139,7 +139,7 @@ private struct AnswerActions: View {
             ShareLink(item: text) { icon("square.and.arrow.up") }
                 .accessibilityLabel(tr("Share answer", "답변 공유"))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         // The icons line up with the text, their touch areas reach further
         .padding(.leading, -12)
     }

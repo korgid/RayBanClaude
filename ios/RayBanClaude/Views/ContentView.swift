@@ -135,7 +135,7 @@ struct ContentView: View {
             statusLine.padding(.horizontal, 96)
             HStack(spacing: 0) {
                 Button {
-                    haptic(.light)
+                    haptic()
                     setMenu(true)
                 } label: {
                     // The Claude app's menu sign: a long line over a short one
@@ -158,7 +158,8 @@ struct ContentView: View {
                 moreMenu
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
+        .menuStyle(.button)
         .padding(.horizontal, 6)
     }
 
@@ -329,7 +330,7 @@ struct ContentView: View {
     /// The side menu and the round buttons lead here. Nothing new happens to microphone or sound: these are the same
     /// ways a spoken or typed command takes.
     private func run(_ tap: FunctionTap) {
-        haptic(.light)
+        haptic()
         if menuOpen { setMenu(false) }
         if case .routeElsewhere = tap {} else { askingDestination = false }
         switch tap {
@@ -429,7 +430,8 @@ struct ContentView: View {
             .accessibilityLabel(viewModel.listeningPlace == .glasses ? tr("Sound: glasses", "안경으로 듣는 중") : tr("Sound: other Bluetooth", "다른 블루투스로 듣는 중"))
             .accessibilityHint(viewModel.listeningPlace == .glasses ? tr("Switches to the other Bluetooth device", "누르면 다른 블루투스 기기로 바꿔요") : tr("Switches to the glasses", "누르면 안경으로 바꿔요"))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
+        .menuStyle(.button)
         .frame(maxWidth: 420)
         .padding(.horizontal, 14)
     }
@@ -596,6 +598,7 @@ struct ContentView: View {
             }
             .accessibilityLabel(tr("Send code to Claude", "코드를 Claude에게 보내기"))
         }
+        .buttonStyle(.press)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .hudPanel(border: Color.hudOK.opacity(0.5), accent: .hudOK)
@@ -623,6 +626,7 @@ struct ContentView: View {
                 .foregroundStyle(Color.hudMuted)
                 .lineLimit(2)
         }
+        .buttonStyle(.press)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .hudPanel(border: .hudGold)
@@ -687,6 +691,7 @@ struct ContentView: View {
                 }
             }
         }
+        .buttonStyle(.press)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .hudPanel(border: .hudViolet)
@@ -701,8 +706,7 @@ struct ContentView: View {
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, minHeight: 40)
         }
-        .buttonStyle(.bordered)
-        .tint(Color.hudViolet)
+        .buttonStyle(.pressBox(.hudViolet))
     }
 
     private func noticeBanner(_ text: String) -> some View {
@@ -783,7 +787,7 @@ struct ContentView: View {
                     .accessibilityLabel(tr("Send", "보내기"))
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .padding(9)
         .background {
             RoundedRectangle(cornerRadius: 28, style: .continuous)
@@ -859,7 +863,7 @@ struct ContentView: View {
     }
 
     private func micTapped() {
-        haptic(viewModel.state == .speaking ? .rigid : .medium)
+        haptic()
         fieldFocused = false
         if viewModel.state == .speaking {
             viewModel.interruptSpeaking()
@@ -876,7 +880,7 @@ struct ContentView: View {
         textInput = ""
         askingDestination = false
         fieldFocused = false
-        haptic(.light)
+        haptic()
         send(text)
     }
 
@@ -894,8 +898,8 @@ struct ContentView: View {
         }
     }
 
-    private func haptic(_ style: UIImpactFeedbackGenerator.FeedbackStyle) {
-        UIImpactFeedbackGenerator(style: style).impactOccurred()
+    private func haptic() {
+        Haptics.tap()
     }
 }
 
@@ -1069,7 +1073,7 @@ struct TimersBar: View {
                         .padding(.vertical, 6)
                         .hudPanel(border: Color.hudGold.opacity(0.7), glow: Color.hudGold.opacity(0.25), tint: .hudGold)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     .accessibilityLabel((timer.isAlarm ? tr("Alarm", "알람") : tr("Timer", "타이머")) + " \(timer.label), " + tr("tap to delete", "탭하면 삭제"))
                 }
             }

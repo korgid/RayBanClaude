@@ -203,16 +203,18 @@ struct HUDButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: HUDMetrics.radius, style: .continuous)
-        configuration.label
-            .font(.system(size: 15, weight: .semibold))
-            .textCase(nil)
-            .foregroundStyle(filled ? Color.hudBackground : color)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(filled ? color : color.opacity(0.08), in: shape)
-            .overlay(shape.strokeBorder(color.opacity(filled ? 1 : 0.7), lineWidth: HUDMetrics.hairline))
-            .contentShape(shape)
-            .opacity(configuration.isPressed ? 0.7 : 1)
+        PressFeel(isPressed: configuration.isPressed) { isDown in
+            configuration.label
+                .font(.system(size: 15, weight: .semibold))
+                .textCase(nil)
+                .foregroundStyle(filled ? Color.hudBackground : color)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(filled ? color : color.opacity(0.08), in: shape)
+                .overlay(shape.strokeBorder(color.opacity(filled ? 1 : 0.7), lineWidth: HUDMetrics.hairline))
+                .contentShape(shape)
+                .opacity(isDown ? 0.6 : 1)
+        }
     }
 }
 

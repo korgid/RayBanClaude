@@ -379,7 +379,30 @@ for text in ["설명은 한 쪽 다 읽고 해 줘", "설명은 페이지 끝날
 for text in ["설명은 바로 해 줘", "설명은 읽는 중간에 해 줘", "설명은 읽으면서 바로 해 줘"] { check(ReadingPlanner.notesAtEnd(askedBy: text) == false, text) }
 for text in ["설명해 줘", "설명으로 바꿔 줘", "이 문장 설명해 줘", "설명 수준 고1로 바꿔 줘"] { check(ReadingPlanner.notesAtEnd(askedBy: text) == nil, "not: \(text)") }
 
-check(ReadingStep.order(streamed, notes: .none, complete: true).allSatisfy { !$0.piece.isNote } && !ReadingPlanner.withoutNotesOnPage(streamed).prefix { $0 != .nextPage }.contains(where: \.isNote) && ReadingPlanner.withoutNotesOnPage(streamed).last?.isNote == true, "without explanations; the next page keeps its own")
+check(ReadingStep.order(streamed, notes: .none, complete: true).allSatisfy { !$0.piece.isNote }, "without explanations")
+do {
+    // Both are always there; what is chosen decides only what is said (user, 2027-01-01)
+    let (passed, rest) = ReadingPlanner.passedNotes([.note(lamp, opens: true), .text(first), .note(daily, opens: true), .nextPage])
+    check(passed == [.note(lamp, opens: true)] && rest == [.text(first), .note(daily, opens: true), .nextPage], "passed without a word, and kept")
+    check(ReadingPlanner.notesNow(read: [.text(first)], unread: passed + rest) == [.note(lamp, opens: true), .note(daily, opens: true)], "“설명 시작” still knows them")
+    let broken = ReadingNote(kind: .correction, term: "그는 길을", explanation: "주어가 둘이에요.", printed: "그는 길을 그가 갔다.", corrected: "그는 길을 갔다.")
+    let page: [ReadingPiece] = [.text("해가 떴다. 그는 길을 갔다.", opens: true), .note(broken, opens: false), .nextPage, .text("그는 길을 갔다."), .note(broken, opens: false)]
+    check(ReadingPlanner.asPrinted(page) == [.text("해가 떴다. 그는 길을 그가 갔다.", opens: true)] + page.dropFirst(2), "without explanations as it is printed, page by page")
+    let deceive = ReadingNote(kind: .word, term: "기만하다", explanation: "속이는 일이에요."), people = ReadingNote(kind: .sentence, term: "사람들은 군주를", explanation: "따랐다는 뜻이에요.")
+    let nowhere = ReadingNote(kind: .knowledge, term: "로마", explanation: "옛 나라예요."), gist = ReadingNote(kind: .gist, term: "page", explanation: "믿음 이야기예요.")
+    var open = [deceive, nowhere, broken, people, gist]
+    let merged = ReadingPlanner.merged([.text("사람들은 군주를 따랐다. 그는 모두를 기만했다."), .nextPage, .text("그는 길을 그가 갔다.")], &open)
+    check(merged == [.text("사람들은 군주를 따랐다. 그는 모두를 기만했다."), .note(people, opens: true), .note(deceive, opens: false), .nextPage, .text("그는 길을 갔다."), .note(broken, opens: true)] && open == [nowhere, gist], "explained first, read aloud afterwards: every explanation behind its text")
+}
+do {
+    let short = "그는 왔다.", long = String(repeating: "가", count: 60)
+    check(!ReadingPlanner.beginsPage(first: long, second: nil, isMade: false, making: 0.3, isComplete: false, waited: 2), "the second sentence has not come: the first one waits")
+    check(ReadingPlanner.beginsPage(first: long, second: long, isMade: false, making: 0.3, isComplete: false, waited: 0) && !ReadingPlanner.beginsPage(first: short, second: long, isMade: false, making: 0.5, isComplete: false, waited: 0), "made in time while the first one is heard, or not")
+    check(ReadingPlanner.beginsPage(first: short, second: long, isMade: true, making: 2, isComplete: false, waited: 0) && ReadingPlanner.beginsPage(first: short, second: nil, isMade: false, making: nil, isComplete: true, waited: 0)
+          && ReadingPlanner.beginsPage(first: short, second: nil, isMade: false, making: nil, isComplete: false, waited: ReadingPlanner.longestFirstWait), "ready, the only one, or waited long enough")
+}
+check(ReadingPlanner.spaced("않으므로,군주는 1,000명, 그리고") == "않으므로, 군주는 1,000명, 그리고", "a space behind a comma, not in a figure")
+check(ReadingPace(speed: .normal).explaining.voice == .explaining && ReadingPace(speed: .normal).explaining.slower(by: 2).voice == .explaining && ReadingPace().voice == .book && ReadingVoice.explaining.rawValue == 6, "explanations in voice 7, also slower; the book in its own")
 check(ReadingPlanner.aloudInstructions(level: .middle, notes: .none).contains("without explanations") && !ReadingPlanner.aloudInstructions(level: .middle).contains("This time"), "not even asked for")
 for (text, style) in [("전체 읽기만 해 줘", ReadingStyle.aloudOnly), ("설명은 빼 줘", .aloudOnly), ("설명 없이 읽어 줘", .aloudOnly), ("설명만 해 줘", .explain), ("설명은 한꺼번에 해 줘", .aloudAfterPage)] { check(ReadingPlanner.style(askedBy: text, reading: true) == style, text) }
 for (text, style) in [("설명 없이 책 읽어 줘", ReadingStyle.aloudOnly), ("전체 읽기만 시작", .aloudOnly), ("설명만 시작해 줘", .explain)] { check(ReadingPlanner.style(startedBy: text) == style && ReadingPlanner.asksToStart(text), text) }

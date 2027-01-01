@@ -1598,7 +1598,7 @@ final class SpeechManager: NSObject, ObservableObject {
         guard speaksNaturally, ahead[key] == nil, !KoreanReading.pieces(text).isEmpty else { return }
         let entry = Ahead()
         ahead[key] = entry
-        entry.job = naturalVoice.make(text, speed: pace?.rate ?? 1, rest: pace?.rest, ahead: true) { wave in
+        entry.job = naturalVoice.make(text, speed: pace?.rate ?? 1, rest: pace?.rest, voice: (pace?.voice ?? .book).rawValue, ahead: true) { wave in
             MainActor.assumeIsolated {
                 entry.made = true
                 entry.wave = wave
@@ -1606,6 +1606,15 @@ final class SpeechManager: NSObject, ObservableObject {
             }
         }
     }
+
+    /// Its sound is there, or it will not come from the app's own voice anyway
+    func isPrepared(_ text: String, pace: ReadingPace?) -> Bool {
+        guard speaksNaturally else { return true }
+        return ahead[AheadKey(text: text, pace: pace)]?.made == true
+    }
+
+    /// Seconds of work for one second of sound, measured with the last sentence
+    var voiceWork: Double? { naturalVoice.lastReport.flatMap { $0.sound > 0 ? $0.work / $0.sound : nil } }
 
     /// The sound of the last notice; nil when the iPhone's voice said it
     private(set) var lastWave: Data?
@@ -1638,7 +1647,7 @@ final class SpeechManager: NSObject, ObservableObject {
             }
             ready.then = { [weak self] wave in self?.briefMade(id, wave: wave, text: text, brisk: false, pace: pace) }
         } else {
-            briefJobs[id] = naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest) { [weak self] wave in
+            briefJobs[id] = naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest, voice: (pace?.voice ?? .book).rawValue) { [weak self] wave in
                 MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk, pace: pace) }
             }
         }
@@ -1658,7 +1667,7 @@ final class SpeechManager: NSObject, ObservableObject {
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: Self.retryPause)
                 guard let self, self.briefJobs[id] != nil else { return }
-                self.briefJobs[id] = self.naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest) { [weak self] wave in
+                self.briefJobs[id] = self.naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest, voice: (pace?.voice ?? .book).rawValue) { [weak self] wave in
                     MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk, pace: pace) }
                 }
             }

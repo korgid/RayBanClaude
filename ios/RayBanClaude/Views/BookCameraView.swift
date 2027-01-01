@@ -67,6 +67,7 @@ struct BookCameraView: View {
                     .disabled(camera.state == .shooting)
                 }
             }
+            .buttonStyle(.press)
             .padding(20)
         }
         .task { if !DemoMode.isActive { await camera.start() } }

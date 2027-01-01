@@ -131,6 +131,21 @@ check(!NaturalVoice.givesBack(free: 1_810_000_000, staysLoaded: false), "a memor
 check(NaturalVoice.givesBack(free: 300_000_000, staysLoaded: false) && !NaturalVoice.givesBack(free: 300_000_000, staysLoaded: true), "300 MB: kept only while a book is read")
 check(NaturalVoice.givesBack(free: 100_000_000, staysLoaded: true), "100 MB: given back even then")
 
+/// The middle one of the pitches found in pieces of 40 ms
+func pitch(_ sound: SpokenSound?) -> Double {
+    guard let sound else { return 0 }
+    let size = sound.rate / 25
+    let found = stride(from: 0, to: sound.samples.count - 2 * size, by: size * 2).compactMap { start -> Double? in
+        let piece = Array(sound.samples[start..<(start + 2 * size)])
+        guard NaturalVoiceEngine.loudness(piece) > 0.05 else { return nil }
+        let fits = stride(from: sound.rate / 400, to: sound.rate / 65, by: 4).map { lag in
+            (lag, stride(from: 0, to: size, by: 4).reduce(Float(0)) { $0 + piece[$1] * piece[$1 + lag] })
+        }
+        return fits.max { $0.1 < $1.1 }.map { Double(sound.rate) / Double($0.0) }
+    }.sorted()
+    return found.isEmpty ? 0 : found[found.count / 2]
+}
+
 let arguments = CommandLine.arguments
 if arguments.count >= 4 {
     print("4. The real voice, heard by the meeting's recognition")
@@ -181,8 +196,8 @@ if arguments.count >= 4 {
     check(engine.speak("会議を始めます", speed: 1) == nil, "another language is left to the iPhone's voice")
     check(engine.speak("🙂", speed: 1) == nil, "nothing sayable gives no sound")
 
-    func tempo(_ text: String, _ speed: Float) -> Double {
-        guard let sound = engine.speak(text, speed: speed, rest: 0.28) else { return 0 }
+    func tempo(_ text: String, _ speed: Float, voice: Int32 = NaturalVoiceEngine.voice) -> Double {
+        guard let sound = engine.speak(text, speed: speed, rest: 0.28, voice: voice) else { return 0 }
         let step = sound.rate / 50
         let voiced = stride(from: 0, to: sound.samples.count - step, by: step).filter { NaturalVoiceEngine.loudness(Array(sound.samples[$0..<($0 + step)])) > 0.01 }.count
         return Double(KoreanReading.spoken(text).unicodeScalars.filter { (0xAC00...0xD7A3).contains($0.value) }.count) * 50 / Double(max(voiced, 1))
@@ -191,6 +206,16 @@ if arguments.count >= 4 {
         let slow = "그리고 대신은 군주를 속일 수 없다는 점을 알기 때문에 처신을 잘하려고 노력해요."
         let heard = engine.speak(slow, speed: speed, rest: 0.28).map { ear.transcribe(NaturalVoiceEngine.resampled($0, to: 16_000)) } ?? ""
         check(difference(letters(slow), letters(heard)) <= 0.15, "stretched and still understood: \(heard)")
+    }
+    do {
+        // The explanations in a man's voice (number 7 of the samples), out of the same file
+        let note = "여기서 군주는 신하의 속마음을 믿지 말고 행동을 보라는 뜻이에요."
+        let man = engine.speak(note, speed: 0.8, rest: 0.28, voice: 6), woman = engine.speak(note, speed: 0.8, rest: 0.28)
+        let heard = man.map { ear.transcribe(NaturalVoiceEngine.resampled($0, to: 16_000)) } ?? ""
+        check(difference(letters(note), letters(heard)) <= 0.15, "the voice of the explanations is understood: \(heard)")
+        check(pitch(man) > 60 && pitch(man) * 1.3 < pitch(woman), String(format: "and much lower than the book's: %.0f and %.0f Hz", pitch(man), pitch(woman)))
+        let tempos = [note, "참소는 남을 헐뜯는 말이에요."].map { tempo($0, 0.8, voice: 6) / 0.8 }
+        check(tempos.allSatisfy { (5.6...7.5).contains($0) }, "at the tempo that was chosen: \(tempos.map { String(format: "%.1f", $0) })")
     }
     for speed: Float in [1, 0.7] {
         let tempos = ["째는 무용지물입니다.", "그는 왔다.", "제22장 군주의 측근 신하들", "그리고 대신은 자신이 군주를 속일 수 없다는 점을 알기 때문에 처신을 잘하려고 노력하게 됩니다."].map { tempo($0, speed) / Double(speed) }

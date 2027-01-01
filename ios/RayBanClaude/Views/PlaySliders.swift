@@ -161,7 +161,7 @@ struct RecordRow: View {
                 .font(.footnote.monospacedDigit())
             }
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.pressTinted)
     }
 
     private static func clock(_ time: TimeInterval) -> String {

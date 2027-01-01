@@ -254,6 +254,15 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - **Several pages first, then one after the other** (`PageStack.swift`; "여러 쪽 찍어 줘", button "여러 쪽 찍어 두기", menu, "여러 쪽 찍기" on the iPhone's camera page): with the glasses one picture after the other, at least 7 s apart, until "다 찍었어"; not in "직접 읽기". No question between the pages; the next picture is worked out while the page before is being read (`workAhead`). Pictures lie in the temporary folder until they are read. After the last one the reading ends.
 - Music stops when a reading starts and plays on when it is over (`AudioSessionManager.stopMusic`, `holdsMusic`): the sound is given back with a notice only at the end. Whether a music app really goes on then is its own decision; not tested on the iPhone.
 
+## Text and explanations always both, and a few more (branch `claude/reading-aide`, 2027-01-01 from 12:39, all asked for by the user; not in 202701011152)
+- **Every photographed page is kept as text and with its explanations, whatever way is chosen** (`KeptPage` in `SessionViewModel.swift`). Another way of reading in Settings, the menu or by voice goes on with this page at once, without a new picture (`leaveWay`, `takeWay`, `keptRound`). "전체 읽기만" passes its explanations silently (`heldNotes`) and reads broken sentences as printed. "설명만" has the text written out in the background after the explanations; the explanations are put behind their sentences later (`ReadingPlanner.merged`). "직접 읽기" keeps the text only, its explanations are asked for when they are wanted. The page is forgotten when it is turned or photographed anew.
+- Extra cost, estimated: "전체 읽기만" about 0.6 cents a page more, "설명만" about 4 to 5 cents a picture more; the ways that read and explain cost the same.
+- Explanations are said by voice 7 (man, sid 6; user's choice out of the samples, without a setting), the book stays with voice 1 (`ReadingVoice`, part of `ReadingPace`). Same engine file: no download, no more memory, no pause for changing.
+- The first sentence of a page begins only when the second one will follow without a hole, 6 s at most (`ReadingPlanner.beginsPage`).
+- Buttons give way, turn darker and are felt (`PressStyle.swift`; use `.press`, `.pressTinted`, `.pressBox` instead of `.plain`, `.borderless`, `.bordered`). Rows in the forms of Settings keep iOS's own highlight. Vibration while the microphone is on needs `setAllowHapticsAndSystemSoundsDuringRecording`, set only during a reading.
+- Spaces: one behind a comma is put back (`spaced`); for other line ends the instruction asks for it.
+- Not tested on the iPhone.
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

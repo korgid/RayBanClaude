@@ -68,8 +68,8 @@ struct SettingsView: View {
         if hasChanges {
             HStack(spacing: 10) {
                 Text(tr("Not saved yet", "바꾼 것이 아직 저장되지 않았어요")).font(.footnote).foregroundStyle(Color.hudInk).frame(maxWidth: .infinity, alignment: .leading)
-                Button(tr("Undo", "되돌리기"), action: takeOver).buttonStyle(.bordered)
-                Button(tr("Save", "저장"), action: saveChanges).buttonStyle(.borderedProminent).fontWeight(.semibold)
+                Button(tr("Undo", "되돌리기"), action: takeOver).buttonStyle(HUDButtonStyle())
+                Button(tr("Save", "저장"), action: saveChanges).buttonStyle(HUDButtonStyle(filled: true))
             }
             .tint(.hudCyan)
             .padding(.horizontal, 16).padding(.vertical, 10)
@@ -915,7 +915,7 @@ struct AddCustomModeView: View {
                                         .overlay(RoundedRectangle(cornerRadius: HUDMetrics.radius)
                                             .strokeBorder(isSelected ? Color.clear : Color.hudLine, lineWidth: HUDMetrics.hairline))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                             }
                         }
                     }
@@ -928,7 +928,7 @@ struct AddCustomModeView: View {
                                         .frame(width: 34, height: 34)
                                         .overlay(Circle().strokeBorder(.white, lineWidth: selectedColor == hex ? 3 : 0))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                             }
                         }
                     }

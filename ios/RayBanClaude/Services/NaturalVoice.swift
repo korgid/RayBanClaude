@@ -15,7 +15,8 @@ final class NaturalVoiceEngine {
     /// Names on the iPhone (`EnginePack`); `Engine/voice.sh` gives the files for the checks the same ones
     static let files = ["supertonic-duration.onnx", "supertonic-text.onnx", "supertonic-estimator.onnx", "supertonic-vocoder.onnx",
                         "supertonic-tts.json", "supertonic-indexer.bin", "supertonic-voices.bin"]
-    private static let voice: Int32 = 0
+    /// Voice 1. The file holds all ten, so another one needs no download and no more memory
+    static let voice: Int32 = 0
     /// As in the samples the user listened to
     private static let steps: Int32 = 8
     /// The same sentence sounds the same every time
@@ -57,14 +58,14 @@ final class NaturalVoiceEngine {
 
     /// nil: there is nothing to say in it, or the voice gave no sound
     /// - Parameter rest: the longest silence within it and the one behind it; nil = as the voice makes them
-    func speak(_ text: String, speed: Float, rest: TimeInterval? = nil) -> SpokenSound? {
+    func speak(_ text: String, speed: Float, rest: TimeInterval? = nil, voice: Int32 = NaturalVoiceEngine.voice) -> SpokenSound? {
         // An English sentence in between is said in English by the same voice; other languages are not
         guard let (reading, isKorean) = KoreanReading.sayable(text) else { return nil }
         // Cut at a comma: with the comma the voice stays up, without it the model ends the sentence there
         let spoken = isKorean ? reading + (KoreanReading.goesOn(text) ? "," : "") : reading
-        guard let rest else { return sound(spoken, isKorean: isKorean, speed: speed).map(Self.levelled) }
+        guard let rest else { return sound(spoken, isKorean: isKorean, speed: speed, voice: voice).map(Self.levelled) }
         // In a book: every sentence at the same tempo. Slowly by stretching, see `evened`
-        guard let first = sound(spoken, isKorean: isKorean, speed: isKorean ? max(speed, 1) : speed) else { return nil }
+        guard let first = sound(spoken, isKorean: isKorean, speed: isKorean ? max(speed, 1) : speed, voice: voice) else { return nil }
         return Self.levelled(Self.paced(isKorean ? Self.evened(speed, syllables: reading, in: first) : first, rest: rest))
     }
 
@@ -116,9 +117,9 @@ final class NaturalVoiceEngine {
         return result
     }
 
-    private func sound(_ spoken: String, isKorean: Bool, speed: Float) -> SpokenSound? {
+    private func sound(_ spoken: String, isKorean: Bool, speed: Float, voice: Int32) -> SpokenSound? {
         var config = SherpaOnnxGenerationConfig()
-        config.sid = Self.voice
+        config.sid = voice
         config.num_steps = Self.steps
         config.speed = speed
         let made = (isKorean ? Self.korean : Self.english).withCString { options -> UnsafePointer<SherpaOnnxGeneratedAudio>? in
@@ -363,13 +364,13 @@ final class NaturalVoice: @unchecked Sendable {
     ///   - pause: silence in front of it
     ///   - ahead: not needed yet; everything that is needed goes first (`Job.hurry`)
     @discardableResult
-    func make(_ text: String, speed: Float, rest: TimeInterval? = nil, pause: TimeInterval = 0, ahead: Bool = false, done: @escaping (Data?) -> Void) -> Job {
+    func make(_ text: String, speed: Float, rest: TimeInterval? = nil, pause: TimeInterval = 0, voice: Int32 = NaturalVoiceEngine.voice, ahead: Bool = false, done: @escaping (Data?) -> Void) -> Job {
         let job = Job(ahead: ahead)
         lock.lock()
         waiting.append((job, { [self] in
             guard !job.isCancelled else { return }
             let start = Date()
-            let sound = loaded().flatMap { engine in proven ? engine.speak(text, speed: speed, rest: rest) : risky { engine.speak(text, speed: speed, rest: rest) } }
+            let sound = loaded().flatMap { engine in proven ? engine.speak(text, speed: speed, rest: rest, voice: voice) : risky { engine.speak(text, speed: speed, rest: rest, voice: voice) } }
             if sound != nil, !proven {
                 proven = true
                 attempts = 0

@@ -33,7 +33,7 @@ struct ReadingRecordsView: View {
                             Spacer()
                             ShareLink(item: file) { Image(systemName: "square.and.arrow.up") }.labelStyle(.iconOnly)
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.pressTinted)
                     }
                     Button(tr("Delete from the iPhone", "아이폰에서 지우기"), role: .destructive) { delete(reading) }.font(.footnote)
                 }

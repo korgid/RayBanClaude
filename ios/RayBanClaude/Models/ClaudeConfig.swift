@@ -105,9 +105,9 @@ struct ClaudeConfig: Codable, Equatable {
     var readingPace: ReadingPace { ReadingPace(speed: readingSpeed, gap: readingGap) }
     /// Explanations are read slower than the book
     var readingNoteSpeed: ReadingNoteSpeed = .slow
-    var readingNotePace: ReadingPace { readingPace.slower(by: readingNoteSpeed.rawValue) }
+    var readingNotePace: ReadingPace { readingPace.slower(by: readingNoteSpeed.rawValue).explaining }
     /// The place of an explanation never faster than the explanation
-    var readingPlacePace: ReadingPace { readingPace.slower(by: max(readingNoteSpeed.rawValue, ReadingNoteSpeed.slow.rawValue)) }
+    var readingPlacePace: ReadingPace { readingPace.slower(by: max(readingNoteSpeed.rawValue, ReadingNoteSpeed.slow.rawValue)).explaining }
     func readingPace(for piece: ReadingPiece) -> ReadingPace { piece.isNote ? readingNotePace : readingPace }
     /// What is explained, and whether each page ends with what the author says on it
     var readingFields: Set<ReadingField> = Set(ReadingField.allCases)

@@ -2470,7 +2470,10 @@ final class SessionViewModel: ObservableObject {
     private var sayingNow: ReadingPiece?
     /// As chosen when this page began; a change counts from the next page on
     private var pageNotes = ReadingNotes.between
-    /// The pages were asked for without explanations: when they are wanted after all, they have to be asked for
+    /// Explanations of this page that were passed without a word ("전체 읽기만"); said as soon as they are wanted
+    private var heldNotes: [ReadingPiece] = []
+    private var firstPieceAt: Date?
+    /// The pages have no explanations of this kind yet: when they are wanted after all, they have to be asked for
     private var askedWithoutNotes = false
     /// Explanations of a new level that are still being asked for, and until when the end of the page waits for them
     private var notesAsked: Set<UUID> = []
@@ -2526,21 +2529,37 @@ final class SessionViewModel: ObservableObject {
     private func changeQuietly(to style: ReadingStyle) {
         guard config.readingStyle != style else { return }
         let changesMode = config.readingMode != style.mode
-        if changesMode { dropHeld() }
+        if changesMode { leaveWay() }
         config.readingStyle = style
         transcript.append(TranscriptMessage(role: .system, text: "📖 " + tr(style.english, style.korean)))
         guard changesMode else { return }
+        takeWay()
+        restForReading()
+    }
+
+    /// Another way of reading: what is being said in the old one stops, the page itself stays (`kept`)
+    private func leaveWay() {
+        dropHeld()
+        stopShelf()
+        kept?.said += notesSaid.map(\.key)
+        hasMoved = true
         dropPages()
         speechManager.dropBriefs()
+    }
+
+    /// The page that was photographed last goes on in the new way, without another picture (user, 2027-01-01)
+    private func takeWay() {
         reading?.finishedSpeaking(at: Date())
-        if style == .own { reading?.hurry() } // the open page is looked at once
-        restForReading()
+        usesKept = kept != nil && !takesPictures && !collects && !stackWasRead && (!stack.isOn || stack.now != nil)
+        readingWaitsUntil = .distantPast
+        repeatedBefore = nil
+        if readsOwn, !usesKept { reading?.hurry() } // the open page is looked at once
     }
 
     private func changeReadingStyle(to style: ReadingStyle) async {
         config.readingNotes = style.notes ?? config.readingNotes
         guard config.readingMode == style.mode || reading == nil else {
-            switchReading(to: style.mode)
+            await switchReading(to: style.mode)
             return
         }
         config.readingStyle = style
@@ -2558,9 +2577,17 @@ final class SessionViewModel: ObservableObject {
         guard reading != nil else { return }
         // This page already, not only the next one (user, 2027-01-01)
         pageNotes = config.readingNotes
-        if config.readingNotes != .none, askedWithoutNotes {
+        guard config.readingMode == .aloud, config.readingNotes != .none else { return }
+        if askedWithoutNotes {
             askedWithoutNotes = false
             readingLevelChanged()
+        }
+        guard !heldNotes.isEmpty else { return }
+        if pageReader == nil || unread.first == .nextPage {
+            explainNow() // the text is over: what was passed comes now
+        } else if config.readingNotes == .afterPage {
+            unread = heldNotes + unread // said behind the text
+            heldNotes = []
         }
     }
 
@@ -2600,7 +2627,7 @@ final class SessionViewModel: ObservableObject {
         if reading != nil, !stallAnswerPending, let mode = ReadingPlanner.mode(switchedBy: text) {
             heldQuestion = nil
             transcript.append(TranscriptMessage(role: .user, text: text))
-            switchReading(to: mode)
+            await switchReading(to: mode)
             return true
         }
         if !stallAnswerPending, let wait = ReadingPlanner.wait(askedBy: text, reading: reading != nil) {
@@ -2669,7 +2696,7 @@ final class SessionViewModel: ObservableObject {
             if again || turnsByHand || OwnReading.asks(text) {
                 heldQuestion = nil
                 transcript.append(TranscriptMessage(role: .user, text: text))
-                if again, let lastOwnAnswer { await sayOwn(lastOwnAnswer) } else if turnsByHand { dropPages(); hasTurned = true } else { await answerOwn(text) }
+                if again, let lastOwnAnswer { await sayOwn(lastOwnAnswer, pace: config.readingNotePace) } else if turnsByHand { dropPages(); hasTurned = true } else { await answerOwn(text) }
                 if state != .idle || reading?.isPaused == true { restForReading() }
                 return true
             }
@@ -2833,6 +2860,7 @@ final class SessionViewModel: ObservableObject {
         pageRequest = nil
         pageReader = nil
         unread = []
+        heldNotes = []
         pageRead = []
         pagePlace = nil
         repeated = []
@@ -2855,6 +2883,7 @@ final class SessionViewModel: ObservableObject {
         ReadingArchive.shared.change(to: config.readingLevel)
         guard pageReader != nil else { return } // explaining sees it by itself (`explain`), the next page anyway
         unread = ReadingPlanner.withoutNotes(unread, saying: sayingNow)
+        heldNotes = []
         dropsOldNotes = true
         askedWithoutNotes = config.readingNotes == .none
         askedAnew = []
@@ -2917,12 +2946,15 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// "읽어주기로 바꿔 줘" in the middle of a reading; Settings remember it
-    private func switchReading(to mode: ReadingMode) {
-        if mode != .explain { dropHeld() }
+    private func switchReading(to mode: ReadingMode) async {
+        leaveWay()
         config.readingMode = mode
-        dropPages()
-        reading?.finishedSpeaking(at: Date())
-        if mode == .own { reading?.hurry() } // the open page is looked at once
+        takeWay()
+        if usesKept, mode != .own {
+            // Said before the page goes on in the new way
+            await confirmReading(mode == .aloud ? tr("I read this page aloud now.", "찍어 둔 쪽을 읽어 드릴게요.") : tr("I only explain from now on.", "이제 설명만 할게요."))
+            return
+        }
         sayHere(mode == .own ? Self.ownLine : mode == .aloud
             ? tr("I take a picture in a moment and read the book aloud.", "잠시 뒤에 찍어서 책을 읽어 드릴게요.")
             : tr("From the next pictures on I explain difficult words.", "다음 사진부터 어려운 말을 설명할게요."))
@@ -2950,6 +2982,7 @@ final class SessionViewModel: ObservableObject {
         forgetShelf()
         explainsAtOnce = false
         toldWaiting = nil
+        kept = nil
         energy = ReadingEnergy(startedAt: session.startedAt, battery: Self.battery)
         energySeen = session.startedAt
         ownAsked = []
@@ -3119,6 +3152,7 @@ final class SessionViewModel: ObservableObject {
         noteEnergy()
         reading = nil
         dropPages()
+        kept = nil
         forgetShelf()
         forgetCut()
         lastCut = []
@@ -3262,6 +3296,13 @@ final class SessionViewModel: ObservableObject {
             await sayReading(tr("Reading yourself needs the open page only, so the pictures are deleted.", "직접 읽기는 펼친 쪽만 봐서, 찍어 둔 사진은 지웠어요."))
             return
         }
+        if usesKept {
+            usesKept = false
+            if let page = kept {
+                await keptRound(session.id, page)
+                return
+            }
+        }
         if collects {
             if !byHand, now >= nextShotAt { await collectRound(session.id) }
             return
@@ -3332,7 +3373,8 @@ final class SessionViewModel: ObservableObject {
             ahead = nil
             lastPagePicture = picture.files.last.flatMap { try? Data(contentsOf: $0) }
             photosArrived = Date()
-            requestPages([], fold: [], coarse: picture.isCoarse, known: reading?.explained ?? [], for: id, ready: ready.work)
+            kept = nil
+            requestPages(known: reading?.explained ?? [], for: id) { await ready.work.value }
             await readOn(id)
             return
         }
@@ -3381,14 +3423,18 @@ final class SessionViewModel: ObservableObject {
         }
         // The first one shows what the second may lack
         prepared += cutPictures
+        let page = KeptPage(images: prepared, fold: fold, isCoarse: coarse, shotAt: shotAt, known: known)
+        kept = page
+        usesKept = false
         if readsOwn {
             readingWork = .analyzing
-            await keepOwnPages(id, images: prepared, fold: fold, coarse: coarse, ticket: ticket)
+            await keepOwnPages(id, page, ticket: ticket)
             return
         }
         if config.readingMode == .aloud {
             readingWork = .analyzing
-            requestPages(prepared, fold: fold, coarse: coarse, known: known, for: id)
+            writeOut(page, withNotes: true)
+            requestPages(known: known, for: id) { page }
             await readOn(id)
             return
         }
@@ -3536,15 +3582,31 @@ final class SessionViewModel: ObservableObject {
         }
         // The page before is just being heard once more
         while shelfRuns, reading?.id == id { try? await Task.sleep(nanoseconds: Self.noticeStep) }
-        // Another way of reading meanwhile: this answer belongs to nothing any more
-        guard reading?.id == id, config.readingMode == .explain else { return }
-        readingWork = nil
+        guard reading?.id == id else { return }
         let numbers = ReadingPages.numbers(inAnswer: reply)
-        switch ReadingPlanner.answer(reply, explained: known) {
-        case .notes(let notes):
+        let answer = ReadingPlanner.answer(reply, explained: known)
+        if case .notes(let notes) = answer {
             page.notes = notes.map(polite)
             page.pages = numbers
             page.isPartly = ReadingPlanner.wasPartlyLegible(reply)
+        }
+        // The text as well, so that the page can be read aloud at any moment without another picture (user, 2027-01-01)
+        if let kept, kept.images + kept.fold == page.images {
+            switch answer {
+            case .notes, .nothingNew:
+                kept.explained = page.notes
+                kept.explainedFor = page.key
+                kept.numbers = numbers
+                if kept.state == .new, !costTracker.isOverBudget(config.monthlyBudgetUSD) { writeOut(kept, withNotes: false) }
+            case .unreadable, .broken: break
+            }
+        }
+        // Another way of reading meanwhile: `keptRound` goes on with it
+        guard config.readingMode == .explain else { return }
+        usesKept = false
+        readingWork = nil
+        switch answer {
+        case .notes(let notes):
             page.isWanted = explainsAtOnce || asked.isWanted // photographed for this: one after the other, without waiting
             explainsAtOnce = false
             await closeRound(id, .explained(notes), saying: nil)
@@ -3572,6 +3634,145 @@ final class SessionViewModel: ObservableObject {
             await closeRound(id, .noAnswer, saying: Self.noReadingAnswer(false))
             if explainsAtOnce, !byHand { reading?.hurry() }
         }
+    }
+
+    // MARK: The page that was photographed last, as text and with its explanations, whatever way of reading is chosen (user, 2027-01-01)
+
+    @MainActor
+    private final class KeptPage {
+        enum State { case new, coming, whole, failed }
+        let images: [Data]
+        let fold: [Data]
+        let isCoarse: Bool
+        let shotAt: Date
+        /// Explained on the pages before
+        let known: [String]
+        /// The text as Claude writes it
+        private(set) var pieces: [String] = []
+        private(set) var state = State.new
+        private var work: Task<Void, Never>?
+        /// The text has explanations, for this level and these fields; nil = text only
+        var writtenFor: ExplainKey?
+        /// From the explanations alone, or taken out of the text
+        var explained: [ReadingNote]?
+        var explainedFor: ExplainKey?
+        var numbers: [Int] = []
+        /// Explanations that were heard
+        var said: [String] = []
+        /// Its explanations were counted
+        var isBooked = false
+
+        init(images: [Data], fold: [Data], isCoarse: Bool, shotAt: Date, known: [String]) {
+            (self.images, self.fold, self.isCoarse, self.shotAt, self.known) = (images, fold, isCoarse, shotAt, known)
+        }
+
+        var text: String { pieces.joined() }
+        var isOver: Bool { state == .whole || state == .failed }
+        func begin(_ task: Task<Void, Never>) {
+            work = task
+            pieces = []
+            state = .coming
+        }
+        func add(_ text: String) { pieces.append(text) }
+        func end(whole: Bool) { state = whole ? .whole : .failed }
+        func stop() { work?.cancel() }
+    }
+
+    private var kept: KeptPage? { didSet { if oldValue !== kept { oldValue?.stop() } } }
+    /// The way of reading was changed: the kept page comes before any new picture
+    private var usesKept = false
+
+    /// Has the text of the page written out; `page` collects it while it comes
+    private func writeOut(_ page: KeptPage, withNotes: Bool) {
+        let (client, config, last) = (directClient, config, reading?.lastSpoken ?? [])
+        let (openEnd, balance) = (withNotes ? reading?.openEnd : nil, reading?.balance ?? "")
+        page.writtenFor = withNotes ? explainKey : nil
+        let work = BackgroundWork()
+        work.begin()
+        page.begin(Task { [weak self, weak page] in
+            defer { work.end() }
+            guard let images = page.map({ $0.images + $0.fold }), let counts = page.map({ (photos: $0.images.count, folds: $0.fold.count, isCoarse: $0.isCoarse, known: $0.known) }) else { return }
+            do {
+                _ = try await client.complete(system: ReadingPlanner.aloudInstructions(level: config.readingLevel, notes: withNotes ? .between : .none, gist: config.readingGist, fields: config.readingFields),
+                                              user: ReadingPlanner.aloudQuestion(photos: counts.photos, folds: counts.folds, coarse: counts.isCoarse, explained: withNotes ? counts.known : [], last: withNotes ? last : [], openEnd: openEnd, balance: balance),
+                                              images: images, model: ReadingPlanner.model(careful: config.readingCareful),
+                                              apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokensAloud) { text in page?.add(text) }
+                page?.end(whole: true)
+            } catch {
+                guard !Task.isCancelled, let page else { return }
+                page.end(whole: false)
+                // Only fetched in advance: nobody is waiting for it
+                if self?.kept === page, self?.config.readingMode != .explain { self?.transcript.append(TranscriptMessage(role: .system, text: "⚠️ \(error.localizedDescription)")) }
+            }
+        })
+    }
+
+    private func keptRound(_ id: UUID, _ page: KeptPage) async {
+        // In the background between two sounds: the work goes on until the answer is there
+        let work = BackgroundWork()
+        work.begin()
+        defer {
+            work.end()
+            readingWork = nil
+        }
+        reading?.beginRound(at: Date())
+        forgetCut()
+        if !page.numbers.isEmpty { openPages = page.numbers }
+        hasTurned = false
+        if page.state == .failed || page.state == .new, config.readingMode != .explain || page.explained == nil {
+            refreshMonthlyLimit()
+            guard !costTracker.isOverBudget(config.monthlyBudgetUSD) else {
+                await endReading(saying: tr("This month's API limit is reached, so I am ending the reading.", "이번 달 API 한도에 닿아서 독서를 마칠게요."))
+                return
+            }
+        }
+        if page.state != .whole {
+            readingWork = .analyzing
+            followReadingWork(id)
+        }
+        photosArrived = nil
+        switch config.readingMode {
+        case .aloud:
+            if page.state == .failed || page.state == .new { writeOut(page, withNotes: page.explained == nil) }
+            requestPages(known: page.known + page.said, for: id, again: true) { page }
+            await readOn(id)
+        case .own:
+            await keepOwnPages(id, page, ticket: ownTicket)
+        case .explain:
+            await explainKept(id, page)
+            if stack.now != nil, config.readingMode == .explain, readingGoesOn(id) { await leavePicture(id) }
+        }
+    }
+
+    /// The explanations that came with the text and were not said yet; without them the same pictures are asked about
+    private func explainKept(_ id: UUID, _ page: KeptPage) async {
+        var explanation = PageExplanation(images: page.images + page.fold, photos: page.images.count, folds: page.fold.count, coarse: page.isCoarse, shotAt: page.shotAt,
+                                          key: page.explainedFor ?? page.writtenFor ?? explainKey, isWanted: stack.now != nil, hasWaited: true)
+        if page.explained == nil, page.writtenFor != nil {
+            while page.state == .coming, reading?.id == id, config.readingMode == .explain { try? await Task.sleep(nanoseconds: Self.noticeStep) }
+            guard reading?.id == id, config.readingMode == .explain else { return }
+            if page.state == .whole {
+                var reader = PageReader(last: [], explained: page.known, expected: openPages)
+                let pieces = reader.take(page.text + "\n") + reader.finish(whole: true)
+                if reader.outcome == .pages {
+                    page.explained = reader.completed(pieces).compactMap(\.note).map(polite)
+                    page.explainedFor = page.writtenFor
+                    page.numbers = reader.pageNumbers
+                }
+            }
+        }
+        readingWork = nil
+        guard let notes = page.explained else {
+            await explainRound(id, explanation, known: page.known)
+            return
+        }
+        explanation.notes = notes.filter { !page.said.contains($0.key) }
+        explanation.pages = page.numbers
+        await closeRound(id, .explained(page.isBooked ? [] : notes), saying: nil)
+        page.isBooked = true
+        reading?.finished(page.numbers, openEnd: nil)
+        guard !explanation.notes.isEmpty else { return }
+        if isDue(explanation, at: Date()) { await explain(explanation, for: id) } else { await wait(with: explanation) }
     }
 
     private func wait(with page: PageExplanation) async {
@@ -3860,9 +4061,14 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// Reading aloud: asks for the text; what arrives is put into `unread` line by line while `readOn` is already speaking
-    private func requestPages(_ images: [Data], fold: [Data], coarse: Bool, known: [String], for id: UUID, ready: Task<String?, Never>? = nil) {
-        let last = reading?.lastSpoken ?? []
-        pageReader = PageReader(last: last, explained: known, refusesCut: !cutRetaken && stack.now == nil, expected: expectedPages())
+    /// - Parameters:
+    ///   - again: photographed before, and begun in another way of reading
+    ///   - source: the page that collects the answer
+    private func requestPages(known: [String], for id: UUID, again: Bool = false, from source: @escaping @MainActor () async -> KeptPage?) {
+        pageReader = PageReader(last: reading?.lastSpoken ?? [], explained: known, refusesCut: !cutRetaken && stack.now == nil && !again, expected: expectedPages())
+        isKeptPage = again
+        firstPieceAt = nil
+        heldNotes = []
         readsRight = false
         readingLegibility = nil
         ReadingArchive.shared.pages = openPages
@@ -3870,48 +4076,60 @@ final class SessionViewModel: ObservableObject {
         notesSaid = []
         heard = []
         dropsOldNotes = false
-        let notes = config.readingNotes
-        askedWithoutNotes = notes == .none
+        askedWithoutNotes = false
         askedAnew = []
         levelRequest = nil
         let work = BackgroundWork()
         work.begin()
         pageRequest = Task { [weak self] in
             defer { work.end() }
-            guard let self else { return }
-            var whole = true
-            if let ready {
-                let reply = await ready.value
-                guard !Task.isCancelled, self.reading?.id == id else { return }
-                self.gotPages(self.pageReader?.take((reply ?? "") + "\n") ?? [])
-                self.gotPages(self.pageReader?.finish(whole: reply != nil) ?? [])
-                self.pageRequest = nil
-                return
-            }
-            do {
-                _ = try await self.directClient.complete(system: ReadingPlanner.aloudInstructions(level: self.config.readingLevel, notes: notes, gist: self.config.readingGist, fields: self.config.readingFields),
-                                                         user: ReadingPlanner.aloudQuestion(photos: images.count, folds: fold.count, coarse: coarse, explained: known, last: last, openEnd: self.reading?.openEnd, balance: self.reading?.balance ?? ""),
-                                                         images: images + fold, model: ReadingPlanner.model(careful: self.config.readingCareful),
-                                                         apiKey: self.config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokensAloud) { [weak self] text in
-                    guard let self, !Task.isCancelled else { return }
-                    self.gotPages(self.pageReader?.take(text) ?? [])
+            let page = await source()
+            guard let self, !Task.isCancelled, self.reading?.id == id else { return }
+            // Explained first, or read by the user: the explanations are put to the text, or asked for when it is there
+            var notes: [ReadingNote] = []
+            if let page {
+                self.kept = page
+                if page.writtenFor == nil {
+                    if let explained = page.explained, page.explainedFor == self.explainKey { notes = explained } else if self.config.readingNotes == .none {
+                        self.askedWithoutNotes = true
+                    } else {
+                        self.dropsOldNotes = true
+                        self.levelRequest = UUID()
+                    }
+                } else if again, page.writtenFor != self.explainKey {
+                    // Written for another level
+                    self.dropsOldNotes = true
+                    self.levelRequest = UUID()
+                    self.askedWithoutNotes = self.config.readingNotes == .none
+                }
+                var taken = 0
+                while true {
+                    let isOver = page.isOver
+                    let new = page.pieces[taken...].joined()
+                    taken = page.pieces.count
+                    if !new.isEmpty { self.gotPages(ReadingPlanner.merged(self.pageReader?.take(new) ?? [], &notes)) }
                     if self.pageReader?.isBlurred == true || self.pageReader?.isCut == true {
                         // The rest would be no better and costs time and money
-                        self.pageRequest?.cancel()
                         self.pageRequest = nil
+                        self.kept = nil
+                        return
                     }
+                    if isOver { break }
+                    try? await Task.sleep(nanoseconds: Self.pieceStep)
+                    // Ended or changed meanwhile: what comes now belongs to nothing any more
+                    guard !Task.isCancelled, self.reading?.id == id else { return }
                 }
-            } catch {
-                whole = false
-                if !Task.isCancelled { self.transcript.append(TranscriptMessage(role: .system, text: "⚠️ \(error.localizedDescription)")) }
             }
-            // Ended or changed meanwhile: what comes now belongs to nothing any more
-            guard !Task.isCancelled, self.reading?.id == id else { return }
-            self.gotPages(self.pageReader?.finish(whole: whole) ?? [])
+            self.gotPages(ReadingPlanner.merged(self.pageReader?.finish(whole: page?.state == .whole) ?? [], &notes))
+            // Those that found no text stand at the end
+            if self.pageReader?.outcome == .pages { self.gotPages(notes.filter { $0.kind != .correction }.map { .note($0, opens: false) }) }
             self.pageRequest = nil
             if self.dropsOldNotes { self.askNewNotes() } // what came after the level was changed
         }
     }
+    private static let pieceStep: UInt64 = 80_000_000
+    /// It was photographed before: neither a page that was read already nor one that was skipped
+    private var isKeptPage = false
 
     /// Two pages further than the last ones, when the user has turned the page since
     private func expectedPages() -> [Int] {
@@ -3958,12 +4176,25 @@ final class SessionViewModel: ObservableObject {
             guard readingGoesOn(id), !wantsNotesNow || unread.isEmpty else { return }
             workAhead()
             if pageRead.isEmpty { pageNotes = config.readingNotes }
-            if pageNotes == .none { unread = ReadingPlanner.withoutNotesOnPage(unread) }
+            if pageNotes == .none {
+                unread = ReadingPlanner.asPrinted(unread)
+                let (passed, rest) = ReadingPlanner.passedNotes(unread)
+                if !passed.isEmpty {
+                    heldNotes += passed
+                    unread = rest
+                    continue
+                }
+                // Whether it is corrected is said in the line behind it
+                if unread.count == 1, pageRequest != nil {
+                    try? await Task.sleep(nanoseconds: Self.noticeStep)
+                    continue
+                }
+            }
             if !placeChecked, let reader = pageReader, !unread.isEmpty {
                 placeChecked = true
                 if !reader.numbers.isEmpty { openPages = reader.numbers }
                 ReadingArchive.shared.pages = openPages
-                switch session(id)?.pages.place(of: reader.numbers) ?? .fine {
+                switch isKeptPage ? .fine : session(id)?.pages.place(of: reader.numbers) ?? .fine {
                 case .already(let numbers):
                     pageRequest?.cancel()
                     dropPages()
@@ -3989,6 +4220,18 @@ final class SessionViewModel: ObservableObject {
                 continue
             }
             let piece = step.piece
+            if pageRead.isEmpty, heard.isEmpty, !piece.isNote, piece != .nextPage {
+                let second = steps.dropFirst().first { $0.piece != .nextPage }
+                if firstPieceAt == nil { firstPieceAt = Date() }
+                prepare([step])
+                if let second { prepare([second]) }
+                guard ReadingPlanner.beginsPage(first: step.spoken, second: second?.spoken,
+                                                isMade: second.map { speechManager.isPrepared($0.lead ?? $0.spoken, pace: $0.lead == nil ? config.readingPace(for: $0.piece) : config.readingPlacePace) } ?? false,
+                                                making: speechManager.voiceWork, isComplete: pageRequest == nil, waited: Date().timeIntervalSince(firstPieceAt ?? Date())) else {
+                    try? await Task.sleep(nanoseconds: Self.pieceStep)
+                    continue
+                }
+            }
             readingWork = nil
             if let photosArrived {
                 noteTime(tr("⏱ From the pictures to the first sentence:", "⏱ 사진을 받은 뒤 읽기까지"), since: photosArrived)
@@ -4169,14 +4412,16 @@ final class SessionViewModel: ObservableObject {
             reading?.answered()
             let turned = ReadingPlanner.asksToPhotograph(text)
             if again { reading?.readAgain(againPages) }
-            if again, byHand, let lastPagePicture {
+            if again, !turned, kept != nil {
+                usesKept = true // the picture is there
+            } else if again, byHand, let lastPagePicture {
                 handPicture = lastPagePicture
                 reading?.hasPicture = true
             }
             againPages = []
             restForReading()
             // Not turned yet: asked as after every page
-            if again || (turned && !byHand) { reading?.hurry() } else { await askReader(.turnPage, for: session.id) }
+            if usesKept { kept?.said = [] } else if again || (turned && !byHand) { reading?.hurry() } else { await askReader(.turnPage, for: session.id) }
             return
         }
         switch ReadingPlanner.reply(CallNames.current.withoutOwn(text)) {
@@ -4223,6 +4468,7 @@ final class SessionViewModel: ObservableObject {
     private func goRight() {
         remember(pageRead)
         pageRead = []
+        heldNotes = []
         readsRight = true
         guard unread.first == .nextPage else { return }
         unread.removeFirst()
@@ -4405,21 +4651,14 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// The text of the pages is written out and kept, without a word
-    private func keepOwnPages(_ id: UUID, images: [Data], fold: [Data], coarse: Bool, ticket: UUID) async {
+    private func keepOwnPages(_ id: UUID, _ page: KeptPage, ticket: UUID) async {
         var reader = PageReader(last: [], explained: [], expected: expectedPages())
-        var whole = true
-        do {
-            let reply = try await directClient.complete(system: ReadingPlanner.aloudInstructions(level: config.readingLevel, notes: .none),
-                                                        user: ReadingPlanner.aloudQuestion(photos: images.count, folds: fold.count, coarse: coarse, explained: [], last: []),
-                                                        images: images + fold, model: ReadingPlanner.model(careful: config.readingCareful),
-                                                        apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokensAloud)
-            let pieces = reader.take(reply + "\n") + reader.finish(whole: true)
-            guard reading?.id == id, readsOwn else { return }
-            guard ticket == ownTicket else { reading?.hurry(); return }
-            if reader.outcome == .pages { (ownPages, ownReader) = (pieces.compactMap(\.text), reader) }
-        } catch {
-            whole = false
-            transcript.append(TranscriptMessage(role: .system, text: "⚠️ \(error.localizedDescription)"))
+        if page.state == .new || page.state == .failed { writeOut(page, withNotes: false) }
+        while !page.isOver, reading?.id == id, readsOwn, ticket == ownTicket { try? await Task.sleep(nanoseconds: Self.noticeStep) }
+        let whole = page.state == .whole
+        if whole {
+            let pieces = ReadingPlanner.asPrinted((reader.take(page.text + "\n") + reader.finish(whole: true)).filter { $0 != .nextPage })
+            if reading?.id == id, readsOwn, ticket == ownTicket, reader.outcome == .pages { (ownPages, ownReader) = (pieces.compactMap(\.text), reader) }
         }
         guard reading?.id == id, readsOwn else { return }
         guard ticket == ownTicket else { reading?.hurry(); return }
@@ -4521,7 +4760,7 @@ final class SessionViewModel: ObservableObject {
     /// The numbers of the open pages, as they are printed; worked out from the ones before when the picture shows none
     private var openPages: [Int] = []
     /// The user has turned the page since
-    private var hasTurned = false
+    private var hasTurned = false { didSet { if hasTurned { kept = nil } } }
     @Published private(set) var pagePlace: PagePlace?
     /// Moved while a sentence was being said: it does not count as heard
     private var hasMoved = false
@@ -4615,6 +4854,7 @@ final class SessionViewModel: ObservableObject {
             return
         }
         forgetCut()
+        kept = nil
         speechManager.dropBriefs()
         hasMoved = true
         dropPages()
@@ -4684,7 +4924,7 @@ final class SessionViewModel: ObservableObject {
 
     /// The text goes on afterwards at the sentence that was cut off, or the question is asked again
     private func sayNotesNow(_ id: UUID) async {
-        var pieces = ReadingPlanner.notesNow(read: pageRead.map(\.piece), unread: unread)
+        var pieces = ReadingPlanner.notesNow(read: pageRead.map(\.piece), unread: heldNotes + unread)
         if pieces.isEmpty {
             let passages = (pageRead.map(\.piece) + unread.prefix(1)).compactMap(\.text)
             guard !passages.isEmpty else {
@@ -4714,6 +4954,9 @@ final class SessionViewModel: ObservableObject {
             guard readingGoesOn(id), !hasMoved else { return }
             if let place = unread.firstIndex(of: step.piece) {
                 unread.remove(at: place)
+                pageRead.append(step)
+            } else if let place = heldNotes.firstIndex(of: step.piece) {
+                heldNotes.remove(at: place)
                 pageRead.append(step)
             }
             guard heard.insert(step.piece.shown).inserted, let note = step.piece.note else { continue }
@@ -4792,6 +5035,7 @@ final class SessionViewModel: ObservableObject {
         } else if !shelfRuns { speechManager.dropBriefs() }
         if !shelfRuns { hasMoved = true }
         dropPages()
+        kept = nil
         repeatedBefore = nil
         if reading?.question != nil { reading?.answered() }
         hasTurned = handTurned || (handTurns ?? false)
@@ -4864,6 +5108,7 @@ final class SessionViewModel: ObservableObject {
         hasMoved = true
         forgetCut()
         dropPages()
+        kept = nil
         repeatedBefore = nil
     }
 
@@ -5028,11 +5273,10 @@ final class SessionViewModel: ObservableObject {
 
     private struct AheadKey: Equatable {
         let explain: ExplainKey
-        let notes: ReadingNotes
         let careful: Bool
     }
-    private var aheadKey: AheadKey { AheadKey(explain: explainKey, notes: config.readingNotes, careful: config.readingCareful) }
-    private var ahead: (number: Int, key: AheadKey, work: Task<String?, Never>)?
+    private var aheadKey: AheadKey { AheadKey(explain: explainKey, careful: config.readingCareful) }
+    private var ahead: (number: Int, key: AheadKey, work: Task<KeptPage?, Never>)?
 
     private func workAhead() {
         // Only when this page is there completely: its last sentence may go on overleaf
@@ -5054,10 +5298,15 @@ final class SessionViewModel: ObservableObject {
                 if photo.count > largest { (fold, largest) = (ready.fold, photo.count) }
             }
             guard !pages.isEmpty, !Task.isCancelled else { return nil }
-            return try? await client.complete(system: ReadingPlanner.aloudInstructions(level: config.readingLevel, notes: key.notes, gist: config.readingGist, fields: config.readingFields),
-                                              user: ReadingPlanner.aloudQuestion(photos: pages.count, folds: fold.count, coarse: next.isCoarse, explained: known, last: last, openEnd: openEnd, balance: balance),
-                                              images: pages + fold, model: ReadingPlanner.model(careful: config.readingCareful),
-                                              apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokensAloud)
+            let page = KeptPage(images: pages, fold: fold, isCoarse: next.isCoarse, shotAt: next.takenAt, known: known)
+            page.writtenFor = key.explain
+            let reply = try? await client.complete(system: ReadingPlanner.aloudInstructions(level: config.readingLevel, gist: config.readingGist, fields: config.readingFields),
+                                                   user: ReadingPlanner.aloudQuestion(photos: pages.count, folds: fold.count, coarse: next.isCoarse, explained: known, last: last, openEnd: openEnd, balance: balance),
+                                                   images: pages + fold, model: ReadingPlanner.model(careful: config.readingCareful),
+                                                   apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokensAloud)
+            page.add(reply ?? "")
+            page.end(whole: reply != nil)
+            return page
         })
     }
 
@@ -5116,7 +5365,8 @@ final class SessionViewModel: ObservableObject {
                                                        "인터넷이 끊겨서 쪽 끝까지 받지 못했어요. 다시 찍어서 이어 읽을게요."))
             if readingGoesOn(id), readingWaitsUntil < Date() { reading?.hurry() }
         case .pages:
-            await closeRound(id, .pages(notesSaid), saying: nil)
+            await closeRound(id, .pages(kept?.isBooked == true ? [] : notesSaid), saying: nil)
+            kept?.isBooked = true
             reading?.finished(reader.numbers, openEnd: reader.openEnd)
             noteReadText()
             showLegibility(reader)

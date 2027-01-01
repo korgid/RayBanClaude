@@ -118,7 +118,8 @@ jobs:
             RayBanClaude/Services/EnginePack.swift RayBanClaude/Services/EngineStore.swift Checks/Engines/main.swift -o "$RUNNER_TEMP/fetch-checks"
           mkdir -p "$RUNNER_TEMP/served"
           python3 Checks/Engines/server.py 8123 "$RUNNER_TEMP/served" & server=$!
-          sleep 2
+          # A fresh Mac needs more than two seconds for its first Python now and then: the checks begin when it answers
+          curl -fsS --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8123/count/ready
           "$RUNNER_TEMP/fetch-checks" 8123 "$RUNNER_TEMP/served" "$RUNNER_TEMP/voice.archive" "$RUNNER_TEMP/meeting.archive" \
             RayBanClaude/Resources/VoiceModel RayBanClaude/Resources/MeetingModel || { kill $server; exit 1; }
           kill $server

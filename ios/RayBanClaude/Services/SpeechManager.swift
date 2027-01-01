@@ -758,7 +758,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private func letGoAfterPreview() {
         Task { [weak self] in
             repeat { try? await Task.sleep(nanoseconds: 300_000_000) } while self?.isBriefSpeaking == true
-            guard let self, self.listenMode == nil, !self.isSpeaking, !self.meetingMode, !self.audioEngine.isRunning else { return }
+            guard let self, self.listenMode == nil, !self.isSpeaking, !self.meetingMode, !self.readsBook, !self.audioEngine.isRunning else { return }
             AudioSessionManager.shared.deactivate()
         }
     }
@@ -890,7 +890,7 @@ final class SpeechManager: NSObject, ObservableObject {
         if hearsReader { return true }
         let audio = AudioSessionManager.shared
         rebuildEngine()
-        audio.deactivate() // lets music that was interrupted go on
+        audio.deactivate(keepsSession: audio.holdsMusic)
         audio.hearReader()
         do {
             try ensureEngineRunning()

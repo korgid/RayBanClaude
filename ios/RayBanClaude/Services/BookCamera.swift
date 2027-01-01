@@ -40,10 +40,12 @@ final class BookCamera: NSObject, ObservableObject {
         state = .starting
     }
 
-    func shoot(_ done: @escaping (Data?) -> Void) {
+    /// - Parameter goesOn: several pages, so the camera stays ready
+    func shoot(goesOn: Bool = false, _ done: @escaping (Data?) -> Void) {
         guard state == .ready else { return }
         state = .shooting
         whenShot = done
+        staysReady = goesOn
         // The book is held upright or across; the text has to stand upright either way
         if let connection = output.connection(with: .video), let angle = rotation?.videoRotationAngleForHorizonLevelCapture, connection.isVideoRotationAngleSupported(angle) {
             connection.videoRotationAngle = angle
@@ -73,8 +75,10 @@ final class BookCamera: NSObject, ObservableObject {
         return true
     }
 
+    private var staysReady = false
+
     private func shot(_ picture: Data?) {
-        state = picture == nil ? .ready : .starting
+        state = picture == nil || staysReady ? .ready : .starting
         let done = whenShot
         whenShot = nil
         done?(picture)

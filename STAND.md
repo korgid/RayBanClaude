@@ -247,6 +247,9 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - A sentence or word that goes on overleaf is joined (`openEnd`, `~`), also after a new picture during the explanations. Pictures of the book are not kept any more; older ones stay.
 - Records can be played during a reading. 🔋 line at the end of a reading; the book's camera page closes after 60 s. Battery not measured.
 - "직접 읽기" is merged in.
+- Difficult words, above all those of Chinese origin, are never passed over (`ReadingPlanner.difficultWords`): up to four short ones a page in addition to the two or three explanations.
+- **Several pages first, then one after the other** (`PageStack.swift`; "여러 쪽 찍어 줘", button "여러 쪽 찍어 두기", menu, "여러 쪽 찍기" on the iPhone's camera page): with the glasses one picture after the other, at least 7 s apart, until "다 찍었어"; not in "직접 읽기". No question between the pages; the next picture is worked out while the page before is being read (`workAhead`). Pictures lie in the temporary folder until they are read. After the last one the reading ends.
+- Music stops when a reading starts and plays on when it is over (`AudioSessionManager.stopMusic`, `holdsMusic`): the sound is given back with a notice only at the end. Whether a music app really goes on then is its own decision; not tested on the iPhone.
 
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.

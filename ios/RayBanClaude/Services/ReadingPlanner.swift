@@ -459,6 +459,18 @@ enum ReadingPlanner {
         matches(compact(text), "^(민자야)?(이)?((페이지|쪽|책)(사진)?(를|을)?(다시)?(분석|분석해|분석해줘|찍어|찍어줘|촬영해줘)|다시(찍어|찍어줘|촬영해|촬영해줘|분석해줘)|다음(페이지|쪽|장)(으로|읽어줘|찍어줘|넘어가|넘어가자)?|(책장|페이지|책)?(을|를)?넘겼어)(요)?$")
     }
 
+    /// "여러 쪽 찍어 줘", "여러 페이지를 한꺼번에 찍어서 읽어 줘"
+    /// (examples: 여러쪽찍어줘 and 여러페이지를한꺼번에찍어서읽어줘, https://regex101.com)
+    static func asksToCollect(_ text: String) -> Bool {
+        matches(compact(text), "^(민자야)?(이제|그럼|책)?(여러(쪽|페이지|장)(을|를)?(한꺼번에|한번에|이어서|연달아|미리)?|(한꺼번에|한번에|연달아|미리)(여러(쪽|페이지|장)(을|를)?)?)(찍기|찍을게|찍자|찍어|찍어줘|찍을래|촬영|촬영할게|촬영해|촬영해줘|찍어서(읽어|읽어줘|읽자|읽기|설명해줘)|찍고(읽어줘|읽자|읽기)|찍어두고(읽어줘|읽자|읽기))(시작)?(요)?$")
+    }
+
+    /// "다 찍었어": only while several pages are being photographed
+    /// (examples: 다찍었어 and 이제읽어줘, https://regex101.com)
+    static func saysCollected(_ text: String) -> Bool {
+        matches(compact(text), "^(민자야)?(이제|자)?(다찍었어|다찍었다|다했어|찍기끝|촬영끝|끝났어|그만찍어|그만찍을게|이제읽어줘|읽어줘|읽어|읽기시작|설명해줘|이제설명해줘)(요)?$")
+    }
+
     /// The picture asked for is one of the next page
     static func saysTurned(_ text: String) -> Bool {
         let words = compact(text)
@@ -505,7 +517,7 @@ enum ReadingPlanner {
 
     /// One of the reading's own commands, said into the reading
     static func isCommand(_ text: String) -> Bool {
-        asksToExplain(text, silent: false) || delay(askedBy: text) != nil || asksToGoOn(text) || asksToPhotograph(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil || noteSpeed(askedBy: text, reading: true) != nil
+        asksToExplain(text, silent: false) || delay(askedBy: text) != nil || asksToGoOn(text) || asksToPhotograph(text) || asksToCollect(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil || noteSpeed(askedBy: text, reading: true) != nil
             || gap(askedBy: text, reading: true) != nil || style(askedBy: text, reading: true) != nil || level(askedBy: text) != nil
             || wait(askedBy: text, reading: true) != nil
     }

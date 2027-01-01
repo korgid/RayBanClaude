@@ -49,7 +49,7 @@ final class AudioSessionManager {
 
     func enterQuiet() {
         // The microphone's session is given back first: that also lets interrupted music go on
-        if !quiet { deactivate() }
+        if !quiet { deactivate(keepsSession: holdsMusic) }
         quiet = true
         try? configureForVoiceChat()
     }
@@ -337,12 +337,32 @@ final class AudioSessionManager {
         return "iPhone"
     }
 
+    /// While a book is read music stays stopped, and it goes on when the reading is over (user, 2027-01-01). iOS tells the
+    /// music app that it may play again when this app gives the sound back, so until then it is not given back in between
+    private(set) var holdsMusic = false
+
+    func stopMusic() {
+        holdsMusic = true
+        let session = AVAudioSession.sharedInstance()
+        guard session.isOtherAudioPlaying else { return }
+        // For a moment a sound that does not mix: that is what stops the others
+        let isOpen = session.category == .playAndRecord || session.category == .playback
+        try? session.setCategory(isOpen ? session.category : .playback, mode: isOpen ? session.mode : .default,
+                                 options: isOpen ? session.categoryOptions.subtracting(.mixWithOthers) : [])
+        try? session.setActive(true)
+        // What comes next sets up its own sound; a reading that is running already goes back to it
+        if quiet || beside { try? configureForVoiceChat() }
+    }
+
+    /// - Parameter keepsSession: only another way of using the sound comes next
     /// - Parameter resumeOthers: tell the app that was interrupted (music, the Claude app) that it may go on
-    func deactivate(resumeOthers: Bool = true) {
+    func deactivate(resumeOthers: Bool = true, keepsSession: Bool = false) {
         sessionActive = false
         beside = false
         readerMic = false
         leaveQuiet()
+        guard !keepsSession else { return }
+        holdsMusic = false
         try? AVAudioSession.sharedInstance().setActive(false, options: resumeOthers ? .notifyOthersOnDeactivation : [])
     }
 

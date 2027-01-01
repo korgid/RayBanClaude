@@ -22,6 +22,8 @@ enum FunctionTap {
     /// Start or end the reading aide
     case reading
     case read(ReadingStyle)
+    /// Several pages are photographed first
+    case collectPages
     case listeningPlace
     /// A registered YouTube playlist by its name
     case playlist(String, shuffle: Bool)
@@ -116,6 +118,7 @@ struct SideMenu: View {
             ForEach(ReadingStyle.allCases) { style in
                 child(viewModel.config.readingStyle == style ? "checkmark.circle" : "play.circle", tr(style.english, style.korean)) { onTap(.read(style)) }
             }
+            child("square.stack", tr("Photograph several pages, then read", "여러 쪽 찍어 두고 읽기")) { onTap(.collectPages) }
             child("headphones", tr("Listen again", "다시 듣기")) { onTap(.open(.readings)) }
         }
         row(viewModel.listeningPlace == .glasses ? "eyeglasses" : "hifispeaker", color: .hudOK,

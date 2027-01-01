@@ -638,5 +638,28 @@ var nextDay = ReadingSession(startedAt: start.addingTimeInterval(86_400)); nextD
 check(nextDay.lastSpoken == trip.lastSpoken && nextDay.pages == trip.pages, "goes on the next day")
 check(trip.waitInsteadOfEnding() && !trip.waitInsteadOfEnding(), "waits once, ends the second time")
 
+// Several pages photographed in one go (user, 2027-01-01)
+for text in ["여러 쪽 찍어 줘", "여러 페이지를 한꺼번에 찍어서 읽어 줘", "여러 장 찍을게", "한꺼번에 찍어서 읽어 줘", "민자야 여러 쪽 찍기"] { check(ReadingPlanner.asksToCollect(text) && ReadingPlanner.isCommand(text), text) }
+for text in ["사진 찍어 줘", "다시 찍어 줘", "찍어 줘", "여러 쪽을 읽었어", "한꺼번에 설명해 줘", "독서시작"] { check(!ReadingPlanner.asksToCollect(text), "not: \(text)") }
+for text in ["다 찍었어", "다 찍었어요", "이제 읽어 줘", "촬영 끝"] { check(ReadingPlanner.saysCollected(text), text) }
+for text in ["넘겼어", "다시 찍어 줘", "독서 끝", "아직 다 못 찍었어"] { check(!ReadingPlanner.saysCollected(text), "not: \(text)") }
+let pageFiles = (1...3).map { [URL(fileURLWithPath: "/tmp/p\($0)")] }
+var pile = PageStack()
+check(!pile.isOn && pile.next() == nil && pile.done().isEmpty && pile.removeLast().isEmpty && !pile.again(), "an empty stack")
+pageFiles.forEach { pile.add($0, takenAt: start) }
+pile.add([], takenAt: start)
+check(pile.total == 3 && pile.hasNext, "a picture that could not be kept is not counted")
+check(pile.removeLast() == pageFiles[2] && pile.total == 2, "the last one taken again")
+pile.add(pageFiles[2], takenAt: start)
+check(pile.next()?.number == 1 && pile.place?.korean == "찍어 둔 사진 3장 중 1번째" && pile.next() == nil, "one after the other")
+check(pile.again() && pile.next()?.number == 1 && pile.again() && pile.next()?.number == 1 && !pile.again(), "three times the same, then it waits for the user")
+check(pile.next()?.number == 1 && pile.done() == pageFiles[0] && pile.next()?.number == 2, "and goes on with it afterwards")
+pile.add(pageFiles[0], takenAt: start)
+check(pile.waiting.map(\.number) == [3, 4], "new pictures come behind the others")
+_ = pile.done(); _ = pile.next(); _ = pile.done(); _ = pile.next(); _ = pile.done()
+check(!pile.isOn && pile.total == 4 && pile.place == nil, "all of them are read")
+for _ in 0..<50 { pile.add(pageFiles[0], takenAt: start) }
+check(pile.isFull && pile.waiting.count == PageStack.most, "not without end")
+
 print(failures == 0 ? "All reading checks passed" : "\(failures) reading checks FAILED")
 exit(failures == 0 ? 0 : 1)

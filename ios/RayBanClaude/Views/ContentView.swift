@@ -27,7 +27,7 @@ struct ContentView: View {
                     .ignoresSafeArea()
             }
             .sheet(item: $page) { pageView($0) }
-            .fullScreenCover(isPresented: $viewModel.wantsBookCamera) { BookCameraView(onPicture: { viewModel.bookPhotographed($0) }, onClose: { viewModel.bookCameraClosed(byItself: $0) }) }
+            .fullScreenCover(isPresented: $viewModel.wantsBookCamera) { BookCameraView(viewModel: viewModel, onPicture: { viewModel.bookPhotographed($0) }, onClose: { viewModel.bookCameraClosed(byItself: $0) }) }
             .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
                           maxSelectionCount: SessionViewModel.maxAttachedPhotos, matching: .images)
             .onChange(of: pickedPhotos) { _, items in attach(items) }
@@ -362,6 +362,8 @@ struct ContentView: View {
             viewModel.toggleReading()
         case .read(let style):
             viewModel.read(style)
+        case .collectPages:
+            Task { await viewModel.collectPages() }
         case .listeningPlace:
             viewModel.toggleListeningPlace()
         case .playlist(let name, let shuffle):
@@ -647,6 +649,9 @@ struct ContentView: View {
                     .font(.hudMono(11, weight: .medium))
                     .foregroundStyle(Color.hudViolet)
             }
+            if let place = viewModel.stack.place {
+                Text(tr(place.english, place.korean)).font(.hudMono(11)).foregroundStyle(Color.hudInk).frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let work = viewModel.readingWork {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -672,6 +677,15 @@ struct ContentView: View {
                     .disabled(viewModel.takesPictures)
                 readingButton("lightbulb", tr("Explain", "설명 시작")) { viewModel.explainNow() }
                 readingButton("arrow.counterclockwise", tr("Read again", "다시 읽기")) { viewModel.readAgain() }
+            }
+            if viewModel.config.readingMode != .own {
+                // Several pages first, then read one after the other (user, 2027-01-01)
+                if viewModel.collects {
+                    readingButton("checkmark", tr("That is all (\(viewModel.stack.waiting.count))", "다 찍었어요 (\(viewModel.stack.waiting.count)장)")) { viewModel.pagesCollected() }
+                } else {
+                    readingButton("square.stack", tr("Photograph several pages", "여러 쪽 찍어 두기")) { Task { await viewModel.collectPages() } }
+                        .disabled(viewModel.takesPictures)
+                }
             }
         }
         .padding(.horizontal, 14)

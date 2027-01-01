@@ -340,6 +340,16 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - A page read to its end shows the play button (`readingIsOver`); pressed it goes to the right page or reads the page again.
 - Only on the iPhone: how earphones and glasses are named there, whether iOS delivers sound after a visit to another app, recognition of real speech.
 
+## Third look for bugs: the whole reading (branch `claude/reading-aide`, 2027-01-02, user: "새파일 만들기 전까지 … 버그를 찾아 수정해"; not in 202701020012)
+- Found by reading the code from start to end, none seen on the iPhone. The other functions are gone through in `claude/all-features-bugs`; both go into one install file.
+  - The slider, or a tap on a sentence, while the app waited for an answer ("어떤 뜻일 것 같으세요?", "다시 읽을까요?") was followed only when the waiting time was over (up to 20 s). Now at once.
+  - A button pressed while "다시 읽을까요?" was being said: the book went on and was then stopped by 20 s of listening.
+  - After a button or a call to Meta the app still took the next answer for one to "다시 읽을까요?" ("네" to "오른쪽을 읽을까요?" was lost). `restForReading` now ends every wait.
+  - "필사하자" without a connection, or over the limit, said that the page has no suitable sentence.
+  - "지금 설정으로 설명 새로 만들기": a break in the middle threw away everything made so far.
+  - The reading that is running could be deleted in 다시 듣기, which lost the rest of the page.
+  - Sound files left unfinished when the app ended in the middle of a page stayed on the iPhone unseen; they are removed at the next start of a reading (`ReadingArchive.sweep`).
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

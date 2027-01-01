@@ -3243,6 +3243,10 @@ final class SessionViewModel: ObservableObject {
         AppNotices.clearReading()
         Chime.shared.stopWorkingBeep()
         speechManager.stopListening()
+        // Nobody listens any more: an answer heard later belongs to the question that is asked then
+        awaitsReader = false
+        awaitsGoingOn = false
+        awaitsGuess = false
         // Switched on in front only; behind a locked screen iOS refuses it, and trying would cost the sound, too
         let hears = hearsWhileReading
             && (speechManager.hearsReader || speechManager.keepHearingReader() || (UIApplication.shared.applicationState == .active && speechManager.hearReader()))
@@ -4015,12 +4019,17 @@ final class SessionViewModel: ObservableObject {
         defer { work.end() }
         var parts: [(title: String, notes: [ReadingNote])] = []
         var (known, before): ([String], [String]) = ([], [])
+        // Broken off in the middle: what has been made, and paid for, is written down all the same
+        var isWhole = true
         do {
             for part in ReadingRecord.passages(inSource: text) {
-                let answer = try await directClient.complete(system: ReadingPlanner.newLevelInstructions(level: key.level, fields: key.fields),
+                refreshMonthlyLimit()
+                guard !costTracker.isOverBudget(config.monthlyBudgetUSD) else { isWhole = false; break }
+                let reply = try? await directClient.complete(system: ReadingPlanner.newLevelInstructions(level: key.level, fields: key.fields),
                                                              user: ReadingPlanner.newLevelQuestion(part.sentences, explained: known, before: before),
                                                              model: ReadingPlanner.model(careful: config.readingCareful),
                                                              apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokens)
+                guard let answer = reply else { isWhole = false; break }
                 let notes = ReadingPlanner.newLevelNotes(answer, passages: part.sentences.count, explained: known, fields: key.fields)
                     .sorted { $0.key < $1.key }.flatMap(\.value).map(polite)
                 known += notes.filter { $0.kind != .reference }.map(\.term)
@@ -4028,14 +4037,17 @@ final class SessionViewModel: ObservableObject {
                 if !notes.isEmpty { parts.append((part.title, notes)) }
             }
             await ReadingArchive.shared.isWritten() // a reading that has just ended still writes its file
-            guard !parts.isEmpty else { return tr("Nothing to explain was found.", "지금 설정으로 설명할 말을 찾지 못했어요.") }
+            guard !parts.isEmpty else {
+                return isWhole ? tr("Nothing to explain was found.", "지금 설정으로 설명할 말을 찾지 못했어요.") : tr("No explanation came.", "설명을 받지 못했어요. 잠시 뒤에 다시 눌러 주세요.")
+            }
             let file = folder.appendingPathComponent(ReadingRecord.noteName(of: name))
             let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
             try Data((old + ReadingRecord.later(parts, at: Date(), level: key.level, fields: key.fields)).utf8).write(to: file, options: .atomic)
-        } catch { return tr("No explanation came: \(error.localizedDescription)", "설명을 받지 못했어요. 잠시 뒤에 다시 눌러 주세요.") }
+        } catch { return tr("The file could not be written: \(error.localizedDescription)", "설명 파일을 저장하지 못했어요. 아이폰 저장 공간을 확인해 주세요.") }
         Task { await GoogleDriveStore.shared.sync() }
         let count = parts.reduce(0) { $0 + $1.notes.count }
         return tr("\(count) new explanations are at the end of the file.", "새 설명 \(count)개를 설명 파일 끝에 적었어요.")
+            + (isWhole ? "" : tr(" The rest did not come.", " 뒤쪽 글의 설명은 받지 못했어요."))
     }
 
     private func keptRound(_ id: UUID, _ page: KeptPage) async {
@@ -4829,8 +4841,14 @@ final class SessionViewModel: ObservableObject {
         speechManager.isAnswer = isShort
         speechManager.hearAnswers()
         while awaitsGuess, state == .listening, goesOn() { try? await Task.sleep(nanoseconds: Self.noticeStep) }
+        // The slider or another button instead of an answer: nobody listens any more, so the book goes on at once and not when the
+        // waiting time is over. A call or another sound has let go of the microphone itself
+        let stillListens = awaitsGuess && state == .listening
         awaitsGuess = false
-        guard goesOn() else { return .gone }
+        guard goesOn() else {
+            if stillListens, reading?.isPaused == false, !callWatch.inProgress { restForReading() }
+            return .gone
+        }
         restForReading()
         defer { guessHeard = nil }
         return guessHeard.map { .said($0) } ?? .silent
@@ -4884,6 +4902,10 @@ final class SessionViewModel: ObservableObject {
         return try? await directClient.complete(system: system, user: user, model: ReadingPlanner.model(careful: config.readingCareful), apiKey: config.anthropicAPIKey, maxTokens: maxTokens)
     }
 
+    private var noPracticeAnswer: String {
+        costTracker.isOverBudget(config.monthlyBudgetUSD) ? "이번 달 API 한도에 닿아서 답을 만들 수 없어요." : "답을 받지 못했어요. 잠시 뒤에 한 번 더 말해 주세요."
+    }
+
     private func sayPractice(_ line: String, pace: ReadingPace) async {
         transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
         await sayAndWait(line, patient: true, pace: pace)
@@ -4898,6 +4920,7 @@ final class SessionViewModel: ObservableObject {
             guard !text.isEmpty else { return await sayPractice(Self.noText, pace: notice) }
             let answer = await askPractice("필사할 문장", system: CopySentence.instructions, user: text.joined(separator: "\n"), maxTokens: CopySentence.maxTokens)
             guard goesOn() else { return }
+            guard let answer else { return await sayPractice(noPracticeAnswer, pace: notice) }
             guard let choice = CopySentence.choice(answer, from: text) else {
                 return await sayPractice("이 쪽에는 필사하기에 알맞은 문장을 찾지 못했어요.", pace: notice)
             }
@@ -4977,7 +5000,7 @@ final class SessionViewModel: ObservableObject {
                 let answer = await askPractice(question, system: AuthorTalk.instructions(level: config.readingLevel), user: AuthorTalk.request(question, pages: before + open, before: talked), maxTokens: AuthorTalk.maxTokens)
                 guard goesOn() else { return }
                 guard let answer = answer?.trimmingCharacters(in: .whitespacesAndNewlines), !answer.isEmpty else {
-                    return await sayPractice(costTracker.isOverBudget(config.monthlyBudgetUSD) ? "이번 달 API 한도에 닿아서 답을 만들 수 없어요." : "답을 받지 못했어요. 한 번 더 물어봐 주세요.", pace: notice)
+                    return await sayPractice(noPracticeAnswer, pace: notice)
                 }
                 let spoken = PoliteStyle.polite(answer)
                 talked.append((question, spoken))
@@ -5471,6 +5494,8 @@ final class SessionViewModel: ObservableObject {
             let line = tr("Shall I read on?", "다시 읽을까요?")
             transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
             await sayAndWait(line)
+            // A button was pressed while it was being asked: the book goes on already
+            guard asksGoingOn else { return }
             guard reading != nil, !callWatch.inProgress, !readingHeld else { asksGoingOn = false; return }
             startListening(noSpeechTimeout: Self.goingOnWait, quietly: true)
             asksGoingOn = false
@@ -5848,7 +5873,14 @@ final class SessionViewModel: ObservableObject {
         defer { if pagePlace == place { pagePlace = place.moved(to: index) } }
         moves += 1
         if readingHeld { readingWaitsUntil = .distantPast }
-        if session.isPaused { restForReading() }
+        // Instead of an answer to "다시 읽을까요?", or of a command that was being waited for: the book goes on there at once
+        let waitsForWords = !isProcessing && !speechManager.isSpeaking && (asksGoingOn || state == .listening)
+        if waitsForWords {
+            afterTalk = nil
+            takesTalk = false
+            asksGoingOn = false
+        }
+        if session.isPaused || waitsForWords { restForReading() }
         // The page is over and the question behind it is open, or it is being repeated already
         if let question = session.question ?? repeatedBefore {
             let all = pageRead + repeated

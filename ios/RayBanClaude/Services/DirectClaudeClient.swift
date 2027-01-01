@@ -362,7 +362,8 @@ final class DirectClaudeClient {
         } catch let error as DirectError {
             throw error
         } catch {
-            throw Task.isCancelled ? CancellationError() : DirectError.brokenOff
+            if Task.isCancelled { throw CancellationError() }
+            throw DirectError.brokenOff
         }
         DirectClaudeClient.keyWasRefused = false
         guard let message = assembler.finish() else { throw DirectError.brokenOff }
@@ -1101,7 +1102,10 @@ enum DirectError: LocalizedError {
     private static let creditWords = ["credit balance", "usage limits"]
 
     static func from(_ error: Error) -> Error {
-        guard !Task.isCancelled, let code = (error as? URLError)?.code else { return Task.isCancelled ? CancellationError() : DirectError.offline }
+        guard !Task.isCancelled, let code = (error as? URLError)?.code else {
+            if Task.isCancelled { return CancellationError() }
+            return DirectError.offline
+        }
         switch code {
         case .timedOut: return DirectError.tooSlow
         case .networkConnectionLost: return DirectError.brokenOff

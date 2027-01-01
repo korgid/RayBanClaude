@@ -405,7 +405,10 @@ struct SettingsView: View {
             }
             Toggle(tr("Web search (weather, opening hours …)", "웹 검색 (날씨, 영업시간 등)"), isOn: $draft.webSearchEnabled)
             costGuardRows
-            Button(viewModel.isConnected ? tr("Reconnect", "다시 연결") : tr("Connect", "연결")) { Task { await viewModel.connect() } }
+            Button(viewModel.isConnected ? tr("Reconnect", "다시 연결") : tr("Connect", "연결")) {
+                // A key just typed in counts for it, too
+                if hasChanges { saveChanges() } else { Task { await viewModel.connect() } }
+            }
             if let url = URL(string: "https://console.anthropic.com/settings/keys") {
                 Link(destination: url) { Label(tr("Create an API key at Anthropic", "Anthropic에서 API 키 만들기"), systemImage: "key") }
             }
@@ -457,7 +460,7 @@ struct SettingsView: View {
                 Button {
                     if viewModel.meetingActive { viewModel.stopMeeting() } else { viewModel.notice = viewModel.startMeeting() }
                 } label: {
-                    Label(viewModel.meetingActive ? (korean ? "회의듣기 끝내기" : "End meeting briefing")
+                    Label(viewModel.meetingActive ? (viewModel.interpretingOnly ? tr("End live translation", "실시간 번역 끝내기") : korean ? "회의듣기 끝내기" : "End meeting briefing")
                                                   : (korean ? "회의듣기 시작" : "Start meeting briefing"),
                           systemImage: viewModel.meetingActive ? "stop.circle" : "waveform.badge.mic")
                 }
@@ -904,7 +907,7 @@ struct SettingsView: View {
         Button {
             viewModel.speechManager.previewVoice(
                 id: draft.systemVoiceId,
-                text: korean ? "안녕하세요. 저는 당신의 비서 클로드예요." : "Hello, this is your assistant Claude.")
+                text: korean ? "안녕하세요. 이 목소리로 말할게요." : "Hello, this is how I sound.")
         } label: {
             Label(korean ? "선택한 목소리 들어보기" : "Preview this voice", systemImage: "play.circle")
         }

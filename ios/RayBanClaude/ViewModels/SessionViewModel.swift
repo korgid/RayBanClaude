@@ -82,8 +82,14 @@ final class SessionViewModel: ObservableObject {
     func save(_ settings: ClaudeConfig, source: FrameSourceType) {
         let style = settings.readingStyle
         let changesStyle = reading != nil && style != config.readingStyle
-        let connects = settings.anthropicAPIKey != config.anthropicAPIKey || settings.connectionMode != config.connectionMode
+        let hasNewKey = settings.anthropicAPIKey != config.anthropicAPIKey
+        if hasNewKey { DirectClaudeClient.keyWasRefused = false } // the old one was
+        let connects = hasNewKey || settings.connectionMode != config.connectionMode
         var settings = settings
+        // Pasted with a space or a line break the key looks right and is refused
+        settings.anthropicAPIKey = settings.anthropicAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        settings.kakaoNativeKey = settings.kakaoNativeKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        settings.elevenLabsAPIKey = settings.elevenLabsAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         // Another way of reading while a book is open: with everything that belongs to the change
         if changesStyle { settings.readingStyle = config.readingStyle }
         config = settings
@@ -2066,6 +2072,10 @@ final class SessionViewModel: ObservableObject {
     private var lastRouteNote: String?
 
     func interruptSpeaking() {
+        // The rest of an answer that is still being written would begin to speak again a moment later
+        if isProcessing, !stallAnswerPending { directTask?.cancel() }
+        streamBuffer = ""
+        streamSpeaking = false
         speechManager.stopSpeaking()
         state = restingState
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -7514,7 +7524,7 @@ final class SessionViewModel: ObservableObject {
 
     /// A piece of the answer arrived: speak every sentence that is complete, keep the unfinished rest
     private func handleAnswerDelta(_ text: String) {
-        guard isProcessing, processingRoute == .direct, !silentAnswer, !turnDropped else { return }
+        guard isProcessing, processingRoute == .direct, !silentAnswer, !turnDropped, directTask?.isCancelled != true else { return }
         streamBuffer += text
         guard callPause == nil, !callWatch.inProgress else { return } // kept until the call is over
         for sentence in SentenceSplitter.takeSentences(from: &streamBuffer) { speakStreamed(sentence) }

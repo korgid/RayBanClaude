@@ -14,9 +14,11 @@ enum KoreanReading {
         out = lexicon(out)
         out = codes(out)
         out = phones(out)
+        out = names(out)
         out = datesAndTimes(out)
         out = ranges(out)
         out = numbers(out)
+        out = particles(out)
         out = abbreviations(out)
         return clean(out)
     }
@@ -27,12 +29,14 @@ enum KoreanReading {
     private static let signs: [(String, String)] = [
         ("㎡", "m²"), ("㎥", "m³"), ("㎎", "mg"), ("㎍", "μg"), ("µ", "μ"), ("㎏", "kg"), ("㎞", "km"), ("㎝", "cm"), ("㎜", "mm"),
         ("ℓ", "L"), ("㏈", "dB"), ("㎾", "kW"), ("㎐", "Hz"), ("㏊", "ha"), ("℃", "°C"), ("％", "%"), ("∼", "~"), ("〜", "~"), ("～", "~"),
+        ("₀", "0"), ("₁", "1"), ("₂", "2"), ("₃", "3"), ("₄", "4"), ("₅", "5"), ("₆", "6"), ("₇", "7"), ("₈", "8"), ("₉", "9"),
         ("−", "-"), ("–", "-"), ("—", ", "), ("㈜", "주식회사 "), ("(주)", "주식회사 "), ("㏙", "ppm"),
     ]
 
     /// Abbreviations and names that are not spelled letter by letter
     private static let words: [(String, String)] = [
         ("KOSHA", "코샤"), ("OSHA", "오샤"), ("NIOSH", "나이오시"), ("OHSAS", "오사스"), ("REACH", "리치"), ("RoHS", "로하스"),
+        ("B2B", "비투비"), ("B2C", "비투씨"), ("e-mail", "이메일"), ("email", "이메일"), ("tCO2eq", "이산화탄소 환산 톤"), ("tCO2-eq", "이산화탄소 환산 톤"), ("CO2eq", "이산화탄소 환산량"),
         ("CO2", "씨오투"), ("H2O", "에이치투오"), ("H2S", "에이치투에스"), ("SO2", "에스오투"), ("NO2", "엔오투"), ("O2", "오투"),
         ("NOx", "녹스"), ("SOx", "속스"), ("A4", "에이포"), ("5G", "파이브지"), ("4K", "포케이"), ("LTE", "엘티이"),
         ("KakaoNavi", "카카오내비"), ("KakaoMap", "카카오맵"), ("KakaoTalk", "카카오톡"), ("Kakao", "카카오"), ("YouTube", "유튜브"),
@@ -80,6 +84,26 @@ enum KoreanReading {
         return replace(#"(?<![A-Za-z])[A-Z]{1,6}(?![A-Za-z])"#, in: text) { spell($0[0]) }
     }
 
+    /// Figures that are said as a name
+    private static func names(_ text: String) -> String {
+        // "6.25 전쟁", "8·15 광복절": said figure by figure, without a point
+        var out = replace(#"(?<![\d.])(3[.·]1|4[.·]19|5[.·]18|6[.·]25|8[.·]15)(?=\s?(?:운동|절|독립|만세|혁명|민주|의거|묘지|전쟁|사변|참전|광복|해방|경축))"#, in: text) { digits($0[1], zero: "영") }
+        // "중앙대로 123-45", "성서동 12-3"
+        out = replace(#"([가-힣](?:로|길|동|리|가|읍|면)\s?)(\d{1,4})-(\d{1,4})(?![\d-]|\s?(?:월|일|개|명|시|분|%))"#, in: out) { $0[1] + sino($0[2]) + " 다시 " + sino($0[3]) }
+        // "v3.2", "ver. 2"
+        return replace(#"(?<![A-Za-z])[vV](?:er)?\.?\s?(?=\d)"#, in: out) { _ in "버전 " }
+    }
+
+    /// "12㎍/㎥예요" is written for 세제곱미터, but 마이크로그램 is what is said last: 마이크로그램이에요
+    private static func particles(_ text: String) -> String {
+        // "밀리그램를", "톤예요", not "데시벨로"
+        replace(#"(그램|데시벨|파스칼|피피엠|톤)(예요|를|가|는|와|로)(?=[\s.,!?]|$)"#, in: text) { part in
+            let isOpen = part[1] == "데시벨" || part[1] == "파스칼"
+            let right = ["예요": "이에요", "를": "을", "가": "이", "는": "은", "와": "과", "로": isOpen ? "로" : "으로"]
+            return part[1] + (right[part[2]] ?? part[2])
+        }
+    }
+
     // MARK: Phone numbers, dates, times
 
     private static func phones(_ text: String) -> String {
@@ -94,6 +118,8 @@ enum KoreanReading {
         var out = replace(#"(?<!\d)((?:19|20)\d{2})([-./])\s?(1[0-2]|0?[1-9])\2\s?(3[01]|[12]\d|0?[1-9])(?!\d)"#, in: text) { part in
             sino(part[1]) + "년 " + month(Int(part[3]) ?? 1) + "월 " + sino(plain(part[4])) + "일"
         }
+        // "10:00~11:30"
+        out = replace(#"(\d:[0-5]\d)\s?[~-]\s?(?=\d{1,2}:[0-5]\d)"#, in: out) { $0[1] + "에서 " }
         // "14:30", "9:05"
         out = replace(#"(?<![\d:])(2[0-4]|1\d|0?\d):([0-5]\d)(?::[0-5]\d)?(?![\d:])"#, in: out) { part in
             let minutes = Int(part[2]) ?? 0
@@ -125,6 +151,7 @@ enum KoreanReading {
 
     /// What is said before and after the figure: "60km/h" is "시속 육십 킬로미터", "5mg/L" is "리터당 오 밀리그램"
     private static let units: [(String, before: String, after: String)] = [
+        ("tCO2eq", "이산화탄소 환산 ", "톤"), ("tCO2-eq", "이산화탄소 환산 ", "톤"), ("tCO2e", "이산화탄소 환산 ", "톤"), ("tCO2", "이산화탄소 ", "톤"),
         ("km/h", "시속 ", "킬로미터"), ("m/s", "초속 ", "미터"),
         ("mg/m³", "세제곱미터당 ", "밀리그램"), ("mg/m3", "세제곱미터당 ", "밀리그램"),
         ("μg/m³", "세제곱미터당 ", "마이크로그램"), ("μg/m3", "세제곱미터당 ", "마이크로그램"), ("ug/m3", "세제곱미터당 ", "마이크로그램"),
@@ -138,7 +165,7 @@ enum KoreanReading {
         ("kg", "", "킬로그램"), ("mg", "", "밀리그램"), ("μg", "", "마이크로그램"), ("ng", "", "나노그램"), ("g", "", "그램"), ("t", "", "톤"),
         ("mL", "", "밀리리터"), ("ml", "", "밀리리터"), ("L", "", "리터"), ("l", "", "리터"),
         ("MPa", "", "메가파스칼"), ("kPa", "", "킬로파스칼"), ("Pa", "", "파스칼"), ("bar", "", "바"), ("psi", "", "피에스아이"),
-        ("kW", "", "킬로와트"), ("MW", "", "메가와트"), ("W", "", "와트"), ("kV", "", "킬로볼트"), ("mA", "", "밀리암페어"),
+        ("kW", "", "킬로와트"), ("MW", "", "메가와트"), ("W", "", "와트"), ("kV", "", "킬로볼트"), ("mV", "", "밀리볼트"), ("V", "", "볼트"), ("mA", "", "밀리암페어"),
         ("GHz", "", "기가헤르츠"), ("MHz", "", "메가헤르츠"), ("kHz", "", "킬로헤르츠"), ("Hz", "", "헤르츠"), ("lux", "", "럭스"),
         ("GB", "", "기가바이트"), ("MB", "", "메가바이트"), ("KB", "", "킬로바이트"), ("TB", "", "테라바이트"),
     ]
@@ -194,6 +221,8 @@ enum KoreanReading {
             }
             return before + sino(number)
         } following: { rest, part in
+            // "-5도" is a temperature, too
+            if part[2] == "-", part[4].isEmpty, part[5].isEmpty, rest.hasPrefix("도") { return part[1] + "영하 " + sino(part[3]) }
             // "3대를" are three machines, "8대 위험요인" the eight big ones
             guard part[5] == "대" else { return nil }
             let machines = rest.first.map { "가를는은도와로.,!?".contains($0) } ?? true

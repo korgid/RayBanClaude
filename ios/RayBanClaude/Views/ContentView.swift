@@ -23,6 +23,14 @@ struct ContentView: View {
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var showPhotoPicker = false
     @State private var hasRequestedPermissions = false
+    @State private var noticeCount = 0
+    private static let shortestNotice = 3.0
+    private static let longestNotice = 12.0
+    private static let secondsPerLetter = 0.12
+    /// Pictures chosen a moment ago are still on their way out of the photo library
+    @State private var isAttaching = false
+    private static let attachStep: UInt64 = 200_000_000
+    private static let attachMaxSteps = 100
     /// "Somewhere else": the field asks for a destination, and what is typed is sent as a route
     @State private var askingDestination = false
     @FocusState private var fieldFocused: Bool
@@ -436,7 +444,14 @@ struct ContentView: View {
     }
 
     private func send(_ text: String) {
-        Task { await viewModel.sendText(text) }
+        Task {
+            var steps = 0
+            while isAttaching, steps < Self.attachMaxSteps {
+                try? await Task.sleep(nanoseconds: Self.attachStep)
+                steps += 1
+            }
+            await viewModel.sendText(text)
+        }
     }
 
     /// The row of round buttons at the bottom; a function that is switched on is filled (seven fit on an iPhone SE only at one width)
@@ -586,21 +601,26 @@ struct ContentView: View {
     }
 
     private func hideNoticeLater(_ notice: String?) {
-        guard notice != nil else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-            if viewModel.notice == notice { viewModel.notice = nil }
+        guard let notice else { return }
+        // Long enough to be read, and the clock of an earlier notice does not take this one away
+        noticeCount += 1
+        let count = noticeCount
+        let seconds = min(max(Self.shortestNotice, Double(notice.count) * Self.secondsPerLetter), Self.longestNotice)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            if noticeCount == count, viewModel.notice == notice { viewModel.notice = nil }
         }
     }
 
     private func requestPermissionsAndConnect() async {
         guard !hasRequestedPermissions, !DemoMode.isActive else { return }
         hasRequestedPermissions = true
-        if await viewModel.speechManager.requestAuthorization() {
-            await viewModel.connect()
-            // Once, on the screen – afterwards the calendar works by voice with the iPhone locked
-            if AppFeatures.offers(tool: "calendar") { await viewModel.phoneActions.calendar.askForAccessIfNeeded() }
-            await viewModel.phoneActions.inbox.prepare()
-        } else {
+        let mayHear = await viewModel.speechManager.requestAuthorization()
+        // Without the microphone everything that is typed or tapped still works
+        await viewModel.connect()
+        // Once, on the screen – afterwards the calendar works by voice with the iPhone locked
+        if AppFeatures.offers(tool: "calendar") { await viewModel.phoneActions.calendar.askForAccessIfNeeded() }
+        await viewModel.phoneActions.inbox.prepare()
+        if !mayHear {
             viewModel.errorMessage = tr("Microphone/speech recognition not allowed – enable it in iOS Settings", "마이크·음성 인식이 허용되지 않았어요 – iOS 설정에서 허용해 주세요")
         }
     }
@@ -855,10 +875,12 @@ struct ContentView: View {
                 .onSubmit(sendTextInput)
                 .frame(minHeight: Self.inputButton)
                 // Multi-line field: Return would only add a line break – send instead
-                .onChange(of: textInput) { _, newValue in
-                    guard newValue.contains("\n") else { return }
-                    textInput = newValue.replacingOccurrences(of: "\n", with: "")
-                    sendTextInput()
+                .onChange(of: textInput) { before, newValue in
+                    guard newValue.contains(where: \.isNewline) else { return }
+                    let lines = newValue.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                    textInput = lines.joined(separator: " ")
+                    // A pasted text with several lines stays in the field: it is sent when the user says so
+                    if newValue.count == before.count + 1 { sendTextInput() }
                 }
                 .onChange(of: fieldFocused) { _, focused in
                     if !focused, textInput.isEmpty { askingDestination = false }
@@ -963,7 +985,9 @@ struct ContentView: View {
 
     private func sendTextInput() {
         let typed = textInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let text = askingDestination && !typed.isEmpty ? tr("Take me to \(typed).", "\(typed)까지 길 안내해 줘.") : typed
+        // "대구역으로 가자" is a whole command already
+        let isCommand = FreeCommand.of(typed, playlists: [], saved: [], now: Date(), calendar: .current) != nil
+        let text = askingDestination && !typed.isEmpty && !isCommand ? tr("Take me to \(typed).", "\(typed)까지 길 안내해 줘.") : typed
         textInput = ""
         askingDestination = false
         fieldFocused = false
@@ -973,14 +997,19 @@ struct ContentView: View {
 
     private func attach(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        isAttaching = true
         Task {
+            defer { isAttaching = false }
             var photos: [Data] = []
             for item in items {
                 if let data = try? await item.loadTransferable(type: Data.self), let jpeg = PhotoLibrary.jpeg(data) {
                     photos.append(jpeg)
                 }
             }
-            viewModel.attachPhotos(photos)
+            if photos.count < items.count {
+                viewModel.notice = tr("\(items.count - photos.count) picture(s) could not be loaded. Pictures kept in iCloud need an internet connection.", "사진 \(items.count - photos.count)장을 불러오지 못했어요. iCloud에 있는 사진은 인터넷이 연결돼 있어야 해요.")
+            }
+            if !photos.isEmpty { viewModel.attachPhotos(photos) }
             pickedPhotos = []
         }
     }

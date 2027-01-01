@@ -236,7 +236,8 @@ struct ContentView: View {
     private var statusLine: some View {
         Button(action: micTapped) { statusText }
             .buttonStyle(.press)
-            .disabled(!canTapStatus)
+            // Not `disabled`: iOS turns that pale, and it was hardest to read just while the app was listening
+            .allowsHitTesting(canTapStatus)
     }
 
     /// The line says "눌러서 말하기" only when a tap does that
@@ -260,7 +261,7 @@ struct ContentView: View {
                 BatteryBadge(rayBanManager: viewModel.rayBanManager)
             }
         }
-        .font(.system(size: 14, weight: .medium))
+        .font(.system(size: 16, weight: .medium))
         .foregroundStyle(viewModel.hearing.isOn ? Color.hudInk : Color.hudMuted)
         .frame(minHeight: HUDMetrics.button)
         .contentShape(Rectangle())

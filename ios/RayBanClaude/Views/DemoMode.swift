@@ -24,5 +24,9 @@ enum DemoMode {
     static var showOtherDevice: Bool { isActive && arguments.contains("-demoOtherDevice") }
     /// Really fetches the models: the only way to see iOS's own download at work without an iPhone
     static var fetchesEngines: Bool { isActive && arguments.contains("-demoEngines") }
+    /// A book is being read, three pages photographed in advance
+    static var showReading: Bool { isActive && arguments.contains("-demoReading") }
+    /// The page with the shutter while several pages are being photographed
+    static var showBookCamera: Bool { isActive && arguments.contains("-demoBookCamera") }
     static var showPowerSave: Bool { isActive && arguments.contains("-demoPowerSave") }
 }

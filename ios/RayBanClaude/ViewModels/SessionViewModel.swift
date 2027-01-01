@@ -1024,6 +1024,14 @@ final class SessionViewModel: ObservableObject {
             phoneActions.showDemo(ActionConfirmation(kind: .navigate, title: tr("Start route to “Work” (car)?", "“회사”까지 자동차 길 안내를 시작할까요?"),
                                                      options: [.init(label: tr("Start route", "카카오맵으로 길 안내"), value: "")]))
         }
+        if DemoMode.showReading || DemoMode.showBookCamera {
+            var session = ReadingSession(startedAt: Date())
+            session.isByHand = DemoMode.showBookCamera
+            reading = session
+            config.readingStyle = .aloudBetween
+            (1...3).forEach { stack.add([URL(fileURLWithPath: "/\($0)")], takenAt: Date()) }
+            if DemoMode.showBookCamera { (collects, takesSeveral, wantsBookCamera) = (true, true, true) } else { _ = stack.next() }
+        }
         if DemoMode.showMeeting {
             meetingActive = true
             meetingHeardCount = 12
@@ -3266,7 +3274,8 @@ final class SessionViewModel: ObservableObject {
         }
         // Everything that was photographed has been said: the end, and the music plays on (user, 2027-01-01)
         if stackWasRead {
-            if waiting.isEmpty { await endReading(saying: stackLine) }
+            // Older pages that wait to be asked about are written down with the end
+            if waiting.isEmpty || explainsOnRequest { await endReading(saying: stackLine) }
             return
         }
         guard session.isDue(at: now, minutes: minutes, mode: mode, wait: wait) else { return }

@@ -155,6 +155,7 @@ jobs:
           NAME=22-book-camera shoot -demoBookCamera "${KO[@]}"
           xcrun simctl ui "$UDID" appearance dark
           NAME=14-conversation-dark shoot "${KO[@]}"
+          NAME=23-menu-dark shoot -demoMenu "${KO[@]}"
           NAME=16-first-screen-dark shoot -demoEmpty "${KO[@]}"
           xcrun simctl ui "$UDID" appearance light
 

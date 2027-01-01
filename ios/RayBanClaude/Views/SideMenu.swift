@@ -63,7 +63,12 @@ struct SideMenu: View {
             Rectangle().fill(Color.hudLineStrong).frame(height: 0.5)
             bottomBar
         }
-        .background(Color.hudBackground.ignoresSafeArea())
+        // The shadow belongs to the sheet alone: on the whole menu SwiftUI draws it around every letter, which looks blurred
+        .background {
+            Color.hudBackground
+                .shadow(color: .black.opacity(0.18), radius: 6)
+                .ignoresSafeArea()
+        }
     }
 
     private var sectionHeader: some View {

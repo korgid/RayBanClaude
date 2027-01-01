@@ -90,7 +90,6 @@ struct ContentView: View {
                 if menuOpen {
                     SideMenu(viewModel: viewModel, onTap: run)
                         .frame(width: menuWidth)
-                        .shadow(color: .black.opacity(0.18), radius: 6)
                         .transition(.move(edge: .leading))
                 }
             }

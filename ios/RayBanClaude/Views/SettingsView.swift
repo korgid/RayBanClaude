@@ -872,18 +872,13 @@ struct SettingsView: View {
         }
     }
 
-    /// The app's own voice, and the way back to the iPhone's
     @ViewBuilder
     private var naturalVoiceRows: some View {
         Toggle("자연스러운 새 목소리로 말하기", isOn: $draft.naturalVoice)
         if draft.naturalVoice {
             Toggle("회의 통역도 새 목소리로 (조금 늦게 나와요)", isOn: $draft.naturalVoiceInterprets)
-            voiceRole("책 읽기", $draft.voiceBook)
-            voiceRole("설명", $draft.voiceExplain)
-            voiceRole("질문에 대한 답", $draft.voiceAnswer)
-            voiceRole("안내와 물음", $draft.voiceNotice)
-            Text(naturalVoiceStatus).font(.caption).foregroundStyle(Color.hudMuted)
         }
+        Text(naturalVoiceStatus).font(.caption).foregroundStyle(Color.hudMuted)
     }
 
     /// Who says what (user, 2027-01-01: "두가지 … 중에 어떤 역할을 맡길지 선택할 수 있게"); both can be heard where they are chosen
@@ -913,8 +908,20 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
     private var voiceMoreSection: some View {
-        Section {
+        Section(hud: tr("Listening", "듣기")) {
+            Toggle(tr("Also after a route or YouTube (iPhone microphone)", "길 안내·유튜브를 켠 뒤에도 듣기 (아이폰 마이크)"), isOn: $draft.listenBeside)
+                .disabled(!draft.autoListen)
+            if draft.autoListen {
+                Toggle(tr("Conversation mode (ask follow-ups without the wake word)", "연속 대화 (한 번 부르면 이어서 질문 가능)"), isOn: $draft.conversationMode)
+            }
+            Toggle(tr("Keep display on while the app is open", "앱이 열려 있는 동안 화면 끄지 않기"), isOn: $draft.keepScreenOn)
+            Toggle(tr("Power save (mic & camera off until you wake it)", "절전 모드 (깨울 때까지 마이크·카메라 끔)"),
+                   isOn: Binding(get: { viewModel.config.powerSave }, set: { _ in viewModel.togglePowerSave() }))
+        }
+        Section(hud: tr("Voice", "목소리")) {
+            if viewModel.usesKorean { naturalVoiceRows }
             Picker(viewModel.usesKorean ? "언어" : "Language", selection: $draft.speechLanguage) {
                 ForEach(ClaudeConfig.supportedLanguages, id: \.code) { Text($0.name).tag($0.code) }
             }
@@ -926,36 +933,25 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
     private var voiceSection: some View {
+        if viewModel.usesKorean, draft.naturalVoice {
+            Section(hud: "누가 말할지") {
+                voiceRole("책 읽기", $draft.voiceBook)
+                voiceRole("설명", $draft.voiceExplain)
+                voiceRole("질문에 대한 답", $draft.voiceAnswer)
+                voiceRole("안내와 물음", $draft.voiceNotice)
+            }
+        }
         Section {
-            if viewModel.usesKorean { naturalVoiceRows }
-            Picker(tr("Wait for your first word", "말씀을 기다리는 시간"), selection: $draft.listenWait) {
-                ForEach(ListeningWait.choices, id: \.self) { seconds in
-                    Text(tr("\(Int(seconds)) seconds", "\(Int(seconds))초")).tag(seconds)
-                }
-            }
-            Toggle(viewModel.usesKorean ? "답변 후에도 잠깐 더 듣기" : "Keep listening briefly after the answer", isOn: $draft.autoListen)
-            Toggle(tr("Also after a route or YouTube (iPhone microphone)", "길 안내·유튜브를 켠 뒤에도 듣기 (아이폰 마이크)"), isOn: $draft.listenBeside)
-                .disabled(!draft.autoListen)
-            Toggle(viewModel.usesKorean ? "말하는 중에 끼어들기 (말을 걸면 멈추고 듣기)" : "Cut in while Claude speaks (your voice stops the answer)",
-                   isOn: $draft.bargeIn)
-            Text(tr("Through a loudspeaker the microphone also hears the answer. Then only “그만”, “잠깐” or “\(CallNames.current.own)야” stops it.",
-                    "스피커로 들을 때는 마이크에 답변 소리도 들어와요. 그때는 “그만”, “잠깐”, “\(CallNames.current.own)야”라고 하면 멈춰요."))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if draft.autoListen {
-                Toggle(viewModel.usesKorean ? "연속 대화 (한 번 부르면 이어서 질문 가능)" : "Conversation mode (ask follow-ups without the wake word)",
-                       isOn: $draft.conversationMode)
-            }
-            Toggle(viewModel.usesKorean ? "앱이 열려 있는 동안 화면 끄지 않기" : "Keep display on while the app is open", isOn: $draft.keepScreenOn)
-            Toggle(viewModel.usesKorean ? "절전 모드 (깨울 때까지 마이크·카메라 끔)" : "Power save (mic & camera off until you wake it)",
-                   isOn: Binding(get: { viewModel.config.powerSave }, set: { _ in viewModel.togglePowerSave() }))
-
+            choice(tr("Wait for your first word", "말씀을 기다리는 시간"), $draft.listenWait, ListeningWait.choices) { tr("\(Int($0)) seconds", "\(Int($0))초") }
+            Toggle(tr("Keep listening after the answer", "답변 후에도 잠깐 더 듣기"), isOn: $draft.autoListen)
+            Toggle(tr("Cut in while the app speaks", "말하는 중에 끼어들기"), isOn: $draft.bargeIn)
             NavigationLink(value: SettingsPage.soundMore) { Text(tr("More", "더 보기")) }
         } header: {
-            HUDLabel(tr("Language & Voice", "언어·목소리"))
+            HUDLabel(tr("Listening", "듣기"))
         } footer: {
-            FoldedNote(tr("Two ways to call: Back Tap with the “\(draft.callNames.own)” shortcut, or Siri (“시리야, \(draft.callNames.own)”). Until then the app holds nothing – music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "부르는 방법은 두 가지예요. 뒷면 탭에 연결한 “\(draft.callNames.own)” 단축어, 또는 시리(“시리야, \(draft.callNames.own)”). 부를 때까지 앱은 안경을 전혀 잡지 않아서 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. ")
+            FoldedNote(tr("Through a loudspeaker the microphone also hears the answer. Then only “그만”, “잠깐” or “\(CallNames.current.own)야” stops it. Two ways to call: Back Tap with the “\(draft.callNames.own)” shortcut, or Siri (“시리야, \(draft.callNames.own)”). Until then the app holds nothing – music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "스피커로 들을 때는 마이크에 답변 소리도 들어와요. 그때는 “그만”, “잠깐”, “\(CallNames.current.own)야”라고 하면 멈춰요. 부르는 방법은 두 가지예요. 뒷면 탭에 연결한 “\(draft.callNames.own)” 단축어, 또는 시리(“시리야, \(draft.callNames.own)”). 부를 때까지 앱은 안경을 전혀 잡지 않아서 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. ")
                  + (draft.connectionMode == .channel
                  ? tr("The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural.", "기본은 무료 아이폰 음성이에요. ElevenLabs 음성은 PC 대시보드에서 설정해요. iOS 설정 → 손쉬운 사용 → 음성 콘텐츠 → 음성에서 “프리미엄” 음성을 받으면 훨씬 자연스러워요.")
                  : tr("Without an ElevenLabs key the free iPhone voice is used.", "ElevenLabs 키가 없으면 무료 아이폰 음성을 써요.")))

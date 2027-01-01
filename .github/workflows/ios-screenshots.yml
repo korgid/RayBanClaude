@@ -155,6 +155,8 @@ jobs:
           NAME=25-settings-sound shoot -demoSettings -demoSettingsOpen sound "${KO[@]}"
           NAME=26-settings-advanced shoot -demoSettings -demoSettingsOpen advanced "${KO[@]}"
           NAME=27-settings-reading-more shoot -demoSettings -demoSettingsPage readingMore "${KO[@]}"
+          NAME=28-settings-sound-page shoot -demoSettings -demoSettingsPage sound "${KO[@]}"
+          NAME=29-settings-advanced-page shoot -demoSettings -demoSettingsPage advanced "${KO[@]}"
           NAME=21-reading shoot -demoReading "${KO[@]}"
           NAME=22-book-camera shoot -demoBookCamera "${KO[@]}"
           xcrun simctl ui "$UDID" appearance dark

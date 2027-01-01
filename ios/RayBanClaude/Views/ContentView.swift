@@ -657,7 +657,7 @@ struct ContentView: View {
                 HStack(spacing: 10) {
                     Image(systemName: sign == .hearing ? "ear" : sign == .again ? "questionmark.bubble" : "ellipsis.bubble")
                         .font(.system(size: 20, weight: .semibold))
-                    Text(tr(sign.english, sign.korean)).font(.system(size: 19, weight: .semibold)).lineLimit(3)
+                    Text(tr(sign.english, sign.korean)).font(.system(size: 19, weight: .semibold)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                 }
                 .foregroundStyle(Color.hudViolet)

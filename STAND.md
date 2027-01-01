@@ -238,6 +238,16 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - At the end the places where the user got stuck are named, and the user is asked to recall the reading in one sentence with the book closed.
 - Checks: `ios/Checks/OwnReading`. Not tested on the iPhone or with a real model answer; in no install file yet.
 
+## Everything after 202701010738 in one file (branch `claude/reading-aide`, 2027-01-01 morning, all asked for by the user)
+- **Engines are no longer in the install file:** the iPhone fetches them once (292 MB, `EnginePack.swift`, `EngineStore.swift`, pinned by checksum, goes on after a break), later versions installed over the app keep them, deleting the app deletes them. Until then: the iPhone's voice, no meeting listening, no translation, no hearing during a reading. Real background download and installing over the app are not tested on the iPhone.
+- **Another app's alert stopped the reading:** it goes on by itself at the beginning of the sentence (`SoundReturn`, `soundTakenFromReading`, `comeBack`). Causes found in the code, which one it was is not known: iOS does not always report the end of an interruption, a sound that stopped silently was never noticed (`AudioDataPlayer.watch`), the microphone was given up behind a locked screen (`keepHearingReader`). Calls: a sentence during ringing no longer counts as read.
+- "다시 읽기" always works (`readAgain`, `shelf`). "설명만" on request ("설명해 줘"), delays up to 20 minutes independent of the interval. "5분 뒤" explained at once: a new picture or a camera page closed without a picture brought it forward.
+- Settings count after "저장" only, then at once, also in the middle of a page (`save`, `ThreeWay.swift`, `explanationSettingsChanged`).
+- Place of an explanation: printed line counted from the nearer end, with the sentence before and after (`PrintedLines`, ⏎ ends a line, ‖ the left page). Tried with the app's model on three real pictures: the lines were right after the fix.
+- A sentence or word that goes on overleaf is joined (`openEnd`, `~`), also after a new picture during the explanations. Pictures of the book are not kept any more; older ones stay.
+- Records can be played during a reading. 🔋 line at the end of a reading; the book's camera page closes after 60 s. Battery not measured.
+- "직접 읽기" is merged in.
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

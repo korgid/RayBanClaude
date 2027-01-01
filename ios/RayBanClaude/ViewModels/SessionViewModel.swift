@@ -2985,8 +2985,8 @@ final class SessionViewModel: ObservableObject {
         }
         // What was read already keeps its explanations until it is asked for again, unless they are still to come behind the page
         if pageRead.isEmpty || (pageReader != nil && pageNotes == .afterPage && reading?.question == nil) { readFor = explainKey } else if isStale, old != nil {
-            transcript.append(TranscriptMessage(role: .system, text: tr("The new settings count for the page you have just heard, too: press “Explain” or “Read again”.",
-                                                                        "방금 들은 쪽에도 바뀐 설정을 쓸 수 있어요. “설명 시작”이나 “다시 읽기”를 누르면 사진 없이 새로 설명해요.")))
+            transcript.append(TranscriptMessage(role: .system, text: tr("The new settings count for the page you have just heard, too: press “Explain” or “From the start”.",
+                                                                        "방금 들은 쪽에도 바뀐 설정을 쓸 수 있어요. “설명 시작”이나 “처음부터 다시”를 누르면 사진 없이 새로 설명해요.")))
         }
         guard pageReader != nil else { return } // explaining sees it by itself (`explain`), the next page anyway
         unread = ReadingPlanner.withoutNotes(unread, saying: sayingNow)

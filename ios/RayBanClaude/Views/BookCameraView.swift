@@ -69,7 +69,7 @@ struct BookCameraView: View {
             }
             .padding(20)
         }
-        .task { await camera.start() }
+        .task { if !DemoMode.isActive { await camera.start() } }
         // Begins anew with every picture
         .task(id: viewModel.stack.total) {
             repeat {

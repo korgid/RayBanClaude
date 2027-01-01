@@ -631,12 +631,28 @@ enum ReadingPlanner {
     private static let tempo = "(아주|제일|가장|좀|조금|조금만|더|좀더|조금더|조금만더|너무빨라)?(천천히|느리게|빨리|빠르게)(좀)?"
     private static let readVerb = "(읽어|읽어줘|읽어주세요|읽어줄래|읽어봐|읽자)"
     /// (example: 읽는속도조금느리게해줘, https://regex101.com)
-    private static let speedNoun = "(읽는|읽기|독서|책읽는|낭독)속도(를|는|은|좀)?"
+    private static let speedNoun = "(읽는|읽기|독서|책읽는|낭독|재생|음성|목소리|말하는)속도(를|는|은|좀)?"
     private static let speedVerb = "(해|해줘|바꿔|바꿔줘|변경해|변경해줘|맞춰줘|설정해줘)?(요)?$"
+
+    /// "1.2배로 읽어 줘", "재생 속도 1.5배속", "두 배로": the speed, and the words with N in its place
+    private static func rate(in text: String) -> (ReadingSpeed, String)? {
+        // (examples: 1.2배속, 1 점 5배 and 두 배, https://regex101.com)
+        guard let found = text.range(of: "([0-9](\\s?[.,점]\\s?[0-9])?|[일이](\\s?점\\s?[영일이삼사오육칠팔구])?|영\\s?점\\s?[오육칠팔구]|한|두)\\s?배\\s?속?", options: .regularExpression) else { return nil }
+        let digits = ["영": 0, "일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9, "한": 1, "두": 2]
+        let numbers = text[found].compactMap { digits[String($0)] ?? $0.wholeNumberValue }
+        guard let whole = numbers.first else { return nil }
+        let rate = Double(whole) + (numbers.count > 1 ? Double(numbers[1]) / 10 : 0)
+        return (.nearest(rate), compact(String(text[..<found.lowerBound])) + "N" + compact(String(text[found.upperBound...])))
+    }
 
     /// "조금 천천히 읽어 줘", "더 빨리 읽어 줘", "보통 속도로 읽어 줘", "읽는 속도 느리게 해 줘"
     /// - Parameter reading: outside a reading only when the book or the reading speed is named
     static func speed(askedBy text: String, reading: Bool) -> SpeedWish? {
+        if let (rate, rest) = rate(in: text) {
+            // (examples: 배로읽어줘 after the number was taken out of "1.2배로 읽어 줘", and 재생속도배로해줘, https://regex101.com)
+            let named = matches(rest, "^(민자야)?(이제)?(독서|책)?(을)?\(speedNoun)N(로|으로)?\(readVerb)?\(speedVerb)")
+            return named || (reading && matches(rest, "^(민자야)?(이제)?(독서|책)?(을)?N(로|으로)?\(readVerb)?(재생|재생해|재생해줘|들려줘|들을래|듣고싶어|듣자)?\(speedVerb)")) ? .set(rate) : nil
+        }
         let words = compact(text)
         let book = reading ? "^(민자야)?(이제)?(독서|책)?(을)?" : "^(민자야)?(이제)?(독서|책)(을)?"
         if matches(words, "^(민자야)?(이제)?\(speedNoun)(보통|보통으로|보통속도로|원래대로|원래속도로|기본으로)\(speedVerb)")
@@ -655,6 +671,10 @@ enum ReadingPlanner {
     /// "설명은 더 천천히 해 줘", "천천히 설명해 줘", "설명 속도 느리게 해 줘"
     /// - Parameter reading: outside a reading only the speed of the explanations by name
     static func noteSpeed(askedBy text: String, reading: Bool) -> SpeedWish? {
+        if let (rate, rest) = rate(in: text) {
+            // (example: 설명은N로해줘, https://regex101.com)
+            return matches(rest, "^(민자야)?(이제)?(독서|책)?설명(하는)?(속도)?(을|를|은|는)?N(로|으로)?(말해줘|읽어줘|설명해줘|재생해줘)?\(speedVerb)") && (reading || rest.contains("속도")) ? .set(rate) : nil
+        }
         let words = compact(text)
         // (examples: 설명은좀더천천히해줘 and 천천히설명해줘, https://regex101.com)
         let does = "(말해|말해줘|읽어|읽어줘|설명해|설명해줘|해|해줘|해주세요|바꿔|바꿔줘|변경해줘)?(요)?$"
@@ -2024,33 +2044,33 @@ struct PageReader {
 
 /// How fast the book is read, in percent of the voice's own speed. Tried with the app's voice and the recognition of the
 /// meetings (three sentences, 2026-12-31): 70 to 120 at most 2 of 88 letters wrong, 130 already 12, 150 34
-enum ReadingSpeed: Int, Codable, CaseIterable, Identifiable {
-    case slowest = 70, slow = 80, calmer = 90, normal = 100, quicker = 110, fastest = 120
+struct ReadingSpeed: RawRepresentable, Codable, Hashable, Identifiable {
+    /// In hundredths, like in any player: 100 = 1.0× (user, 2027-01-01)
+    let rawValue: Int
+
+    init?(rawValue: Int) {
+        guard Self.range.contains(rawValue), rawValue % Self.step == 0 else { return nil }
+        self.rawValue = rawValue
+    }
+    private init(_ rawValue: Int) { self.rawValue = rawValue }
+
+    private static let step = 10
+    private static let range = 50...200
+    static let slowest = ReadingSpeed(70), slow = ReadingSpeed(80), calmer = ReadingSpeed(90), normal = ReadingSpeed(100), quicker = ReadingSpeed(110), fastest = ReadingSpeed(150)
+    static let allCases = stride(from: range.lowerBound, through: range.upperBound, by: step).map { ReadingSpeed($0) }
+
+    /// "1.24배" becomes 1.2, "3배" becomes 2.0
+    static func nearest(_ rate: Double) -> ReadingSpeed {
+        let steps = (rate * 100 / Double(step)).rounded()
+        return ReadingSpeed(min(max(Int(min(max(steps, 0), 100)) * step, range.lowerBound), range.upperBound))
+    }
 
     var id: Int { rawValue }
     var rate: Float { Float(rawValue) / 100 }
 
-    var korean: String {
-        switch self {
-        case .slowest: return "아주 천천히"
-        case .slow: return "천천히"
-        case .calmer: return "조금 천천히"
-        case .normal: return "보통"
-        case .quicker: return "조금 빠르게"
-        case .fastest: return "빠르게"
-        }
-    }
-
-    var english: String {
-        switch self {
-        case .slowest: return "very slowly"
-        case .slow: return "slowly"
-        case .calmer: return "a little slower"
-        case .normal: return "normal"
-        case .quicker: return "a little faster"
-        case .fastest: return "fast"
-        }
-    }
+    private var number: String { "\(rawValue / 100).\(rawValue % 100 / 10)" }
+    var korean: String { number + "배" }
+    var english: String { number + "×" }
 
     /// Apple's scale rises more steeply than the speed that is heard: half the step (estimate)
     var appleFactor: Float { 1 + (rate - 1) / 2 }
@@ -2063,7 +2083,12 @@ enum ReadingSpeed: Int, Codable, CaseIterable, Identifiable {
         case .faster: return ReadingSpeed(rawValue: rawValue + Self.step)
         }
     }
-    private static let step = 10
+
+    /// For the place of an explanation, which is looked for in the book meanwhile: slower than the explanation, unless that is slow already
+    var forPlaces: ReadingSpeed { ReadingSpeed(min(rawValue, max(rawValue - 2 * Self.step, Self.slow.rawValue))) }
+
+    /// Until 2027-01-01 the explanations were so many steps slower than the book
+    func slower(bySteps steps: Int) -> ReadingSpeed { ReadingSpeed(max(rawValue - min(max(steps, 0), Self.allCases.count) * Self.step, Self.slowest.rawValue)) }
 }
 
 /// Which picture of the glasses is read. Everything about it can be changed in Settings, so that no new install file is
@@ -2242,50 +2267,8 @@ struct ReadingPace: Hashable {
     /// On top of it, before a paragraph and around an explanation
     var longRest: TimeInterval { rest * 1.25 }
 
-    func slower(by steps: Int) -> ReadingPace {
-        ReadingPace(speed: (0..<steps).reduce(speed) { now, _ in now.changed(by: .slower) ?? now }, gap: gap, voice: voice)
-    }
-
     /// The same pace in another voice
     func said(by voice: ReadingVoice) -> ReadingPace { ReadingPace(speed: speed, gap: gap, voice: voice) }
-
-    /// Two steps slower: for the place of an explanation, which is looked for in the book meanwhile
-    var forPlaces: ReadingPace {
-        slower(by: 2)
-    }
-}
-
-/// How much slower than the book its explanations are read: they have to be thought about while they are heard (user, 2026-12-31)
-enum ReadingNoteSpeed: Int, Codable, CaseIterable, Identifiable {
-    case same = 0, little = 1, slow = 2, slowest = 3
-
-    var id: Int { rawValue }
-
-    var korean: String {
-        switch self {
-        case .same: return "본문과 같게"
-        case .little: return "조금 느리게"
-        case .slow: return "느리게"
-        case .slowest: return "아주 느리게"
-        }
-    }
-    var english: String {
-        switch self {
-        case .same: return "like the book"
-        case .little: return "a little slower"
-        case .slow: return "slower"
-        case .slowest: return "much slower"
-        }
-    }
-
-    /// nil: it is already at the end
-    func changed(by wish: ReadingPlanner.SpeedWish) -> ReadingNoteSpeed? {
-        switch wish {
-        case .slower: return ReadingNoteSpeed(rawValue: rawValue + 1)
-        case .faster: return ReadingNoteSpeed(rawValue: rawValue - 1)
-        case .set(let speed): return speed == .slowest ? .slowest : speed == .fastest ? .same : .slow
-        }
-    }
 }
 
 /// Time for finding a place in the book before its explanation begins (user, 2026-12-31: "위치 설명이 너무 빨라")

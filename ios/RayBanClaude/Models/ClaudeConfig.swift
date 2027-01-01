@@ -103,9 +103,9 @@ struct ClaudeConfig: Codable, Equatable {
     /// After the place of an explanation was named
     var readingPlaceRest: ReadingPlaceRest = .medium
     var readingPace: ReadingPace { ReadingPace(speed: readingSpeed, gap: readingGap, voice: voiceBook) }
-    /// Explanations are read slower than the book
-    var readingNoteSpeed: ReadingNoteSpeed = .slow
-    var readingNotePace: ReadingPace { readingPace.slower(by: readingNoteSpeed.rawValue).said(by: voiceExplain) }
+    /// Explanations have to be thought about while they are heard: slower than the book unless changed
+    var readingNoteRate: ReadingSpeed = .slow
+    var readingNotePace: ReadingPace { ReadingPace(speed: readingNoteRate, gap: readingGap, voice: voiceExplain) }
     /// What the user said or asked is answered as slowly as it is explained
     var readingAnswerPace: ReadingPace { readingNotePace.said(by: voiceAnswer) }
     /// Questions and notices in between
@@ -116,7 +116,7 @@ struct ClaudeConfig: Codable, Equatable {
     var voiceAnswer: ReadingVoice = .woman
     var voiceNotice: ReadingVoice = .woman
     /// The place of an explanation never faster than the explanation
-    var readingPlacePace: ReadingPace { readingPace.slower(by: max(readingNoteSpeed.rawValue, ReadingNoteSpeed.slow.rawValue)).said(by: voiceExplain) }
+    var readingPlacePace: ReadingPace { ReadingPace(speed: readingNoteRate.forPlaces, gap: readingGap, voice: voiceExplain) }
     func readingPace(for piece: ReadingPiece) -> ReadingPace { piece.isNote ? readingNotePace : readingPace }
     /// What is explained, and whether each page ends with what the author says on it
     var readingFields: Set<ReadingField> = Set(ReadingField.allCases)
@@ -156,6 +156,8 @@ struct ClaudeConfig: Codable, Equatable {
     var readingHears: Bool = true
     /// Sound and notes of a reading are kept as files
     var readingKeeps: Bool = true
+    /// Earphone buttons and the lock screen control the reading; the sound does not mix with other apps then
+    var readingButtons: Bool = false
     /// Reading aloud: seconds before a picture, to open the book or to turn the page
     var readingWait: Int = ReadingPlanner.standardWait
     /// The more careful model reads the pages; off = the cheapest one
@@ -212,6 +214,7 @@ struct ClaudeConfig: Codable, Equatable {
             ?? "en-US"
     }
 
+    private enum FormerKeys: String, CodingKey { case readingNoteSpeed }
     private enum CodingKeys: String, CodingKey {
         case gatewayHost, remoteHost, gatewayPort, connectionMode, videoFrameInterval, videoJPEGQuality
         case speechPauseThreshold, elevenLabsVoiceId, speechLanguage, systemVoiceId, autoListen, wakeWordEnabled
@@ -219,7 +222,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingPlaceRest, readingNoteSpeed, readingFields, readingGist, readingGuess, readingMends, readingRecalls
+        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingButtons, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingPlaceRest, readingNoteRate, readingFields, readingGist, readingGuess, readingMends, readingRecalls
         case voiceBook, voiceExplain, voiceAnswer, voiceNotice
         case ownName, formerTalkShortcut, formerOwnName
     }
@@ -420,7 +423,13 @@ extension ClaudeConfig {
         readingLevel = (try? c.decodeIfPresent(ReadingLevel.self, forKey: .readingLevel)) ?? defaults.readingLevel
         readingSpeed = (try? c.decodeIfPresent(ReadingSpeed.self, forKey: .readingSpeed)) ?? defaults.readingSpeed
         readingPlaceRest = (try? c.decodeIfPresent(ReadingPlaceRest.self, forKey: .readingPlaceRest)) ?? defaults.readingPlaceRest
-        readingNoteSpeed = (try? c.decodeIfPresent(ReadingNoteSpeed.self, forKey: .readingNoteSpeed)) ?? defaults.readingNoteSpeed
+        if let rate = try? c.decodeIfPresent(ReadingSpeed.self, forKey: .readingNoteRate) {
+            readingNoteRate = rate
+        } else {
+            // Chosen before: so many steps slower than the book
+            let steps = (try? decoder.container(keyedBy: FormerKeys.self).decodeIfPresent(Int.self, forKey: .readingNoteSpeed)) ?? nil
+            readingNoteRate = readingSpeed.slower(bySteps: steps ?? 2)
+        }
         readingFields = (try? c.decodeIfPresent(Set<ReadingField>.self, forKey: .readingFields)) ?? defaults.readingFields
         readingGuess = (try? c.decodeIfPresent(ReadingGuess.self, forKey: .readingGuess)) ?? defaults.readingGuess
         readingMends = (try? c.decodeIfPresent(Bool.self, forKey: .readingMends)) ?? defaults.readingMends
@@ -436,6 +445,7 @@ extension ClaudeConfig {
         readingDelay = ReadingPlanner.offeredDelay(try? c.decodeIfPresent(Int.self, forKey: .readingDelay))
         readingPhotos = ReadingPlanner.offeredPhotos(try c.decodeIfPresent(Int.self, forKey: .readingPhotos))
         readingAloudPhotos = ReadingPlanner.offeredPhotos(try c.decodeIfPresent(Int.self, forKey: .readingAloudPhotos), standard: ReadingPlanner.standardPhotosAloud)
+        readingButtons = (try? c.decodeIfPresent(Bool.self, forKey: .readingButtons)) ?? defaults.readingButtons
         readingKeeps = try c.decodeIfPresent(Bool.self, forKey: .readingKeeps) ?? defaults.readingKeeps
         readingWait = ReadingPlanner.offeredWait(try c.decodeIfPresent(Int.self, forKey: .readingWait))
         readingCareful = try c.decodeIfPresent(Bool.self, forKey: .readingCareful) ?? defaults.readingCareful

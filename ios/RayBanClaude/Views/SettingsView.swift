@@ -198,6 +198,10 @@ struct SettingsView: View {
     private func value(of page: SettingsPage) -> String? {
         switch page {
         case .glasses: return draftSource == .iPhone ? tr("iPhone", "아이폰") : nil
+        case .readAloud: return tr(draft.readingStyle.english, draft.readingStyle.korean)
+        case .readExplain: return explains ? tr(draft.readingLevel.english, draft.readingLevel.korean) : tr("none", "안 함")
+        case .readPhotos: return draftSource.title
+        case .readKept: return draft.readingKeeps ? tr("kept", "저장") : tr("not kept", "저장 안 함")
         case .screen: return draft.appearanceMode == .light ? tr("Light", "밝게") : draft.appearanceMode == .dark ? tr("Dark", "어둡게") : nil
         case .api: return CostTracker.usd(costTracker.monthUSD)
         default: return nil
@@ -207,17 +211,24 @@ struct SettingsView: View {
     @ViewBuilder
     private func content(of page: SettingsPage) -> some View {
         switch page {
-        case .reading: readingSection
-        case .readingMore: readingMoreSections
-        case .sound: voiceSection
-        case .soundMore: voiceMoreSection
+        case .reading: Section { ForEach(SettingsPage.book) { row($0) } }
+        case .readAloud: readAloudSection
+        case .readExplain: readExplainSection
+        case .readPhotos: readPhotosSection
+        case .readThink: readThinkSection
+        case .readKept: readKeptSection
+        case .sound: Section { ForEach(SettingsPage.voice) { row($0) } }
+        case .listening: listeningSection
+        case .voices: voicesSection
         case .meeting: meetingSection
         case .ways:
             placesSection
             InboxSection(inbox: viewModel.phoneActions.inbox)
+            Section { NavigationLink(value: SettingsPage.keys) { Text(tr("KakaoNavi key", "카카오내비 키")) } }
         case .glasses:
             cameraSection
             glassesSection
+            Section { NavigationLink(value: SettingsPage.link) { Text(tr("Register the glasses", "안경 등록")) } }
         case .others: Section { ForEach(SettingsPage.apps) { row($0) } }
         case .names: NamesSection(viewModel: viewModel)
         case .claudeApp:
@@ -226,7 +237,9 @@ struct SettingsView: View {
             if !AppFeatures.essentialsOnly { modesSection }
         case .kakao: KakaoTalkSection(sender: viewModel.kakaoTalk)
         case .youTube: youTubeSection
-        case .screen: appearanceSection
+        case .screen:
+            appearanceSection
+            powerSection
         case .advanced: Section { ForEach(SettingsPage.technical) { row($0) } }
         case .api: directSection
         case .keys:
@@ -234,9 +247,7 @@ struct SettingsView: View {
             speechKeySection
         case .engines: EngineSection(viewModel: viewModel)
         case .link: rayBanSection
-        case .pictures:
-            pictureSection
-            readingPictureSettings
+        case .pictures: pictureSection
         case .about: aboutSection
         }
     }
@@ -451,6 +462,9 @@ struct SettingsView: View {
                           systemImage: viewModel.meetingActive ? "stop.circle" : "waveform.badge.mic")
                 }
             }
+            if AppFeatures.meetingListening, korean, draft.naturalVoice {
+                Toggle("통역도 새 목소리로 (조금 늦게 나와요)", isOn: $draft.naturalVoiceInterprets)
+            }
             // Records written earlier stay readable
             if AppFeatures.meetingListening || !viewModel.meetingStore.records.isEmpty {
                 NavigationLink {
@@ -481,26 +495,106 @@ struct SettingsView: View {
 
     private var explains: Bool { draft.readingMode != .aloud || draft.readingNotes != .none }
 
-    /// What is changed often; everything else is one page further
+    /// The voice that reads the book
     @ViewBuilder
-    private var readingSection: some View {
+    private var readAloudSection: some View {
         Section {
             choice(tr("Way of reading", "읽는 방식"), $draft.readingStyle, ReadingStyle.allCases) { tr($0.english, $0.korean) }
-            choice(tr("Explain for", "설명 수준"), $draft.readingLevel, ReadingLevel.allCases) { tr($0.english, $0.korean) }
-            choice(tr("Reading speed", "읽는 속도"), $draft.readingSpeed, ReadingSpeed.allCases) { tr($0.english, $0.korean) }
-            if draft.readingMode == .explain {
-                choice(tr("When to explain", "언제 설명할지"), $draft.readingDelay, ReadingPlanner.offeredDelays) {
-                    $0 == ReadingPlanner.onRequest ? tr("when I ask", "내가 원할 때") : $0 == 0 ? tr("at once", "찍고 바로") : tr("\($0) min", "찍고 \($0)분 뒤")
-                }
+            if draft.readingMode == .aloud {
+                choice(tr("Reading speed", "읽는 속도"), $draft.readingSpeed, ReadingSpeed.allCases) { tr($0.english, $0.korean) }
             }
-            if explains { choice(tr("Ask me before explaining", "설명 전에 내 생각 묻기"), $draft.readingGuess, ReadingGuess.allCases) { tr($0.english, $0.korean) } }
-        }
-        Section {
-            NavigationLink(value: SettingsPage.readingMore) { Text(tr("More", "더 보기")) }
-            NavigationLink(tr("Listen again and notes", "다시 듣기와 노트")) { ReadingRecordsView(viewModel: viewModel) }
+            choice(tr("Pause between sentences", "문장 사이 쉬기"), $draft.readingGap, ReadingGap.allCases) { tr($0.english, $0.korean) }
+            // Without the microphone "직접 읽기" and explanations on request would be nothing
+            if draft.readingMode != .own, !(draft.readingMode == .explain && draft.readingDelay == ReadingPlanner.onRequest) { Toggle(tr("Hear me while reading", "읽는 중에 내 말 듣기"), isOn: $draft.readingHears) }
+            NavigationLink(value: SettingsPage.voices) { Text(tr("Voices", "목소리 고르기")) }
         } footer: {
             FoldedNote(tr("“Read myself”: you read with your own eyes, the app photographs the open pages once and keeps quiet. Say a word or the beginning of a sentence and “what does it mean?”, and you get one short answer. Say “turned” after turning the page. “Explanations only”: you read, the glasses take pictures of the book every few minutes, and difficult words and sentences are explained. “Read all”: a few seconds after the start a picture is taken and the left page is read to you, with explanations in between, after the page or without. After every page you are asked: say “yes” to go on, “no” to end, “wait” or “read it again”. Meanwhile the iPhone's own microphone is on, also behind a locked screen; the glasses' microphone stays free for Meta. By voice: “start reading”, “read to me”, “stop reading”. The reading speed counts for the book and its explanations only. The pictures go to the Claude API; estimated cost an hour: explaining every 5 minutes about 0.4 dollars, reading aloud without a break about 0.5 to 0.8, with “Read carefully” off about a twentieth. Letters that are too small or blurred are left out, not guessed. Sound takes about 30 MB an hour.",
                     "‘직접 읽기’는 눈으로 직접 읽는 방식이에요. 앱은 펼친 쪽을 한 번 찍어 기억하고 조용히 있어요. 막힌 말이나 문장 앞부분을 읽고 “무슨 뜻이야?”, “문장이 어색해”라고 하면 한두 문장으로 답해요. 쪽을 넘기면 “넘겼어”라고 해 주세요. 카메라를 아이폰으로 고르면 돋보기를 쓰고 읽다가 막힌 쪽만 찍으면 돼요. 끝낼 때는 막혔던 곳을 알려 드려요. ‘설명만’은 직접 읽으시는 동안 정한 간격으로 책을 찍어 어려운 단어와 문장을 설명해요. 카메라를 아이폰으로 고르면 촬영 버튼으로 직접 찍고, 소리는 연결한 이어폰으로 들려요. 찍고 나서 몇 분 뒤에 설명할지도 20분까지 정할 수 있고, 그동안에는 조용히 있어요. “3분 뒤에 설명해 줘”라고 말해도 돼요. ‘내가 원할 때’로 두면 아이폰 마이크로 듣고 있다가 “설명해 줘”라고 할 때만 펼친 쪽을 찍어 설명해요. ‘전체 읽기’는 시작하고 정한 시간 뒤에 찍어 왼쪽부터 모두 읽어 줘요. 어려운 말은 읽는 중간에 바로 설명하거나, 한 쪽을 다 읽고 “167쪽 아래에서 세 번째 줄”처럼 가까운 쪽에서 센 줄을 말하며 모아서 설명하거나, 설명하지 않게 고를 수 있어요. 한 쪽을 읽을 때마다 물어보니 “네”라고 하면 이어 가고, “아니”라고 하면 끝나요. “잠깐만”, “다시 읽어 줘”도 돼요. 읽어 주는 동안에는 화면이 잠겨도 아이폰 마이크가 켜져 있고, 안경 마이크는 메타가 쓸 수 있게 비워 둬요. 말로는 “독서시작”, “책 읽어 줘”, “독서종료”, “설명 수준 고1로 바꿔 줘”, “조금 천천히 읽어 줘”, “설명은 한 쪽 다 읽고 해 줘”라고 하면 돼요. 사진은 클로드 API로 보내요. 1시간 추정 요금은 ‘설명만’이 5분 간격일 때 약 0.4달러, 전체 읽기를 쉬지 않고 쓰면 약 0.5~0.8달러예요. ‘정확한 모델로 읽기’를 끄면 약 20분의 1이에요. 너무 작거나 흐린 글자는 추측하지 않고 빼요. 줄은 본문과 문단 사이 제목만 세고, 쪽 번호와 각주, 여백에 있는 제목은 세지 않아요. 인식률은 읽지 못한 곳이 얼마나 되는지로 어림한 값이에요. 잘못 읽은 글자는 앱이 알 수 없어서 들어 있지 않아요. 소리 파일은 1시간에 약 30MB예요."))
+        }
+        Section {
+            Toggle(tr("Earphone buttons and lock screen", "이어폰 버튼과 잠금 화면으로 조작"), isOn: $draft.readingButtons)
+        } footer: {
+            FoldedNote(tr("Play and stop, previous and next sentence with the buttons of your earphones or glasses and on the lock screen. iOS allows that only while no other app plays at the same time, so a sound of another app may stop the reading for a moment; it goes on by itself. Not tried with your glasses yet. If the reading stops too often, switch it off.",
+                    "이어폰이나 안경의 버튼, 잠금 화면에서 재생과 멈춤, 앞뒤 문장으로 옮길 수 있어요. 아이폰은 다른 앱과 소리를 섞지 않을 때만 이 버튼을 내줘요. 그래서 켜 두면 다른 앱 소리에 읽기가 잠깐 멈출 수 있고, 그 뒤에는 저절로 이어져요. 안경에서는 아직 확인하지 못했으니, 읽기가 자주 끊기면 꺼 주세요."))
+        }
+    }
+
+    /// Everything about the explanations, and nothing else
+    @ViewBuilder
+    private var readExplainSection: some View {
+        if explains {
+            Section {
+                choice(tr("Explain for", "설명 수준"), $draft.readingLevel, ReadingLevel.allCases) { tr($0.english, $0.korean) }
+                if draft.readingMode == .explain {
+                    choice(tr("When to explain", "언제 설명할지"), $draft.readingDelay, ReadingPlanner.offeredDelays) {
+                        $0 == ReadingPlanner.onRequest ? tr("when I ask", "내가 원할 때") : $0 == 0 ? tr("at once", "찍고 바로") : tr("\($0) min", "찍고 \($0)분 뒤")
+                    }
+                }
+                choice(tr("Speed of the explanations", "설명하는 속도"), $draft.readingNoteRate, ReadingSpeed.allCases) { tr($0.english, $0.korean) }
+                if draft.readingStyle != .aloudBetween {
+                    choice(tr("Pause after naming the place", "위치를 말한 뒤 쉬기"), $draft.readingPlaceRest, ReadingPlaceRest.allCases) { tr($0.english, $0.korean) }
+                }
+            }
+            if draft.readingMode != .own {
+                Section(hud: tr("What is explained", "무엇을 설명할지")) {
+                    ForEach(ReadingField.allCases) { field in
+                        Toggle(tr(field.english, field.korean), isOn: Binding(
+                            get: { draft.readingFields.contains(field) },
+                            set: { on in if on { draft.readingFields.insert(field) } else { draft.readingFields.remove(field) } }))
+                    }
+                    Toggle(tr("What the author says, at the end of a page", "쪽 끝에 저자의 말 정리"), isOn: $draft.readingGist)
+                }
+            }
+        } else { noExplanations }
+    }
+
+    private var noExplanations: some View {
+        Section {
+            Text(tr("The way of reading is without explanations. With another one they can be set here.", "지금 읽는 방식은 ‘전체 읽기만’이라 설명하지 않아요. 아래에서 방식을 바꾸면 여기에서 정할 수 있어요."))
+            choice(tr("Way of reading", "읽는 방식"), $draft.readingStyle, ReadingStyle.allCases) { tr($0.english, $0.korean) }
+        }
+    }
+
+    @ViewBuilder
+    private var readThinkSection: some View {
+        if explains {
+            Section {
+                choice(tr("Ask me before explaining", "설명 전에 내 생각 묻기"), $draft.readingGuess, ReadingGuess.allCases) { tr($0.english, $0.korean) }
+                Toggle(tr("Let me mend broken sentences first", "비문은 내가 먼저 고쳐 보기"), isOn: $draft.readingMends)
+                Toggle(tr("Ask again some days later", "며칠 뒤에 다시 물어보기"), isOn: $draft.readingRecalls)
+            } footer: {
+                FoldedNote(tr("Mend first: a broken sentence is read as printed, you say how you would put it, and then you hear a word about it and the correction; at most twice a page. Some days later: when a reading starts, one thing of an earlier one is asked after 1, 3 and 7 days. Every answer of yours costs about 0.5 to 1 cent (estimate). By voice, without a switch: “copy a sentence” and “I want to ask the author”.",
+                              "‘비문은 내가 먼저 고쳐 보기’를 켜면 비문을 책에 적힌 그대로 읽고, 어떻게 고치면 좋을지 물어봐요. 말씀하시면 좋아진 점을 짚고 고친 문장을 알려 드려요. 한 쪽에 두 번까지만 물어요. ‘며칠 뒤에 다시 물어보기’를 켜면 독서를 시작할 때 1일, 3일, 7일 전에 읽은 것 가운데 하나만 물어봐요. 대답 한 번에 0.5~1센트쯤 들 것으로 추정해요. 스위치 없이 말로 부르는 것도 있어요. “필사하자”라고 하면 이 쪽의 좋은 문장을 천천히 불러 드리고, “저자에게 물어볼래”라고 하면 저자의 입장에서 상상한 답을 들려 드려요."))
+            }
+        } else { noExplanations }
+    }
+
+    @ViewBuilder
+    private var readPhotosSection: some View {
+        Section {
+            Picker(tr("Camera", "카메라"), selection: $draftSource) {
+                ForEach(FrameSourceType.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
+            }
+            // When asked for, and with the iPhone as the camera, no picture is taken by itself
+            if draft.readingMode == .explain, draft.readingDelay != ReadingPlanner.onRequest, draftSource != .iPhone {
+                choice(tr("Take pictures every", "사진 찍는 간격"), $draft.readingMinutes, ReadingPlanner.minuteChoices) { tr("\($0) min", "\($0)분") }
+            }
+            if draft.readingMode == .aloud, draftSource != .iPhone {
+                choice(tr("Picture after", "촬영까지 기다리는 시간"), $draft.readingWait, ReadingPlanner.waitChoices(with: draft.readingWait)) { tr("\($0) s", "\($0)초") }
+            }
+            // Reading aloud takes one sharp picture: every further one would mean 15 seconds of waiting
+            if draft.readingMode == .explain, draftSource != .iPhone {
+                choice(tr("Pictures each time", "한 번에 찍는 장수"), $draft.readingPhotos, ReadingPlanner.photoChoices) { tr("\($0)", "\($0)장") }
+            }
+            Toggle(tr("Read carefully (costs more)", "더 정확하게 읽기 (요금이 더 들어요)"), isOn: $draft.readingCareful)
+        }
+        readingPictureSettings
+    }
+
+    private var readKeptSection: some View {
+        Section {
+            Toggle(tr("Keep sound and notes", "소리와 노트 저장"), isOn: $draft.readingKeeps)
+            NavigationLink(tr("Listen again and notes", "다시 듣기와 노트")) { ReadingRecordsView(viewModel: viewModel) }
         }
     }
 
@@ -524,56 +618,6 @@ struct SettingsView: View {
                 }
             }
             .padding(.vertical, 3)
-        }
-    }
-
-    @ViewBuilder
-    private var readingMoreSections: some View {
-        if explains {
-            Section(hud: tr("Explanations", "설명")) {
-                choice(tr("Speed of the explanations", "설명하는 속도"), $draft.readingNoteSpeed, ReadingNoteSpeed.allCases) { tr($0.english, $0.korean) }
-                if draft.readingMode != .own { DisclosureGroup(tr("What is explained", "무엇을 설명할지")) {
-                    ForEach(ReadingField.allCases) { field in
-                        Toggle(tr(field.english, field.korean), isOn: Binding(
-                            get: { draft.readingFields.contains(field) },
-                            set: { on in if on { draft.readingFields.insert(field) } else { draft.readingFields.remove(field) } }))
-                    }
-                    Toggle(tr("What the author says, at the end of a page", "쪽 끝에 저자의 말 정리"), isOn: $draft.readingGist)
-                } }
-                if draft.readingStyle != .aloudBetween {
-                    choice(tr("Pause after naming the place", "위치를 말한 뒤 쉬기"), $draft.readingPlaceRest, ReadingPlaceRest.allCases) { tr($0.english, $0.korean) }
-                }
-            }
-        }
-        if explains {
-            Section {
-                Toggle(tr("Let me mend broken sentences first", "비문은 내가 먼저 고쳐 보기"), isOn: $draft.readingMends)
-                Toggle(tr("Ask again some days later", "며칠 뒤에 다시 물어보기"), isOn: $draft.readingRecalls)
-            } header: {
-                HUDLabel(tr("Thinking along", "생각하며 읽기"))
-            } footer: {
-                FoldedNote(tr("Mend first: a broken sentence is read as printed, you say how you would put it, and then you hear a word about it and the correction; at most twice a page. Some days later: when a reading starts, one thing of an earlier one is asked after 1, 3 and 7 days. Every answer of yours costs about 0.5 to 1 cent (estimate). By voice, without a switch: “copy a sentence” and “I want to ask the author”.",
-                              "‘비문은 내가 먼저 고쳐 보기’를 켜면 비문을 책에 적힌 그대로 읽고, 어떻게 고치면 좋을지 물어봐요. 말씀하시면 좋아진 점을 짚고 고친 문장을 알려 드려요. 한 쪽에 두 번까지만 물어요. ‘며칠 뒤에 다시 물어보기’를 켜면 독서를 시작할 때 1일, 3일, 7일 전에 읽은 것 가운데 하나만 물어봐요. 대답 한 번에 0.5~1센트쯤 들 것으로 추정해요. 스위치 없이 말로 부르는 것도 있어요. “필사하자”라고 하면 이 쪽의 좋은 문장을 천천히 불러 드리고, “저자에게 물어볼래”라고 하면 저자의 입장에서 상상한 답을 들려 드려요."))
-            }
-        }
-        Section(hud: tr("Voice and microphone", "읽는 소리와 듣기")) {
-            choice(tr("Pause between sentences", "문장 사이 쉬기"), $draft.readingGap, ReadingGap.allCases) { tr($0.english, $0.korean) }
-            if draft.readingMode != .own, !(draft.readingMode == .explain && draft.readingDelay == ReadingPlanner.onRequest) { Toggle(tr("Hear me while reading", "읽는 중에 내 말 듣기"), isOn: $draft.readingHears) }
-            Toggle(tr("Keep sound and notes", "소리와 노트 저장"), isOn: $draft.readingKeeps)
-        }
-        Section(hud: tr("Taking pictures", "책 찍기")) {
-            // When asked for, and with the iPhone as the camera, no picture is taken by itself
-            if draft.readingMode == .explain, draft.readingDelay != ReadingPlanner.onRequest, draftSource != .iPhone {
-                choice(tr("Take pictures every", "사진 찍는 간격"), $draft.readingMinutes, ReadingPlanner.minuteChoices) { tr("\($0) min", "\($0)분") }
-            }
-            if draft.readingMode == .aloud {
-                choice(tr("Picture after", "촬영까지 기다리는 시간"), $draft.readingWait, ReadingPlanner.waitChoices(with: draft.readingWait)) { tr("\($0) s", "\($0)초") }
-            }
-            // Reading aloud takes one sharp picture: every further one would mean 15 seconds of waiting
-            if draft.readingMode == .explain {
-                choice(tr("Pictures each time", "한 번에 찍는 장수"), $draft.readingPhotos, ReadingPlanner.photoChoices) { tr("\($0)", "\($0)장") }
-            }
-            Toggle(tr("Read carefully (costs more)", "더 정확하게 읽기 (요금이 더 들어요)"), isOn: $draft.readingCareful)
         }
     }
 
@@ -875,9 +919,6 @@ struct SettingsView: View {
     @ViewBuilder
     private var naturalVoiceRows: some View {
         Toggle("자연스러운 새 목소리로 말하기", isOn: $draft.naturalVoice)
-        if draft.naturalVoice {
-            Toggle("회의 통역도 새 목소리로 (조금 늦게 나와요)", isOn: $draft.naturalVoiceInterprets)
-        }
         Text(naturalVoiceStatus).font(.caption).foregroundStyle(Color.hudMuted)
     }
 
@@ -908,33 +949,31 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder
-    private var voiceMoreSection: some View {
-        Section(hud: tr("Listening", "듣기")) {
-            Toggle(tr("Also after a route or YouTube (iPhone microphone)", "길 안내·유튜브를 켠 뒤에도 듣기 (아이폰 마이크)"), isOn: $draft.listenBeside)
-                .disabled(!draft.autoListen)
-            if draft.autoListen {
-                Toggle(tr("Conversation mode (ask follow-ups without the wake word)", "연속 대화 (한 번 부르면 이어서 질문 가능)"), isOn: $draft.conversationMode)
-            }
-            Toggle(tr("Keep display on while the app is open", "앱이 열려 있는 동안 화면 끄지 않기"), isOn: $draft.keepScreenOn)
-            Toggle(tr("Power save (mic & camera off until you wake it)", "절전 모드 (깨울 때까지 마이크·카메라 끔)"),
-                   isOn: Binding(get: { viewModel.config.powerSave }, set: { _ in viewModel.togglePowerSave() }))
-        }
-        Section(hud: tr("Voice", "목소리")) {
-            if viewModel.usesKorean { naturalVoiceRows }
-            Picker(viewModel.usesKorean ? "언어" : "Language", selection: $draft.speechLanguage) {
-                ForEach(ClaudeConfig.supportedLanguages, id: \.code) { Text($0.name).tag($0.code) }
-            }
-            voicePickerRow
+    /// Everything about when and how the app hears
+    private var listeningSection: some View {
+        Section {
+            choice(tr("Wait for your first word", "말씀을 기다리는 시간"), $draft.listenWait, ListeningWait.choices) { tr("\(Int($0)) seconds", "\(Int($0))초") }
             VStack(alignment: .leading) {
                 LabeledContent(tr("Send after speech pause", "말을 멈춘 뒤 보내기까지"), value: String(format: "%.1f s", draft.speechPauseThreshold))
                 Slider(value: $draft.speechPauseThreshold, in: 0.5...4.0, step: 0.25)
             }
+            Toggle(tr("Cut in while the app speaks", "말하는 중에 끼어들기"), isOn: $draft.bargeIn)
+            Toggle(tr("Keep listening after the answer", "답변 후에도 잠깐 더 듣기"), isOn: $draft.autoListen)
+            if draft.autoListen {
+                Toggle(tr("Also after a route or YouTube (iPhone microphone)", "길 안내·유튜브를 켠 뒤에도 듣기 (아이폰 마이크)"), isOn: $draft.listenBeside)
+                Toggle(tr("Conversation mode (ask follow-ups without the wake word)", "연속 대화 (한 번 부르면 이어서 질문 가능)"), isOn: $draft.conversationMode)
+            }
+        } footer: {
+            FoldedNote(tr("Through a loudspeaker the microphone also hears the answer. Then only “그만”, “잠깐” or “\(CallNames.current.own)야” stops it. Two ways to call: Back Tap with the “\(draft.callNames.own)” shortcut, or Siri (“시리야, \(draft.callNames.own)”). Until then the app holds nothing – music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "스피커로 들을 때는 마이크에 답변 소리도 들어와요. 그때는 “그만”, “잠깐”, “\(CallNames.current.own)야”라고 하면 멈춰요. 부르는 방법은 두 가지예요. 뒷면 탭에 연결한 “\(draft.callNames.own)” 단축어, 또는 시리(“시리야, \(draft.callNames.own)”). 부를 때까지 앱은 안경을 전혀 잡지 않아서 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. ")
+                 + (draft.connectionMode == .channel
+                 ? tr("The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural.", "기본은 무료 아이폰 음성이에요. ElevenLabs 음성은 PC 대시보드에서 설정해요. iOS 설정 → 손쉬운 사용 → 음성 콘텐츠 → 음성에서 “프리미엄” 음성을 받으면 훨씬 자연스러워요.")
+                 : tr("Without an ElevenLabs key the free iPhone voice is used.", "ElevenLabs 키가 없으면 무료 아이폰 음성을 써요.")))
         }
     }
 
+    /// Who speaks, and with which voice
     @ViewBuilder
-    private var voiceSection: some View {
+    private var voicesSection: some View {
         if viewModel.usesKorean, draft.naturalVoice {
             Section(hud: "누가 말할지") {
                 voiceRole("책 읽기", $draft.voiceBook)
@@ -943,18 +982,20 @@ struct SettingsView: View {
                 voiceRole("안내와 물음", $draft.voiceNotice)
             }
         }
-        Section {
-            choice(tr("Wait for your first word", "말씀을 기다리는 시간"), $draft.listenWait, ListeningWait.choices) { tr("\(Int($0)) seconds", "\(Int($0))초") }
-            Toggle(tr("Keep listening after the answer", "답변 후에도 잠깐 더 듣기"), isOn: $draft.autoListen)
-            Toggle(tr("Cut in while the app speaks", "말하는 중에 끼어들기"), isOn: $draft.bargeIn)
-            NavigationLink(value: SettingsPage.soundMore) { Text(tr("More", "더 보기")) }
-        } header: {
-            HUDLabel(tr("Listening", "듣기"))
-        } footer: {
-            FoldedNote(tr("Through a loudspeaker the microphone also hears the answer. Then only “그만”, “잠깐” or “\(CallNames.current.own)야” stops it. Two ways to call: Back Tap with the “\(draft.callNames.own)” shortcut, or Siri (“시리야, \(draft.callNames.own)”). Until then the app holds nothing – music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "스피커로 들을 때는 마이크에 답변 소리도 들어와요. 그때는 “그만”, “잠깐”, “\(CallNames.current.own)야”라고 하면 멈춰요. 부르는 방법은 두 가지예요. 뒷면 탭에 연결한 “\(draft.callNames.own)” 단축어, 또는 시리(“시리야, \(draft.callNames.own)”). 부를 때까지 앱은 안경을 전혀 잡지 않아서 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. ")
-                 + (draft.connectionMode == .channel
-                 ? tr("The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural.", "기본은 무료 아이폰 음성이에요. ElevenLabs 음성은 PC 대시보드에서 설정해요. iOS 설정 → 손쉬운 사용 → 음성 콘텐츠 → 음성에서 “프리미엄” 음성을 받으면 훨씬 자연스러워요.")
-                 : tr("Without an ElevenLabs key the free iPhone voice is used.", "ElevenLabs 키가 없으면 무료 아이폰 음성을 써요.")))
+        if viewModel.usesKorean { Section(hud: "앱의 목소리") { naturalVoiceRows } }
+        Section(hud: tr("Voice of the iPhone", "아이폰 목소리와 언어")) {
+            voicePickerRow
+            Picker(viewModel.usesKorean ? "언어" : "Language", selection: $draft.speechLanguage) {
+                ForEach(ClaudeConfig.supportedLanguages, id: \.code) { Text($0.name).tag($0.code) }
+            }
+        }
+    }
+
+    private var powerSection: some View {
+        Section(hud: tr("Power save", "절전")) {
+            Toggle(tr("Keep display on while the app is open", "앱이 열려 있는 동안 화면 끄지 않기"), isOn: $draft.keepScreenOn)
+            Toggle(tr("Power save (mic & camera off until you wake it)", "절전 모드 (깨울 때까지 마이크·카메라 끔)"),
+                   isOn: Binding(get: { viewModel.config.powerSave }, set: { _ in viewModel.togglePowerSave() }))
         }
     }
 

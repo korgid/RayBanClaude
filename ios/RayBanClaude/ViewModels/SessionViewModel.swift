@@ -1054,6 +1054,8 @@ final class SessionViewModel: ObservableObject {
             reading = session
             config.readingStyle = .aloudBetween
             (1...3).forEach { stack.add([URL(fileURLWithPath: "/\($0)")], takenAt: Date()) }
+            let lines = ["사람들은 오래된 길을 따라 걸었다.", "그 길은 강을 끼고 산 아래로 이어졌다.", "강가에는 이름 모를 꽃이 피어 있었다.", "아이들은 꽃을 꺾지 않고 바라보기만 했다."]
+            pagePlace = PagePlace(step: 6, all: (0..<20).map { PagePlace.Step(text: lines[$0 % lines.count], isNote: $0 % 6 == 3) }, page: 161)
             if DemoMode.showBookCamera { (collects, takesSeveral, wantsBookCamera) = (true, true, true) } else { _ = stack.next() }
         }
         if DemoMode.showMeeting {
@@ -2867,25 +2869,26 @@ final class SessionViewModel: ObservableObject {
     private func changeReadingSpeed(_ wish: ReadingPlanner.SpeedWish) async {
         guard let speed = config.readingSpeed.changed(by: wish) else {
             await confirmReading(wish == .slower
-                ? tr("I am already reading as slowly as I can.", "지금이 가장 천천히 읽는 속도예요.")
-                : tr("I am already reading as fast as I can.", "지금이 가장 빠르게 읽는 속도예요."))
+                ? tr("I am already reading as slowly as I can.", "지금이 가장 느린 속도예요.")
+                : tr("I am already reading as fast as I can.", "지금이 가장 빠른 속도예요."))
             return
         }
         config.readingSpeed = speed
-        await confirmReading(tr("Reading speed: \(speed.english).", "이제 읽는 속도는 ‘\(speed.korean)’예요."))
+        await confirmReading(tr("Reading speed: \(speed.english).", "이제 읽는 속도는 \(speed.korean)예요."))
     }
 
     /// "설명은 더 천천히 해 줘": only the explanations
     private func changeNoteSpeed(_ wish: ReadingPlanner.SpeedWish) async {
-        guard let speed = config.readingNoteSpeed.changed(by: wish), speed != config.readingNoteSpeed else {
-            await confirmReading(config.readingNoteSpeed == .slowest
-                ? tr("This is the slowest I explain.", "지금이 가장 천천히 설명하는 거예요.")
-                : tr("The explanations are as fast as the book already.", "지금이 본문과 같은 빠르기예요. 더 빠르게는 읽는 속도를 바꿔 주세요."))
+        guard let speed = config.readingNoteRate.changed(by: wish) else {
+            await confirmReading(wish == .slower
+                ? tr("This is the slowest I explain.", "설명은 지금이 가장 느린 속도예요.")
+                : tr("This is the fastest I explain.", "설명은 지금이 가장 빠른 속도예요."))
             return
         }
-        config.readingNoteSpeed = speed
-        await confirmReading(tr("Explanations: \(speed.english).", "이제 설명은 ‘\(speed.korean)’ 읽을게요."))
+        config.readingNoteRate = speed
+        await confirmReading(tr("Explanations: \(speed.english).", "이제 설명하는 속도는 \(speed.korean)예요."))
     }
+
 
     /// "마침표에서 짧게 쉬어 줘": one step; Settings remember it
     private func changeReadingGap(_ wish: ReadingPlanner.GapWish) async {
@@ -3091,6 +3094,7 @@ final class SessionViewModel: ObservableObject {
         let collectsFirst = collectsAtStart && config.readingMode != .own
         collectsAtStart = false
         reading = session
+        AudioSessionManager.shared.ownsButtons = config.readingButtons
         // Music stops, and plays on when the reading is over (user, 2027-01-01)
         AudioSessionManager.shared.stopMusic()
         firstShotSince = session.startedAt
@@ -3259,6 +3263,7 @@ final class SessionViewModel: ObservableObject {
         forgetSoundReturn()
         noteEnergy()
         reading = nil
+        showOnLockScreen()
         dropPages()
         kept = nil
         forgetShelf()
@@ -3334,6 +3339,7 @@ final class SessionViewModel: ObservableObject {
             AudioSessionManager.shared.keepQuiet()
             if hearsTalk, state != .listening { speechManager.hearTalk() }
         }
+        showOnLockScreen()
         if microphoneChanges, !session.isPaused, isFreeForReading, state == .idle || state == .standby {
             microphoneChanges = false
             if hearsWhileReading, engines.isReady(.meeting) { speechManager.prepareAnswers() }
@@ -3369,6 +3375,13 @@ final class SessionViewModel: ObservableObject {
         guard !readerAnswers, readingHeld || now >= readingWaitsUntil, isFreeForReading else { return }
         if session.isPaused {
             comeBack(at: now, session)
+            return
+        }
+        // It waits for a word, but the microphone is gone and cannot be switched on behind a locked screen: nobody should talk to
+        // an app that hears nothing (user, 2027-01-01: "화면이 어두워 지는 건 괜찮아 그래도 들어?")
+        if hearsTalk, !speechManager.hearsReader, !toldNoMicrophone, UIApplication.shared.applicationState == .background {
+            toldNoMicrophone = true
+            await sayReading(tr("The microphone went off while the iPhone is locked. Please open it once, then I hear you again.", "화면이 잠긴 동안 마이크가 꺼졌어요. 아이폰을 한 번 열어 주시면 다시 들을게요."))
             return
         }
         // Reading aloud without a microphone (after a call, say) and this app is in front again: now it can be switched on
@@ -4125,7 +4138,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func showShelf() {
-        let place = PagePlace(step: shelfAt, steps: shelf.count, page: shelfPage?.pages.first)
+        let place = PagePlace(step: shelfAt, all: Self.track(shelf), page: shelfPage?.pages.first)
         if pagePlace != place { pagePlace = place }
     }
 
@@ -5425,13 +5438,6 @@ final class SessionViewModel: ObservableObject {
 
     // MARK: Buttons and slider (user, 2026-12-31)
 
-    /// Where the voice is on this page; nil = there is no page
-    struct PagePlace: Equatable {
-        let step: Int
-        let steps: Int
-        /// In the book
-        var page: Int?
-    }
     /// "160쪽 99% 이상, 161쪽 약 94%"
     @Published private(set) var readingLegibility: String?
     /// The numbers of the open pages, as they are printed; worked out from the ones before when the picture shows none
@@ -5475,15 +5481,61 @@ final class SessionViewModel: ObservableObject {
     private static let workStep: UInt64 = 500_000_000
 
     private func showPlace(rest: [ReadingStep]) {
-        let place = PagePlace(step: pageRead.count, steps: pageRead.count + rest.filter { $0.piece != .nextPage }.count,
+        let place = PagePlace(step: pageRead.count, all: Self.track(pageRead + rest),
                               page: pageReader.flatMap { reader in readsRight ? reader.number(of: .right) : reader.pageNumbers.first })
         if pagePlace != place { pagePlace = place }
     }
 
-    /// The slider, or "다시 읽기" (0)
+    private static func track(_ steps: [ReadingStep]) -> [PagePlace.Step] {
+        steps.filter { $0.piece != .nextPage }.map { PagePlace.Step(text: $0.piece.shown, isNote: $0.piece.isNote) }
+    }
+
+    // MARK: The player (user, 2027-01-01)
+
+    private let playerButtons = PlayerButtons()
+    /// Nothing is being said, and the large button makes it go on
+    var readingStands: Bool { readingHeld || reading?.isPaused == true }
+
+    func playOrPause() {
+        guard let session = reading else { return }
+        if session.isPaused, !readingHeld { readOnAfterTalk() } else { toggleReadingHold() }
+    }
+
+    func jump(_ jump: PagePlace.Jump) {
+        guard let target = pagePlace?.target(jump) else { return }
+        movePage(to: target)
+    }
+
+    func setReadingSpeed(_ speed: ReadingSpeed) { config.readingSpeed = speed }
+    func setNoteSpeed(_ speed: ReadingSpeed) { config.readingNoteRate = speed }
+
+    /// Earphones, glasses and the lock screen show and do the same
+    private func showOnLockScreen() {
+        let audio = AudioSessionManager.shared
+        guard reading != nil, config.readingButtons else {
+            playerButtons.end()
+            if audio.ownsButtons {
+                audio.ownsButtons = false
+                if audio.quiet || audio.hearsReader { try? audio.configureForVoiceChat() }
+            }
+            return
+        }
+        if !audio.ownsButtons, reading?.isPaused == false {
+            audio.ownsButtons = true
+            if audio.quiet || audio.hearsReader { try? audio.configureForVoiceChat() }
+        }
+        playerButtons.onToggle = { [weak self] in self?.playOrPause() }
+        playerButtons.onJump = { [weak self] in self?.jump($0) }
+        let place = pagePlace
+        playerButtons.show(.init(title: place?.page.map { tr("Page \($0)", "\($0)쪽") } ?? tr("Reading", "독서"), plays: !readingStands, rate: config.readingSpeed.rate,
+                                 canGoBack: place?.target(.previous) != nil, canGoOn: place?.target(.next) != nil))
+    }
+
+    /// The slider and the buttons of the player, or "다시 읽기" (0)
     func movePage(to index: Int) {
         practises = false
-        guard let session = reading, pagePlace != nil, !takesPictures else { return }
+        guard let session = reading, let place = pagePlace, !takesPictures else { return }
+        defer { if pagePlace == place { pagePlace = place.moved(to: index) } }
         if readingHeld { readingWaitsUntil = .distantPast }
         if session.isPaused { restForReading() }
         // The page is over and the question behind it is open, or it is being repeated already
@@ -6115,7 +6167,7 @@ final class SessionViewModel: ObservableObject {
         sharpPictures = nil
     }
     /// Full resolution is tried for the next page
-    private var triesSharp: Bool { readingCamera.triesSharp(config.readingPictures, missed: sharpPictures == false) }
+    var triesSharp: Bool { readingCamera.triesSharp(config.readingPictures, missed: sharpPictures == false) }
 
     /// Full resolution first; when the glasses do not deliver it in time, several small photos – and then for the rest of this
     /// reading, after two such readings from the start (user, 2026-12-31: as quickly as possible)

@@ -33,6 +33,19 @@ final class AudioSessionManager {
         readerMic = true
     }
 
+    /// A book is read and the user wants earphone buttons and the lock screen to work for it: then the sound must not mix with others.
+    /// Navigation still speaks in between, because it mixes by itself
+    var ownsButtons = false
+
+    /// Behind a locked screen iOS may refuse a sound that does not mix: then better without the buttons than without the voice
+    private func activate(_ session: AVAudioSession) throws {
+        do { try session.setActive(true) } catch {
+            guard ownsButtons, quiet || hearsReader else { throw error }
+            try session.setCategory(session.category, mode: session.mode, options: session.categoryOptions.union(.mixWithOthers))
+            try session.setActive(true)
+        }
+    }
+
     private init() {
         setupNotifications()
     }
@@ -70,10 +83,10 @@ final class AudioSessionManager {
     }
 
     private func configureQuiet(_ session: AVAudioSession) throws {
-        if session.category != .playback || !session.categoryOptions.contains(.mixWithOthers) {
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        if session.category != .playback || session.categoryOptions.contains(.mixWithOthers) == ownsButtons {
+            try session.setCategory(.playback, mode: .default, options: ownsButtons ? [] : [.mixWithOthers])
         }
-        try session.setActive(true)
+        try activate(session)
         sessionActive = true
         interrupted = false
         guard silence?.isPlaying != true else { return }
@@ -88,7 +101,7 @@ final class AudioSessionManager {
         if quiet { return try configureQuiet(session) }
         // `.voiceChat` filters out everything but a near voice – wrong for a room, so the meeting uses `.default`
         let mode: AVAudioSession.Mode = usesOwnMic ? .default : .voiceChat
-        let wanted = meetingMic ? meetingOptions : beside ? besideOptions : options
+        let wanted = meetingMic ? meetingOptions : hearsReader && ownsButtons ? besideOptions.subtracting(.mixWithOthers) : beside ? besideOptions : options
         let alreadyConfigured = session.category == .playAndRecord
             && session.mode == mode
             && session.categoryOptions.isSuperset(of: wanted)
@@ -103,7 +116,7 @@ final class AudioSessionManager {
         // Say before switching on which device is wanted: otherwise iOS opens the last one first, and the car
         // shows a phone call for a moment although the sound belongs on the glasses
         if !sessionActive { routeToBluetoothMicIfAvailable() }
-        try session.setActive(true)
+        try activate(session)
         sessionActive = true
         interrupted = false
         if place != .automatic { UserDefaults.standard.set(Date(), forKey: Self.placeUsedKey) }
@@ -366,6 +379,7 @@ final class AudioSessionManager {
         leaveQuiet()
         guard !keepsSession else { return }
         holdsMusic = false
+        ownsButtons = false
         try? AVAudioSession.sharedInstance().setActive(false, options: resumeOthers ? .notifyOthersOnDeactivation : [])
     }
 

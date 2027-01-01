@@ -388,7 +388,8 @@ check(ReadingPlanner.aloudQuestion(photos: 1, coarse: false, explained: [], last
 for (text, wish) in [("설명은 좀 더 천천히 해 줘", ReadingPlanner.SpeedWish.slower), ("천천히 설명해 줘", .slower), ("설명 속도 빠르게 해 줘", .faster), ("설명은 아주 천천히 말해 줘", .set(.slowest))] { check(ReadingPlanner.noteSpeed(askedBy: text, reading: true) == wish && ReadingPlanner.isCommand(text), text) }
 for text in ["조금 천천히 읽어 줘", "설명은 한꺼번에 해 줘", "이 문장 설명해 줘"] { check(ReadingPlanner.noteSpeed(askedBy: text, reading: true) == nil, "not: \(text)") }
 check(ReadingPlanner.noteSpeed(askedBy: "천천히 설명해 줘", reading: false) == nil && ReadingPlanner.noteSpeed(askedBy: "설명 속도 느리게 해 줘", reading: false) == .slower, "outside a reading only by name")
-check(ReadingPace(speed: .normal).slower(by: ReadingNoteSpeed.slow.rawValue).speed == .slow && ReadingPace(speed: .slowest).slower(by: 3).speed == .slowest && ReadingNoteSpeed.slow.changed(by: .slower) == .slowest && ReadingNoteSpeed.same.changed(by: .faster) == nil, "always slower than the book")
+check(ReadingSpeed.normal.slower(bySteps: 2) == .slow && ReadingSpeed.slowest.slower(bySteps: 3) == .slowest, "what was chosen before as steps")
+for (text, rate) in [("설명은 1배로 해 줘", ReadingSpeed.normal), ("설명 속도 0.8배로 바꿔 줘", .slow)] { check(ReadingPlanner.noteSpeed(askedBy: text, reading: true) == .set(rate) && ReadingPlanner.isCommand(text), text) }
 
 print("Explanations after the page, with their places")
 // Ten printed lines on the left, three on the right; a word is divided at the end of a line, a heading is counted
@@ -461,7 +462,7 @@ do {
           && ReadingPlanner.beginsPage(first: short, second: nil, isMade: false, making: nil, isComplete: false, waited: ReadingPlanner.longestFirstWait), "ready, the only one, or waited long enough")
 }
 check(ReadingPlanner.spaced("않으므로,군주는 1,000명, 그리고") == "않으므로, 군주는 1,000명, 그리고", "a space behind a comma, not in a figure")
-check(ReadingPace().said(by: .man).slower(by: 2).voice == .man && ReadingPace().voice == .woman && ReadingVoice.man.rawValue == 6, "the voice stays when it becomes slower; number 7 of the samples")
+check(ReadingPace().said(by: .man).voice == .man && ReadingPace().voice == .woman && ReadingVoice.man.rawValue == 6, "the other voice; number 7 of the samples")
 do {
     let note = ReadingNote(kind: .correction, term: "군주는", explanation: "짝이 안 맞아요.", printed: "군주는 백성이 사랑받아야 한다.", corrected: "군주는 백성에게 사랑받아야 한다.")
     let pieces: [ReadingPiece] = [.text("앞 문장이다. 군주는 백성에게 사랑받아야 한다.", opens: false), .note(note, opens: false), .text("뒤 문장이다.", opens: false)]
@@ -474,6 +475,19 @@ for (text, style) in [("설명 없이 책 읽어 줘", ReadingStyle.aloudOnly), 
 check(ReadingPlanner.mode(startedBy: "전체 읽기 시작해 줘") == .aloud && ReadingPlanner.mode(switchedBy: "전체 읽기로 바꿔 줘") == .aloud, "전체 읽기")
 for text in ["설명만 해 줘", "읽기만 해 줘", "설명은 빼 줘"] { check(ReadingPlanner.style(askedBy: text, reading: false) == nil && !ReadingPlanner.asksToStart(text), "outside a reading not: \(text)") }
 check(ReadingStyle.allCases.allSatisfy { ReadingStyle(mode: $0.mode, notes: $0.notes ?? .between) == $0 }, "four choices, there and back")
+
+print("The player")
+do {
+    let steps = [false, false, true, false, true].enumerated().map { PagePlace.Step(text: "\($0.offset)", isNote: $0.element) }
+    func at(_ step: Int) -> PagePlace { PagePlace(step: step, all: steps, page: 161) }
+    check(at(0).target(.previous) == nil && at(0).target(.next) == 1 && at(0).target(.nextNote) == 2 && at(0).target(.previousNote) == nil, "from the first sentence")
+    check(at(3).target(.previous) == 2 && at(3).target(.previousNote) == 2 && at(3).target(.nextNote) == 4, "from the middle")
+    check(at(2).target(.nextNote) == 4 && at(2).target(.previousNote) == nil, "from an explanation to the next one")
+    check(at(4).target(.next) == nil && at(4).target(.nextNote) == nil && at(5).target(.previous) == 4 && at(5).target(.previousNote) == 4 && at(5).text == nil, "at the end, and behind it while the app asks")
+    check(at(1).moved(to: 9).step == 5 && at(1).moved(to: 2).target(.next) == 3 && at(1).text == "1" && at(1).hasText, "two taps in a row")
+    let none = PagePlace(step: 0, all: [], page: nil)
+    check([.previous, .next, .previousNote, .nextNote].allSatisfy { none.target($0) == nil } && !none.hasText, "nothing there yet")
+}
 
 print("Speed and pauses of the voice")
 for text in ["조금 천천히 읽어 줘", "천천히 읽어 줘", "더 천천히", "천천히", "책 좀 더 천천히 읽어 줘", "읽는 속도 느리게 해 줘", "읽는 속도를 좀 줄여 줘"] {
@@ -490,7 +504,12 @@ for text in ["빨리", "네 읽어 줘", "빨리 넘겨", "다시 읽어 줘", "
 check(ReadingPlanner.reply("빨리") == .yes, "빨리 alone is a yes")
 for text in ["천천히 읽어 줘", "더 빨리", "원래 속도로"] { check(ReadingPlanner.speed(askedBy: text, reading: false) == nil, "outside a reading not: \(text)") }
 check(ReadingPlanner.speed(askedBy: "책 천천히 읽어 줘", reading: false) == .slower, "the book is named")
-check(ReadingSpeed.normal.changed(by: .slower) == .calmer && ReadingSpeed.fastest.changed(by: .faster) == nil && ReadingSpeed.slowest.changed(by: .slower) == nil, "step by step, up to the ends")
+check(ReadingSpeed.normal.changed(by: .slower) == .calmer && ReadingSpeed.allCases.last?.changed(by: .faster) == nil && ReadingSpeed.allCases.first?.changed(by: .slower) == nil && ReadingSpeed.allCases.count == 16, "a tenth at a time, from 0.5 to 2.0")
+check(ReadingSpeed.normal.korean == "1.0배" && ReadingSpeed.fastest.korean == "1.5배" && ReadingSpeed.slow.english == "0.8×" && ReadingSpeed(rawValue: 125) == nil, "shown like in a player")
+for (text, rate) in [("1.2배로 읽어 줘", 120), ("1.5배속", 150), ("재생 속도 1.3배로 해 줘", 130), ("일 점 이 배로 읽어 줘", 120), ("두 배로 읽어 줘", 200), ("3배속으로 해 줘", 200), ("재생 속도를 0.9배로 바꿔 줘", 90), ("1배로", 100), ("1.3배속으로 들려줘", 130)] { check(ReadingPlanner.speed(askedBy: text, reading: true) == ReadingSpeed(rawValue: rate).map { .set($0) } && ReadingPlanner.isCommand(text), text) }
+check(ReadingPlanner.speed(askedBy: "1.2배로 해 줘", reading: false) == nil && ReadingPlanner.speed(askedBy: "재생 속도 1.2배로 해 줘", reading: false) == .set(ReadingSpeed.nearest(1.2)), "outside a reading only by name")
+for text in ["두 배로 늘었다는 게 무슨 뜻이야", "인구가 2배가 됐어", "배고파"] { check(ReadingPlanner.speed(askedBy: text, reading: true) == nil && ReadingPlanner.noteSpeed(askedBy: text, reading: true) == nil, "not: \(text)") }
+if let old = try? JSONDecoder().decode([ReadingSpeed].self, from: Data("[70, 120]".utf8)) { check(old.map(\.rawValue) == [70, 120], "what was saved before still counts") } else { check(false, "saved speeds") }
 check(ReadingPace(speed: .fastest).rest < ReadingPace().rest && ReadingPace().rest < ReadingPace(speed: .slowest).rest, "the pauses follow the speed")
 let longRest = ReadingPace().longRest
 check(ReadingGap.allCases.map(\.seconds) == ReadingGap.allCases.map(\.seconds).sorted() && ReadingPace().rest == 0.28, "four pauses, the one the user chose from the start")
@@ -622,7 +641,7 @@ for text in ["페이지 사진", "찍은 사진 보여 줘", "사진 보여줘",
 for text in ["페이지 사진 찍어 줘", "페이지 분석", "사진", "사진첩 열어 줘", "이 사진 무슨 뜻이야"] { check(!ReadingPlanner.asksToShowPicture(text), "does not: \(text)") }
 check(ReadingPlanner.asksToPhotograph("페이지 사진 찍어 줘") && ReadingPlanner.asksToPhotograph("페이지 분석해 줘"), "takes a new one")
 check(ReadingTrouble.allCases.allSatisfy { !$0.korean.contains("가까이") }, "never: hold it closer")
-check(ReadingPace().forPlaces.speed == .slow && ReadingPace(speed: .slowest).forPlaces.speed == .slowest && ReadingPlaceRest.allCases.map(\.korean) == ["0.8초", "1.5초", "2.5초", "4초"], "the place slowly, then time to look")
+check(ReadingSpeed.normal.forPlaces == .slow && ReadingSpeed.slowest.forPlaces == .slowest && ReadingSpeed.fastest.forPlaces.rawValue == 130 && ReadingPlaceRest.allCases.map(\.korean) == ["0.8초", "1.5초", "2.5초", "4초"], "the place slowly, then time to look")
 
 print("What is said while somebody waits")
 check(ReadingWork.receiving(share: nil).korean == "사진 받는 중" && ReadingWork.receiving(share: 0.426).korean == "사진 받는 중 43%", "the screen shows how much is here")

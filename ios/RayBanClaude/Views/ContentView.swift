@@ -633,13 +633,13 @@ struct ContentView: View {
     }
 
     private func readingBanner(_ reading: ReadingSession) -> some View {
-        let (minutes, photos) = (viewModel.config.readingMinutes, viewModel.config.readingPhotos)
+        let (minutes, photos) = (viewModel.config.readingMinutes, viewModel.triesSharp ? viewModel.config.readingPhotos : viewModel.config.readingSmallPhotos)
         return VStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "book").foregroundStyle(Color.hudViolet)
                 Text(reading.isPaused
                      ? tr("Reading paused", "독서 잠시 멈춤")
-                     : viewModel.readingHeld ? tr("Stopped · say “go on reading”", "멈춰 있어요 · “계속 읽어 줘”라고 하면 이어져요")
+                     : viewModel.readingHeld ? tr("Stopped", "멈춰 있어요")
                      : viewModel.config.readingMode != .explain
                         ? tr(viewModel.config.readingStyle.english, viewModel.config.readingStyle.korean)
                         : viewModel.config.readingDelay == ReadingPlanner.onRequest ? tr("Reading · say “explain” · \(reading.explanations) explained", "독서 중 · “설명해 줘”라고 할 때 설명 · 설명 \(reading.explanations)개")
@@ -686,17 +686,17 @@ struct ContentView: View {
                     .foregroundStyle(Color.hudMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let place = viewModel.pagePlace, place.steps > 1 { PageSlider(place: place) { viewModel.movePage(to: $0) } }
+            let isOwn = viewModel.config.readingMode == .own
+            if !isOwn { ReadingPlayer(viewModel: viewModel) }
             HStack(spacing: 6) {
                 readingButton(reading.isByHand ? "camera" : "doc.text.viewfinder", reading.isByHand ? tr("Take picture", "촬영") : tr("Analyze page", "페이지 분석")) { viewModel.analyzePage() }
                     .disabled(viewModel.takesPictures)
                 readingButton("lightbulb", tr("Explain", "설명 시작")) { viewModel.explainNow() }
-                readingButton("arrow.counterclockwise", tr("Read again", "다시 읽기")) { viewModel.readAgain() }
+                if isOwn { readingButton("arrow.counterclockwise", tr("Hear again", "다시 듣기")) { viewModel.readAgain() } }
             }
-            if viewModel.config.readingMode != .own {
+            if !isOwn {
                 HStack(spacing: 6) {
-                    // At any moment, also while a picture is being worked out (user, 2027-01-01)
-                    readingButton(viewModel.readingHeld ? "play" : "pause", viewModel.readingHeld ? tr("Go on", "이어 듣기") : tr("Stop", "멈춤")) { viewModel.toggleReadingHold() }
+                    readingButton("arrow.counterclockwise", tr("From the start", "처음부터 다시")) { viewModel.readAgain() }
                     // Several pages first, then read one after the other (user, 2027-01-01)
                     if viewModel.collects {
                         readingButton("checkmark", tr("That is all (\(viewModel.stack.waiting.count))", "다 찍었어요 (\(viewModel.stack.waiting.count)장)")) { viewModel.pagesCollected() }

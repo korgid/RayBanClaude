@@ -65,27 +65,32 @@ final class NaturalVoiceEngine {
         let spoken = isKorean ? reading + (KoreanReading.goesOn(text) ? "," : "") : reading
         guard let rest else { return sound(spoken, isKorean: isKorean, speed: speed, voice: voice).map(Self.levelled) }
         // In a book: every sentence at the same tempo. Slowly by stretching, see `evened`
-        guard let first = sound(spoken, isKorean: isKorean, speed: isKorean ? max(speed, 1) : speed, voice: voice) else { return nil }
-        return Self.levelled(Self.paced(isKorean ? Self.evened(speed, syllables: reading, in: first) : first, rest: rest))
+        guard let first = sound(spoken, isKorean: isKorean, speed: 1, voice: voice) else { return nil }
+        return Self.levelled(Self.paced(isKorean ? Self.evened(speed, syllables: reading, in: first) : Self.atRate(speed, first), rest: rest))
     }
 
     /// Suddenly faster (user, 2027-01-01). Measured with this voice, in syllables a second: at normal speed long sentences 6.2 to 6.8,
     /// "그는 왔다." 8.3. Asked to speak slowly it mostly makes longer pauses: at 70 % 5.8 to 7.9 instead of 4.6. So the voice
-    /// speaks at normal speed or faster, and the sound is stretched to the tempo that was chosen
+    /// always speaks at normal speed, and the sound is stretched or shortened at the same pitch. Fast, too: asked for 1.5 the voice itself
+    /// swallows syllables (36 of 153 letters not recognized), shortened 0 at 1.5, 0 at 1.8 and 4 at 2.0 (cloud, 2027-01-01)
     static func evened(_ speed: Float, syllables text: String, in sound: SpokenSound) -> SpokenSound {
         let count = text.unicodeScalars.filter { (0xAC00...0xD7A3).contains($0.value) }.count
         let step = sound.rate / 50
-        guard count >= fewestSyllables, step > 0, sound.samples.count > step else { return sound }
+        guard count >= fewestSyllables, step > 0, sound.samples.count > step else { return atRate(speed, sound) }
         let voiced = stride(from: 0, to: sound.samples.count - step, by: step).filter { loudness(Array(sound.samples[$0..<($0 + step)])) > quiet }.count
-        guard voiced > 0 else { return sound }
+        guard voiced > 0 else { return atRate(speed, sound) }
         let longer = Float(count) * 50 / Float(voiced) / (tempo * speed)
         guard abs(longer - 1) > evenEnough else { return sound }
         return SpokenSound(samples: stretched(sound.samples, rate: sound.rate, by: min(max(longer, 1 / mostChange), mostChange)), rate: sound.rate)
     }
+    /// English, or too short for counting
+    private static func atRate(_ speed: Float, _ sound: SpokenSound) -> SpokenSound {
+        speed == 1 || speed <= 0 ? sound : SpokenSound(samples: stretched(sound.samples, rate: sound.rate, by: 1 / speed), rate: sound.rate)
+    }
     private static let fewestSyllables = 3
     private static let tempo: Float = 6.5
     private static let evenEnough: Float = 0.07
-    private static let mostChange: Float = 1.7
+    private static let mostChange: Float = 2.2
 
     /// Longer or shorter at the same pitch: short pieces are laid over each other where their waves fit best (WSOLA)
     static func stretched(_ samples: [Float], rate: Int, by factor: Float) -> [Float] {

@@ -193,7 +193,7 @@ jobs:
       - name: Checks for the reading aide
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/ReadingRecord.swift RayBanClaude/Services/PageStack.swift RayBanClaude/Services/ReadingEnergy.swift RayBanClaude/Services/ThreeWay.swift RayBanClaude/Services/EvenLight.swift Checks/Reading/main.swift -o "$RUNNER_TEMP/reading-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingPlayer.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/ReadingRecord.swift RayBanClaude/Services/PageStack.swift RayBanClaude/Services/ReadingEnergy.swift RayBanClaude/Services/ThreeWay.swift RayBanClaude/Services/EvenLight.swift Checks/Reading/main.swift -o "$RUNNER_TEMP/reading-checks"
           "$RUNNER_TEMP/reading-checks"
 
       - name: Checks for home, work and places nearby

@@ -1,30 +1,115 @@
 import AVFoundation
 import SwiftUI
 
-/// Where the voice is on the page that is being read: moved by the finger, it reads on from there
-struct PageSlider: View {
-    let place: SessionViewModel.PagePlace
-    let onMove: (Int) -> Void
+/// The player of a reading: what is being said, the place on the page, play and stop, back and forward, speed
+/// (user, 2027-01-01: "멈추기 재생 등 일반 재생 플레이어처럼")
+struct ReadingPlayer: View {
+    @ObservedObject var viewModel: SessionViewModel
     /// While the finger is on it, the voice does not move it
     @State private var held: Double?
 
-    private var last: Double { Double(max(place.steps - 1, 1)) }
-    private var shown: Double { min(held ?? Double(place.step), last) }
+    private var place: PagePlace? { viewModel.pagePlace }
+    private var last: Double { Double(max((place?.steps ?? 1) - 1, 1)) }
+    private var shown: Double { min(held ?? Double(place?.step ?? 0), last) }
+    private var reads: Bool { viewModel.config.readingMode == .aloud }
 
     var body: some View {
-        HStack(spacing: 10) {
+        VStack(spacing: 8) {
+            if let text = held.flatMap({ place?.moved(to: Int($0)).text }) ?? place?.text {
+                Text(text)
+                    .font(.system(size: 18))
+                    .foregroundStyle(Color.hudInk)
+                    .lineLimit(2, reservesSpace: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Slider(value: Binding(get: { shown }, set: { held = $0 }), in: 0...last, step: 1) { isMoving in
                 guard !isMoving, let target = held else { return }
                 held = nil
-                onMove(Int(target))
+                viewModel.movePage(to: Int(target))
             }
             .tint(Color.hudViolet)
+            .disabled((place?.steps ?? 0) < 2 || viewModel.takesPictures)
             .accessibilityLabel(tr("Place on the page", "페이지에서 읽는 위치"))
-            // The place on the page, not a page number
-            Text((place.page.map { "\($0)쪽 · " } ?? "") + "\(Int(shown) + 1)/\(place.steps)")
-                .font(.system(size: 13).monospacedDigit())
-                .foregroundStyle(Color.hudMuted)
+            HStack {
+                // The place on the page, not a page number
+                Text([place?.page.map { tr("p. \($0)", "\($0)쪽") }, place.map { "\(min(Int(shown) + 1, max($0.steps, 1)))/\($0.steps)" }].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 15).monospacedDigit())
+                    .foregroundStyle(Color.hudMuted)
+                Spacer()
+                speed
+            }
+            HStack(spacing: 0) {
+                if place?.hasText != false {
+                    jump(.previousNote, "lightbulb", tr("Explanation", "이전 설명"), back: true)
+                    jump(.previous, "backward.end.fill", tr("Sentence", "이전 문장"))
+                } else {
+                    jump(.previous, "backward.end.fill", tr("Explanation", "이전 설명"))
+                }
+                Button { viewModel.playOrPause() } label: {
+                    Image(systemName: viewModel.readingStands ? "play.fill" : "pause.fill")
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundStyle(Color.hudBackground)
+                        .frame(width: 66, height: 66)
+                        .background(Color.hudInk, in: Circle())
+                        .contentShape(Circle())
+                }
+                .accessibilityLabel(viewModel.readingStands ? tr("Go on", "이어 듣기") : tr("Stop", "멈춤"))
+                .frame(maxWidth: .infinity)
+                if place?.hasText != false {
+                    jump(.next, "forward.end.fill", tr("Sentence", "다음 문장"))
+                    jump(.nextNote, "lightbulb", tr("Explanation", "다음 설명"))
+                } else {
+                    jump(.next, "forward.end.fill", tr("Explanation", "다음 설명"))
+                }
+            }
         }
+        .buttonStyle(.press)
+    }
+
+    private func jump(_ jump: PagePlace.Jump, _ icon: String, _ title: String, back: Bool = false) -> some View {
+        let isNote = icon == "lightbulb"
+        return Button { viewModel.jump(jump) } label: {
+            VStack(spacing: 5) {
+                HStack(spacing: 2) {
+                    if isNote, back { Image(systemName: "chevron.left").font(.system(size: 14, weight: .bold)) }
+                    Image(systemName: icon).font(.system(size: 22, weight: .medium))
+                    if isNote, !back { Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold)) }
+                }
+                .frame(height: 28)
+                Text(title).font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(Color.hudInk)
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .contentShape(Rectangle())
+        }
+        .disabled(place?.target(jump) == nil || viewModel.takesPictures)
+    }
+
+    private var speed: some View {
+        let config = viewModel.config
+        return Menu {
+            if reads {
+                Picker(tr("Reading speed", "읽는 속도"), selection: Binding(get: { config.readingSpeed }, set: { viewModel.setReadingSpeed($0) })) {
+                    ForEach(ReadingSpeed.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
+                }
+                .pickerStyle(.menu)
+            }
+            if !reads || config.readingNotes != .none {
+                Picker(tr("Speed of the explanations", "설명하는 속도"), selection: Binding(get: { config.readingNoteRate }, set: { viewModel.setNoteSpeed($0) })) {
+                    ForEach(ReadingSpeed.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
+                }
+                .pickerStyle(.menu)
+            }
+        } label: {
+            let now = reads ? config.readingSpeed : config.readingNoteRate
+            Label(tr(now.english, now.korean), systemImage: "speedometer")
+                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Color.hudInk)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 36)
+                .background(Color.hudBubble, in: Capsule())
+        }
+        .accessibilityLabel(tr("Speed", "재생 속도"))
     }
 }
 

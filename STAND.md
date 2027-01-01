@@ -291,6 +291,14 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Explanations come in the order of the book (`inOrder`; before, the difficult words came behind the others and jumped back). When two explanations of one line name different sentences behind it, the note names none.
 - Checks: `ios/Checks/Talk`. Not tested on the iPhone. The user's screenshot showed an empty conversation above the card although explanations had been written there: cause not looked for yet.
 
+## Player, speed in numbers, settings by what belongs together (branch `claude/reading-aide`, 2027-01-01 from 22:15, all asked for by the user; not in 202701011455)
+- **Every setting of the reading checked in every combination** ("버그를 사전에 철저히 분석해"). Fixed: several pages photographed first ignored the chosen delay; a "설명해 줘" whose picture had failed was still valid much later (now 180 s); "설명 전에 내 생각 묻기" never came on pages without a sentence; kinds switched off could come back through "다시 읽기". `Checks/Reading` goes through all 16 selections of kinds × all levels. By design: with several pages photographed first nothing is asked in between; 비문 are always named.
+- **Player** (`ReadingPlayer` in `PlaySliders.swift`, decisions in `ReadingPlayer.swift`): what is being said, slider, speed, play/stop, previous/next sentence and explanation. It replaces the button "멈춤". Moving starts it again.
+- **Earphone buttons and lock screen** (`PlayerButtons.swift`, `ownsButtons`): iOS gives them only to an app whose sound does not mix; so a switch under 독서 → 읽기, off unless chosen. When iOS refuses such a sound behind a locked screen it mixes again. Not tested with glasses.
+- **Speed 0.5 to 2.0 in tenths** (`ReadingSpeed`), for the book and for explanations separately (`readingNoteRate`, before: steps slower than the book), by voice, too ("1.3배로 읽어 줘"). The voice always speaks at normal speed and the sound is shortened: at 1.5 no letter of 153 was lost (asked of the voice itself: 36), at 2.0 four (cloud, recognition as the listener).
+- **Settings:** 독서 → 읽기 / 설명 / 촬영 / 생각하며 읽기 / 기록; 소리와 목소리 → 내 말 듣기 / 목소리; no "더 보기" any more. A new setting goes to the page it belongs to.
+- Dark screen: while a book waits silently the microphone runs on. When it is lost behind a locked screen the app now says so (before only when it had a question).
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

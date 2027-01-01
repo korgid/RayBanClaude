@@ -202,10 +202,10 @@ if arguments.count >= 4 {
         let voiced = stride(from: 0, to: sound.samples.count - step, by: step).filter { NaturalVoiceEngine.loudness(Array(sound.samples[$0..<($0 + step)])) > 0.01 }.count
         return Double(KoreanReading.spoken(text).unicodeScalars.filter { (0xAC00...0xD7A3).contains($0.value) }.count) * 50 / Double(max(voiced, 1))
     }
-    for speed: Float in [0.7, 0.8] {
+    for speed: Float in [0.5, 0.7, 1.5, 2] {
         let slow = "그리고 대신은 군주를 속일 수 없다는 점을 알기 때문에 처신을 잘하려고 노력해요."
         let heard = engine.speak(slow, speed: speed, rest: 0.28).map { ear.transcribe(NaturalVoiceEngine.resampled($0, to: 16_000)) } ?? ""
-        check(difference(letters(slow), letters(heard)) <= 0.15, "stretched and still understood: \(heard)")
+        check(difference(letters(slow), letters(heard)) <= 0.15, "at \(speed) still understood: \(heard)")
     }
     do {
         // The explanations in a man's voice (number 7 of the samples), out of the same file

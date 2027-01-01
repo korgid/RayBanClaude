@@ -102,18 +102,30 @@ struct ClaudeConfig: Codable, Equatable {
     var readingGap: ReadingGap = .medium
     /// After the place of an explanation was named
     var readingPlaceRest: ReadingPlaceRest = .medium
-    var readingPace: ReadingPace { ReadingPace(speed: readingSpeed, gap: readingGap) }
+    var readingPace: ReadingPace { ReadingPace(speed: readingSpeed, gap: readingGap, voice: voiceBook) }
     /// Explanations are read slower than the book
     var readingNoteSpeed: ReadingNoteSpeed = .slow
-    var readingNotePace: ReadingPace { readingPace.slower(by: readingNoteSpeed.rawValue).explaining }
+    var readingNotePace: ReadingPace { readingPace.slower(by: readingNoteSpeed.rawValue).said(by: voiceExplain) }
+    /// What the user said or asked is answered as slowly as it is explained
+    var readingAnswerPace: ReadingPace { readingNotePace.said(by: voiceAnswer) }
+    /// Questions and notices in between
+    var readingNoticePace: ReadingPace { readingPace.said(by: voiceNotice) }
+    /// Which of the two voices has which part (user, 2027-01-01)
+    var voiceBook: ReadingVoice = .woman
+    var voiceExplain: ReadingVoice = .man
+    var voiceAnswer: ReadingVoice = .woman
+    var voiceNotice: ReadingVoice = .woman
     /// The place of an explanation never faster than the explanation
-    var readingPlacePace: ReadingPace { readingPace.slower(by: max(readingNoteSpeed.rawValue, ReadingNoteSpeed.slow.rawValue)).explaining }
+    var readingPlacePace: ReadingPace { readingPace.slower(by: max(readingNoteSpeed.rawValue, ReadingNoteSpeed.slow.rawValue)).said(by: voiceExplain) }
     func readingPace(for piece: ReadingPiece) -> ReadingPace { piece.isNote ? readingNotePace : readingPace }
     /// What is explained, and whether each page ends with what the author says on it
     var readingFields: Set<ReadingField> = Set(ReadingField.allCases)
     var readingGist: Bool = true
     /// "어떤 뜻일 것 같으세요?" before an explanation
     var readingGuess: ReadingGuess = .off
+    /// A broken sentence is first mended by the user; what was read is asked again some days later
+    var readingMends: Bool = false
+    var readingRecalls: Bool = false
     /// Reading aloud: when the explanations come
     var readingNotes: ReadingNotes = .between
     var readingStyle: ReadingStyle {
@@ -205,7 +217,8 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingPlaceRest, readingNoteSpeed, readingFields, readingGist, readingGuess
+        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingPlaceRest, readingNoteSpeed, readingFields, readingGist, readingGuess, readingMends, readingRecalls
+        case voiceBook, voiceExplain, voiceAnswer, voiceNotice
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -408,6 +421,12 @@ extension ClaudeConfig {
         readingNoteSpeed = (try? c.decodeIfPresent(ReadingNoteSpeed.self, forKey: .readingNoteSpeed)) ?? defaults.readingNoteSpeed
         readingFields = (try? c.decodeIfPresent(Set<ReadingField>.self, forKey: .readingFields)) ?? defaults.readingFields
         readingGuess = (try? c.decodeIfPresent(ReadingGuess.self, forKey: .readingGuess)) ?? defaults.readingGuess
+        readingMends = (try? c.decodeIfPresent(Bool.self, forKey: .readingMends)) ?? defaults.readingMends
+        readingRecalls = (try? c.decodeIfPresent(Bool.self, forKey: .readingRecalls)) ?? defaults.readingRecalls
+        voiceBook = (try? c.decodeIfPresent(ReadingVoice.self, forKey: .voiceBook)) ?? defaults.voiceBook
+        voiceExplain = (try? c.decodeIfPresent(ReadingVoice.self, forKey: .voiceExplain)) ?? defaults.voiceExplain
+        voiceAnswer = (try? c.decodeIfPresent(ReadingVoice.self, forKey: .voiceAnswer)) ?? defaults.voiceAnswer
+        voiceNotice = (try? c.decodeIfPresent(ReadingVoice.self, forKey: .voiceNotice)) ?? defaults.voiceNotice
         readingGist = (try? c.decodeIfPresent(Bool.self, forKey: .readingGist)) ?? defaults.readingGist
         readingGap = (try? c.decodeIfPresent(ReadingGap.self, forKey: .readingGap)) ?? defaults.readingGap
         readingNotes = (try? c.decodeIfPresent(ReadingNotes.self, forKey: .readingNotes)) ?? defaults.readingNotes

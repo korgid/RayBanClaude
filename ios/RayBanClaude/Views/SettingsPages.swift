@@ -69,6 +69,8 @@ struct ChoiceList<Value: Hashable>: View {
     @Binding var selection: Value
     let values: [Value]
     let name: (Value) -> String
+    /// To be heard before it is chosen
+    var sample: ((Value) -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -88,6 +90,14 @@ struct ChoiceList<Value: Hashable>: View {
                 .accessibilityAddTraits(value == selection ? .isSelected : [])
             }
             .hudSection()
+            if let sample {
+                Section {
+                    ForEach(values, id: \.self) { value in
+                        Button { sample(value) } label: { Label(tr("Hear: \(name(value))", "\(name(value)) 들어보기"), systemImage: "play.circle") }
+                    }
+                }
+                .hudSection()
+            }
         }
         .listStyle(.insetGrouped)
         .hudList()

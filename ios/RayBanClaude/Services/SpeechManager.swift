@@ -775,10 +775,10 @@ final class SpeechManager: NSObject, ObservableObject {
     }
 
     /// The same with the app's own voice
-    func previewNaturalVoice(text: String) {
+    func previewNaturalVoice(text: String, voice: ReadingVoice) {
         stopSpeaking()
         dropBriefs()
-        sayBriefly(text)
+        sayBriefly(text, pace: ReadingPace(voice: voice))
         letGoAfterPreview()
     }
 
@@ -803,6 +803,9 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Everything said while a book is read keeps to its speed: a question or notice at the usual one sounded suddenly fast
     var bookPace: ReadingPace?
+    /// Who says notices and questions outside a reading, and who answers (Settings)
+    var noticeVoice: ReadingVoice = .woman { didSet { if noticeVoice != oldValue { forgetNotices() } } }
+    var answerVoice: ReadingVoice = .woman
 
     /// While a book is read: one voice from beginning to end, even if it takes a little longer
     var readsBook = false {
@@ -1621,6 +1624,14 @@ final class SpeechManager: NSObject, ObservableObject {
         }
     }
 
+    /// Made ahead in the other voice
+    private func forgetNotices() {
+        ahead.filter { $0.key.pace == nil }.forEach { key, entry in
+            entry.job?.cancel()
+            ahead[key] = nil
+        }
+    }
+
     /// Will be said soon: made now, while something else is still being heard, so that there is no hole before it
     /// - Parameter pace: how the book is read; nil = a notice, always at the voice's own speed
     func prepareToSay(_ text: String, pace: ReadingPace? = nil) {
@@ -1629,7 +1640,7 @@ final class SpeechManager: NSObject, ObservableObject {
         guard speaksNaturally, ahead[key] == nil, !KoreanReading.pieces(text).isEmpty else { return }
         let entry = Ahead()
         ahead[key] = entry
-        entry.job = naturalVoice.make(text, speed: pace?.rate ?? 1, rest: pace?.rest, voice: (pace?.voice ?? .book).rawValue, ahead: true) { wave in
+        entry.job = naturalVoice.make(text, speed: pace?.rate ?? 1, rest: pace?.rest, voice: (pace?.voice ?? noticeVoice).rawValue, ahead: true) { wave in
             MainActor.assumeIsolated {
                 entry.made = true
                 entry.wave = wave
@@ -1678,7 +1689,7 @@ final class SpeechManager: NSObject, ObservableObject {
             }
             ready.then = { [weak self] wave in self?.briefMade(id, wave: wave, text: text, brisk: false, pace: pace) }
         } else {
-            briefJobs[id] = naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest, voice: (pace?.voice ?? .book).rawValue) { [weak self] wave in
+            briefJobs[id] = naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest, voice: (pace?.voice ?? noticeVoice).rawValue) { [weak self] wave in
                 MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk, pace: pace) }
             }
         }
@@ -1698,7 +1709,7 @@ final class SpeechManager: NSObject, ObservableObject {
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: Self.retryPause)
                 guard let self, self.briefJobs[id] != nil else { return }
-                self.briefJobs[id] = self.naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest, voice: (pace?.voice ?? .book).rawValue) { [weak self] wave in
+                self.briefJobs[id] = self.naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest, voice: (pace?.voice ?? noticeVoice).rawValue) { [weak self] wave in
                     MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk, pace: pace) }
                 }
             }
@@ -2113,7 +2124,7 @@ final class SpeechManager: NSObject, ObservableObject {
             let pause = naturalBefore.map { KoreanReading.goesOn($0) ? 0 : NaturalVoiceEngine.betweenSentences } ?? 0
             naturalBefore = pieces.last
             let token = speakToken
-            let job = naturalVoice.make(pieces.joined(separator: " "), speed: readsBook ? bookPace?.rate ?? 1 : 1, pause: pause) { [weak self] wave in
+            let job = naturalVoice.make(pieces.joined(separator: " "), speed: readsBook ? bookPace?.rate ?? 1 : 1, pause: pause, voice: answerVoice.rawValue) { [weak self] wave in
                 MainActor.assumeIsolated {
                     guard let self, self.speakToken == token, self.isSpeaking else { return }
                     self.naturalJob = nil

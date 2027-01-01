@@ -169,31 +169,31 @@ jobs:
       - name: Checks for power save, the locked iPhone and other apps' sound
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/LockAndRest.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift Checks/Rest/main.swift -o "$RUNNER_TEMP/rest-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/LockAndRest.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift Checks/Rest/main.swift -o "$RUNNER_TEMP/rest-checks"
           "$RUNNER_TEMP/rest-checks"
 
       - name: Checks for talking into a reading
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/ReadingTalk.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift Checks/Talk/main.swift -o "$RUNNER_TEMP/talk-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/ReadingTalk.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift Checks/Talk/main.swift -o "$RUNNER_TEMP/talk-checks"
           "$RUNNER_TEMP/talk-checks"
 
       - name: Checks for reading oneself
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/OwnReading.swift RayBanClaude/Services/ReadingTalk.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift Checks/OwnReading/main.swift -o "$RUNNER_TEMP/own-reading-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/OwnReading.swift RayBanClaude/Services/ReadingTalk.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift Checks/OwnReading/main.swift -o "$RUNNER_TEMP/own-reading-checks"
           "$RUNNER_TEMP/own-reading-checks"
 
       - name: Checks for questions that come as a dictated message
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/HeardMessage.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift Checks/Message/main.swift -o "$RUNNER_TEMP/message-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/HeardMessage.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift Checks/Message/main.swift -o "$RUNNER_TEMP/message-checks"
           "$RUNNER_TEMP/message-checks"
 
       - name: Checks for the reading aide
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingRecord.swift RayBanClaude/Services/PageStack.swift RayBanClaude/Services/ReadingEnergy.swift RayBanClaude/Services/ThreeWay.swift RayBanClaude/Services/EvenLight.swift Checks/Reading/main.swift -o "$RUNNER_TEMP/reading-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/ReadingRecord.swift RayBanClaude/Services/PageStack.swift RayBanClaude/Services/ReadingEnergy.swift RayBanClaude/Services/ThreeWay.swift RayBanClaude/Services/EvenLight.swift Checks/Reading/main.swift -o "$RUNNER_TEMP/reading-checks"
           "$RUNNER_TEMP/reading-checks"
 
       - name: Checks for home, work and places nearby

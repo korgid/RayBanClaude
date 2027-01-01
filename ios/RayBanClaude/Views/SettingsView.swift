@@ -505,9 +505,9 @@ struct SettingsView: View {
     }
 
     /// The name above, what is chosen below it: nothing is cut off in large letters. The choices get a page of their own
-    private func choice<Value: Hashable>(_ title: String, _ selection: Binding<Value>, _ values: [Value], name: @escaping (Value) -> String) -> some View {
+    private func choice<Value: Hashable>(_ title: String, _ selection: Binding<Value>, _ values: [Value], sample: ((Value) -> Void)? = nil, name: @escaping (Value) -> String) -> some View {
         NavigationLink {
-            ChoiceList(title: title, selection: selection, values: values, name: name)
+            ChoiceList(title: title, selection: selection, values: values, name: name, sample: sample)
         } label: {
             let value = name(selection.wrappedValue)
             // The value on the right when both fit, otherwise below: nothing is cut off in large letters
@@ -543,6 +543,17 @@ struct SettingsView: View {
                 if draft.readingStyle != .aloudBetween {
                     choice(tr("Pause after naming the place", "위치를 말한 뒤 쉬기"), $draft.readingPlaceRest, ReadingPlaceRest.allCases) { tr($0.english, $0.korean) }
                 }
+            }
+        }
+        if explains {
+            Section {
+                Toggle(tr("Let me mend broken sentences first", "비문은 내가 먼저 고쳐 보기"), isOn: $draft.readingMends)
+                Toggle(tr("Ask again some days later", "며칠 뒤에 다시 물어보기"), isOn: $draft.readingRecalls)
+            } header: {
+                HUDLabel(tr("Thinking along", "생각하며 읽기"))
+            } footer: {
+                FoldedNote(tr("Mend first: a broken sentence is read as printed, you say how you would put it, and then you hear a word about it and the correction; at most twice a page. Some days later: when a reading starts, one thing of an earlier one is asked after 1, 3 and 7 days. Every answer of yours costs about 0.5 to 1 cent (estimate). By voice, without a switch: “copy a sentence” and “I want to ask the author”.",
+                              "‘비문은 내가 먼저 고쳐 보기’를 켜면 비문을 책에 적힌 그대로 읽고, 어떻게 고치면 좋을지 물어봐요. 말씀하시면 좋아진 점을 짚고 고친 문장을 알려 드려요. 한 쪽에 두 번까지만 물어요. ‘며칠 뒤에 다시 물어보기’를 켜면 독서를 시작할 때 1일, 3일, 7일 전에 읽은 것 가운데 하나만 물어봐요. 대답 한 번에 0.5~1센트쯤 들 것으로 추정해요. 스위치 없이 말로 부르는 것도 있어요. “필사하자”라고 하면 이 쪽의 좋은 문장을 천천히 불러 드리고, “저자에게 물어볼래”라고 하면 저자의 입장에서 상상한 답을 들려 드려요."))
             }
         }
         Section(hud: tr("Voice and microphone", "읽는 소리와 듣기")) {
@@ -867,20 +878,26 @@ struct SettingsView: View {
         Toggle("자연스러운 새 목소리로 말하기", isOn: $draft.naturalVoice)
         if draft.naturalVoice {
             Toggle("회의 통역도 새 목소리로 (조금 늦게 나와요)", isOn: $draft.naturalVoiceInterprets)
-            Button {
-                if !viewModel.speechManager.naturalVoiceIsUsable { viewModel.speechManager.retryNaturalVoice() }
-                viewModel.speechManager.previewNaturalVoice(text: "안녕하세요. 회사까지 12.5km, 24분 걸려요.")
-            } label: {
-                Label("새 목소리 들어보기", systemImage: "play.circle")
-            }
+            voiceRole("책 읽기", $draft.voiceBook)
+            voiceRole("설명", $draft.voiceExplain)
+            voiceRole("질문에 대한 답", $draft.voiceAnswer)
+            voiceRole("안내와 물음", $draft.voiceNotice)
             Text(naturalVoiceStatus).font(.caption).foregroundStyle(Color.hudMuted)
         }
+    }
+
+    /// Who says what (user, 2027-01-01: "두가지 … 중에 어떤 역할을 맡길지 선택할 수 있게"); both can be heard where they are chosen
+    private func voiceRole(_ title: String, _ selection: Binding<ReadingVoice>) -> some View {
+        choice(title, selection, ReadingVoice.allCases, sample: { voice in
+            if !viewModel.speechManager.naturalVoiceIsUsable { viewModel.speechManager.retryNaturalVoice() }
+            viewModel.speechManager.previewNaturalVoice(text: "안녕하세요. 이 목소리로 말할게요.", voice: voice)
+        }) { tr($0.english, $0.korean) }
     }
 
     private var naturalVoiceStatus: String {
         if let status = viewModel.engineStatus, !viewModel.engines.isReady(.voice) { return status.line }
         guard viewModel.speechManager.naturalVoiceIsUsable else {
-            return "지금은 새 목소리를 쓸 수 없어 아이폰 목소리로 말해요. ‘새 목소리 들어보기’를 누르면 다시 시도해요."
+            return "지금은 새 목소리를 쓸 수 없어 아이폰 목소리로 말해요. 목소리를 고르는 화면에서 ‘들어보기’를 누르면 다시 시도해요."
         }
         let speed = viewModel.speechManager.naturalVoiceReport.map {
             String(format: " 마지막 문장: %.1f초 길이를 %.1f초에 만들었어요.", $0.sound, $0.work)

@@ -610,6 +610,7 @@ enum ReadingPlanner {
         asksToExplain(text, silent: false) || delay(askedBy: text) != nil || asksToGoOn(text) || asksToPhotograph(text) || asksToCollect(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil || noteSpeed(askedBy: text, reading: true) != nil
             || gap(askedBy: text, reading: true) != nil || style(askedBy: text, reading: true) != nil || level(askedBy: text) != nil
             || wait(askedBy: text, reading: true) != nil || ReadingGuess.wanted(by: text) != nil
+            || CopySentence.asks(text) || AuthorTalk.asks(text) != nil
     }
 
     static func isUnclear(_ text: String) -> Bool { compact(text).count < unclearLetters }
@@ -1116,6 +1117,17 @@ enum ReadingPlanner {
             }
         }
         return result + unread.dropFirst(page.count)
+    }
+
+    /// The reader mends the sentence first: it is heard as printed, and what was broken stays behind it
+    static func printedFirst(_ unread: [ReadingPiece]) -> [ReadingPiece] {
+        var result = unread
+        for (index, piece) in unread.enumerated() {
+            guard let note = piece.note, note.kind == .correction, let place = result[..<index].lastIndex(where: { $0.text != nil }),
+                  case .text(let text, let opens) = result[place], !text.contains(note.printed), let printed = swapped(text, note.corrected, note.printed) else { continue }
+            result[place] = .text(printed, opens: opens)
+        }
+        return result
     }
 
     private static func swapped(_ text: String, _ from: String, _ to: String) -> String? {
@@ -2174,17 +2186,21 @@ enum ReadingGap: String, Codable, CaseIterable, Identifiable {
 }
 
 /// How the book is read: the speed of the voice and the pauses
-/// Who is heard: the book in the app's own voice, its explanations in a man's, so that the ear knows at once where one begins
-/// (user, 2027-01-01: number 7 of the samples, without a choice in Settings). Both lie in the same file of the engine.
-enum ReadingVoice: Int32 {
+/// Who is heard: unless changed the book in a woman's voice and its explanations in a man's, so that the ear knows at once where one
+/// begins. Which voice has which part is chosen in Settings (user, 2027-01-01). Both lie in the same file of the engine.
+enum ReadingVoice: Int32, Codable, CaseIterable, Identifiable {
     /// Number of the sample minus one
-    case book = 0, explaining = 6
+    case woman = 0, man = 6
+
+    var id: Int32 { rawValue }
+    var korean: String { self == .woman ? "여자 목소리" : "남자 목소리" }
+    var english: String { self == .woman ? "Woman's voice" : "Man's voice" }
 }
 
 struct ReadingPace: Hashable {
     var speed: ReadingSpeed = .normal
     var gap: ReadingGap = .medium
-    var voice: ReadingVoice = .book
+    var voice: ReadingVoice = .woman
 
     var rate: Float { speed.rate }
     var appleFactor: Float { speed.appleFactor }
@@ -2197,8 +2213,8 @@ struct ReadingPace: Hashable {
         ReadingPace(speed: (0..<steps).reduce(speed) { now, _ in now.changed(by: .slower) ?? now }, gap: gap, voice: voice)
     }
 
-    /// The same pace, said by the one who explains
-    var explaining: ReadingPace { ReadingPace(speed: speed, gap: gap, voice: .explaining) }
+    /// The same pace in another voice
+    func said(by voice: ReadingVoice) -> ReadingPace { ReadingPace(speed: speed, gap: gap, voice: voice) }
 
     /// Two steps slower: for the place of an explanation, which is looked for in the book meanwhile
     var forPlaces: ReadingPace {
@@ -2290,6 +2306,8 @@ struct ReadingSession: Equatable {
     var explanations: Int { ReadingField.allCases.reduce(0) { $0 + (counts[$1.kind] ?? 0) } }
     /// One thing to remember when the reading goes on another day
     private(set) var recap: String?
+    /// For the question some days later (`RecallList`)
+    private(set) var learned: [ReadingNote] = []
 
     /// "독해 3개, 낱말 2개"
     var tally: String {
@@ -2421,6 +2439,7 @@ struct ReadingSession: Equatable {
 
     /// Explained after the round was booked: another level was chosen in the middle of it
     mutating func learn(_ notes: [ReadingNote]) {
+        learned = Array((learned + notes.filter { $0.kind == .sentence || $0.kind == .word }).suffix(Self.remembered))
         notes.forEach { counts[$0.kind, default: 0] += 1 }
         terms = Array((terms + notes.filter { $0.isExplanation || $0.kind == .correction }.map(\.term)).suffix(Self.remembered))
         recap = notes.last { $0.kind == .gist }?.explanation ?? notes.last { $0.kind == .sentence }?.explanation ?? recap

@@ -204,6 +204,7 @@ enum ReadingWish: String, CaseIterable {
     case readAndExplain = "read_and_explain", explainAfterPage = "explain_after_page", readOnly = "read_only", explainOnly = "explain_only", readMyself = "read_myself"
     case level, explainDelay = "explain_delay", pictureWait = "picture_wait", showPicture = "show_picture", resumeBook = "resume_book"
     case askFirst = "ask_first", askNothing = "ask_nothing"
+    case copySentence = "copy_sentence", askAuthor = "ask_author"
 
     /// - Parameter value: a level, minutes or seconds
     /// - Returns: nil when the value is missing or makes no sense
@@ -238,6 +239,8 @@ enum ReadingWish: String, CaseIterable {
         case .resumeBook: return "이어서 읽어 줘"
         case .askFirst: return "설명 전에 내 생각 먼저 물어봐 줘"
         case .askNothing: return "묻지 말고 바로 설명해 줘"
+        case .copySentence: return "필사하자"
+        case .askAuthor: return "저자에게 물어볼래"
         }
     }
 
@@ -292,7 +295,8 @@ enum ReadingWish: String, CaseIterable {
         read_and_explain = read aloud with explanations in between; explain_after_page = read aloud, explanations at the end of the page; read_only = read aloud without explanations; \
         explain_only = no reading aloud; read_myself = the person reads; level = for whom it is explained (value); explain_delay = minutes until the explanation (value; 0 = at once, no value = only when asked); \
         picture_wait = seconds before a picture (value); show_picture = the last picture on the screen; resume_book = go on where the last reading ended; \
-        ask_first = before an explanation ask the person what they think it means; ask_nothing = explain without asking first
+        ask_first = before an explanation ask the person what they think it means; ask_nothing = explain without asking first; \
+        copy_sentence = dictate a good sentence of the page slowly, to be copied by hand (필사); ask_author = talk with the author of the book, whose answers are imagined
         """
 }
 

@@ -420,7 +420,13 @@ do {
           && ReadingPlanner.beginsPage(first: short, second: nil, isMade: false, making: nil, isComplete: false, waited: ReadingPlanner.longestFirstWait), "ready, the only one, or waited long enough")
 }
 check(ReadingPlanner.spaced("않으므로,군주는 1,000명, 그리고") == "않으므로, 군주는 1,000명, 그리고", "a space behind a comma, not in a figure")
-check(ReadingPace(speed: .normal).explaining.voice == .explaining && ReadingPace(speed: .normal).explaining.slower(by: 2).voice == .explaining && ReadingPace().voice == .book && ReadingVoice.explaining.rawValue == 6, "explanations in voice 7, also slower; the book in its own")
+check(ReadingPace().said(by: .man).slower(by: 2).voice == .man && ReadingPace().voice == .woman && ReadingVoice.man.rawValue == 6, "the voice stays when it becomes slower; number 7 of the samples")
+do {
+    let note = ReadingNote(kind: .correction, term: "군주는", explanation: "짝이 안 맞아요.", printed: "군주는 백성이 사랑받아야 한다.", corrected: "군주는 백성에게 사랑받아야 한다.")
+    let pieces: [ReadingPiece] = [.text("앞 문장이다. 군주는 백성에게 사랑받아야 한다.", opens: false), .note(note, opens: false), .text("뒤 문장이다.", opens: false)]
+    let printed = ReadingPlanner.printedFirst(pieces)
+    check(printed[0].text == "앞 문장이다. 군주는 백성이 사랑받아야 한다." && printed.count == 3 && ReadingPlanner.printedFirst(printed) == printed, "mended by the reader first: heard as printed, once")
+}
 check(ReadingPlanner.aloudInstructions(level: .middle, notes: .none).contains("without explanations") && !ReadingPlanner.aloudInstructions(level: .middle).contains("This time"), "not even asked for")
 for (text, style) in [("전체 읽기만 해 줘", ReadingStyle.aloudOnly), ("설명은 빼 줘", .aloudOnly), ("설명 없이 읽어 줘", .aloudOnly), ("설명만 해 줘", .explain), ("설명은 한꺼번에 해 줘", .aloudAfterPage)] { check(ReadingPlanner.style(askedBy: text, reading: true) == style, text) }
 for (text, style) in [("설명 없이 책 읽어 줘", ReadingStyle.aloudOnly), ("전체 읽기만 시작", .aloudOnly), ("설명만 시작해 줘", .explain)] { check(ReadingPlanner.style(startedBy: text) == style && ReadingPlanner.asksToStart(text), text) }

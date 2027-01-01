@@ -122,5 +122,45 @@ endless.speaks()
 check(endless.step(at: after(12), mayAsk: true) == .goOn, "never stopped for good")
 check(TalkSign.thinking("은혜가 무슨 뜻이야").korean == "생각하는 중 · “은혜가 무슨 뜻이야”", "the words are shown")
 
+print("Copying, the author, mending, some days later")
+do {
+    for text in ["필사하자", "민자야 필사할래", "이 쪽에서 필사할 문장 하나 불러 줘", "받아쓰기하자", "이제 필사 시작하자", "좋은 문장 하나 필사해 보자"] { check(CopySentence.asks(text), text) }
+    for text in ["필사가 무슨 뜻이야", "필사적으로 막았다는 거야", "필사는 왜 좋아", "문장 불러 줘"] { check(!CopySentence.asks(text), "not: " + text) }
+    for (text, reply) in [("다음", CopySentence.Reply.next), ("다 썼어", .next), ("응 다음", .next), ("다시", .again), ("한 번 더 불러 줘", .again), ("못 들었어", .again), ("그만할래", .stop), ("필사는 여기까지", .stop)] { check(CopySentence.reply(text) == reply, text) }
+    for text in ["다음 페이지", "군주는 백성에게", "독서종료", "다시 읽어 봐야 할 문장이네"] { check(CopySentence.reply(text) == nil, "no answer while writing: " + text) }
+    let sentence = "군주는 백성에게 미움을 받지 않는 것을 무엇보다 앞세워야 한다, 그래야 나라가 선다."
+    let parts = CopySentence.pieces(sentence)
+    check(parts.joined(separator: " ") == sentence && parts.allSatisfy { $0.split(separator: " ").count <= 3 } && parts.contains { $0.hasSuffix(",") }, "a few words at a time, nothing lost: " + parts.joined(separator: " / "))
+    let found = CopySentence.choice("D|군주는 백성에게 미움을 받지 않아야 한다.\nL|않아야|‘안’이 아니라 ‘않’이에요.\nL|되어|없는 낱말이에요.", from: ["앞 문장이다. 군주는 백성에게 미움을 받지 않아야 한다."])
+    check(found?.sentence == "군주는 백성에게 미움을 받지 않아야 한다." && found?.hints.count == 1, "a hint only for a word of the sentence")
+    check(CopySentence.choice("D|책에 없는 아주 훌륭한 문장을 지어냈다.", from: ["군주는 백성에게 미움을 받지 않아야 한다."])?.sentence == "군주는 백성에게 미움을 받지 않아야 한다.", "never a sentence that is not in the book")
+    check(CopySentence.choice(nil, from: ["짧다."]) == nil, "nothing to copy")
+    for text in ["저자에게 물어볼래", "작가랑 얘기하고 싶어", "민자야 저자한테 질문 있어", "지은이와 대화할래"] { check(AuthorTalk.asks(text) == "", text) }
+    check(AuthorTalk.asks("저자에게 물어볼게, 왜 전쟁이 먼저예요?") == "왜 전쟁이 먼저예요?" && AuthorTalk.asks("저자에게 물어봐 줘 군주는 왜 거짓말을 해도 돼?") == "군주는 왜 거짓말을 해도 돼?", "with the question at once")
+    for text in ["저자가 누구야", "저자는 왜 그렇게 말해", "저자에게 물어볼 수 있으면 좋겠다는 문장"] { check(AuthorTalk.asks(text) == nil, "not: " + text) }
+    for text in ["그만할래", "됐어 고마워", "이제 책 읽자", "없어"] { check(AuthorTalk.ends(text), text) }
+    for text in ["그만두면 나라가 망하나요", "고마워하는 백성은 없나요", "왜요"] { check(!AuthorTalk.ends(text), "a question to the author: " + text) }
+    for text in ["필사하자", "저자에게 물어볼래"] { check(ReadingPlanner.isExactCommand(text) && ReadingGuess.heard(text) == .command, "a command: " + text) }
+    for text in ["필사하자", "저자에게 물어볼래"] { check(ReadingPlanner.reply(text) == nil && !ReadingPlanner.asksToStop(text) && !ReadingPlanner.asksToStart(text) && ReadingWish.of(text) == nil && ReadingPlanner.style(askedBy: text, reading: true) == nil, "nothing else: " + text) }
+    let day: TimeInterval = 86_400
+    var list = RecallList(), calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Seoul")!
+    let evening = Date(timeIntervalSince1970: 1_798_725_600) // 23:00 in Seoul
+    list.add([ReadingNote(kind: .word, term: "혜안", explanation: "꿰뚫어 보는 눈이에요."), ReadingNote(kind: .sentence, term: "그 결과 그들은", explanation: "원인을 짚어요."), ReadingNote(kind: .word, term: "은혜", explanation: "베푼 것이에요.")], at: evening)
+    check(list.items.count == 2 && list.due(at: evening.addingTimeInterval(600), calendar: calendar) == nil, "one sentence and one word, not on the same day")
+    let morning = evening.addingTimeInterval(9 * 3600)
+    let item = list.due(at: morning, calendar: calendar)
+    check(item?.term == "그 결과 그들은" && RecallList.question(item!, at: morning, calendar: calendar).contains("어제 읽은"), "read in the evening, asked the next morning")
+    list.wasAsked(item!)
+    check(list.due(at: morning, calendar: calendar)?.term == "은혜", "then the other one")
+    list.wasAsked(list.due(at: morning, calendar: calendar)!)
+    check(list.due(at: morning.addingTimeInterval(day), calendar: calendar) == nil && list.due(at: morning.addingTimeInterval(2 * day), calendar: calendar) != nil, "the second time after three days")
+    for _ in 0..<2 { list.wasAsked(list.items[0]) }
+    check(list.items.count == 1, "forgotten after the third time")
+    check((try? JSONDecoder().decode(RecallList.self, from: JSONEncoder().encode(list))) == list, "kept")
+    check(PageText.sentences("N|118|119\nBT|군주는⏎ 백성을‖\nT|살핀다.\nS|군주|뜻이에요.") == ["군주는 백성을", "살핀다."], "the text without the marks")
+    check(MendFirst.question(ReadingNote(kind: .correction, term: "군주는", explanation: "", printed: "군주는 백성이 사랑받는다.", corrected: ""), placed: true).hasPrefix("책에는 “군주는 백성이 사랑받는다.”"), "the broken sentence is named")
+}
+
 print(failures == 0 ? "All talk checks passed" : "\(failures) talk checks FAILED")
 exit(failures == 0 ? 0 : 1)

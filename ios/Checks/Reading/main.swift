@@ -41,7 +41,7 @@ check(ReadingPlanner.offeredMinutes(nil) == 5 && ReadingPlanner.offeredMinutes(7
 check(ReadingPlanner.offeredPhotos(nil) == 2 && ReadingPlanner.offeredPhotos(50) == 2 && ReadingPlanner.offeredPhotos(1) == 1, "pictures")
 check(ReadingLevel.standard == .middle, "middle school, second year, unless chosen otherwise")
 check(ReadingPlanner.instructions(level: .middle).contains("middle school") && ReadingPlanner.instructions(level: .adult).contains("adult"), "the level is in the question")
-check(ReadingPlanner.spokenLimit(minutes: 1) == 4 && ReadingPlanner.spokenLimit(minutes: 5) == 10, "less is spoken when the pictures come often")
+check(ReadingPlanner.spokenLimit(minutes: 1) == 4 && ReadingPlanner.spokenLimit(minutes: 5) == 14, "less is spoken when the pictures come often")
 check(ReadingPlanner.question(photos: 2, coarse: true, explained: ["참소"]).contains("Already explained: 참소"), "what was explained is sent along")
 
 print("Answers")

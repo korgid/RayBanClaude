@@ -736,13 +736,13 @@ enum ReadingPlanner {
 
     /// Reads small print well / costs about a twentieth of it
     static func model(careful: Bool) -> String { careful ? "claude-sonnet-5-6" : "claude-haiku-5-5" }
-    static let maxTokens = 6000
+    static let maxTokens = 7000
     /// Two or four full pages, word for word
-    static let maxTokensAloud = 8000
+    static let maxTokensAloud = 10000
 
     /// So many explanations are spoken in one round, the rest is only shown: with short intervals the voice
     /// must not still be talking when the next pictures are due
-    static func spokenLimit(minutes: Int) -> Int { min(max(minutes * 4, 4), 10) }
+    static func spokenLimit(minutes: Int) -> Int { min(max(minutes * 4, 4), 14) }
 
     // MARK: - Question
 
@@ -758,7 +758,7 @@ enum ReadingPlanner {
         listener use it when reading and writing? If not, leave it out.
         \(ReadingField.allCases.filter(fields.contains).map { "- " + $0.rule }.joined(separator: "\n"))
         - Choose the 2 or 3 most valuable for a page, not one of each kind by force. If you are told how often each kind has come so far, prefer the ones that are behind, \
-        provided the page really offers something.
+        provided the page really offers something.\(fields.contains(.vocabulary) ? difficultWords(level) : "")
         - Say what the word or sentence does here: why the author brings up exactly this example, or chooses this word, at this point; which claim \
         it supports or limits; how it follows from what came before. The bare meaning at most in half a sentence.
         - Never an entry of a dictionary or an encyclopaedia. Who a people or a person was, in which century and where, is said only as far \
@@ -769,6 +769,19 @@ enum ReadingPlanner {
         interpret, say so: …로 볼 수 있어요. When the reason is not clear from the text, do not invent one.
         - Korean, words that \(level.reader) knows, but do not talk down. Two short sentences, three at most, together at most 130 letters, \
         no brackets, no Chinese characters, no "|". Every sentence ends in ~요, never in ~니다. Leave out what is listed as already explained.
+        """
+    }
+
+    /// Besides the 2 or 3 explanations, which stay as they are (user, 2027-01-01: "어려운 단어는 넘어가지 말고", above all those
+    /// with Chinese characters, and "기준을 완전히 갈아엎지는 마")
+    private static func difficultWords(_ level: ReadingLevel) -> String {
+        "\n" + """
+        - In addition to these 2 or 3, no difficult word is passed over: a W line also for every word that this reader may well not know for certain (\(level.reader)), above all \
+        one printed with Chinese characters, an uncommon word of Chinese origin (such as 간언 or 혜안), a four-character idiom, an old word. \
+        Not the everyday ones, no names; up to 4 more a page, the hardest when there are more, none when there is none. Here the plain meaning comes first, in one short \
+        sentence, with the meaning of its syllables in Korean letters when you are certain of it, and then what the word does here: \
+        W|혜안|슬기로울 혜, 눈 안을 써서 꿰뚫어 보는 눈이라는 뜻이에요. 여기서는 겉모습에 속지 않는 지도자의 능력을 가리켜요. \
+        The word itself is written in Korean letters only, too.
         """
     }
 
@@ -811,7 +824,7 @@ enum ReadingPlanner {
         You help someone who is reading a printed book. You get one or more photos of the open book, taken by their glasses. \
         Read every sentence that is legible, then help \(level.reader) to understand what the author means.
 
-        What to explain, in the order of the book, at most 8 lines altogether:
+        What to explain, in the order of the book, at most 16 lines altogether:
         \(explanationRules(level, fields))
 
         Answer with one line for each, nothing else, no numbering and no Markdown:
@@ -893,7 +906,7 @@ enum ReadingPlanner {
 
         The explanations (\(ReadingField.allCases.map(\.letter).joined(separator: ", "))):
         - They follow a BT or HT line in the same way as a T line.
-        - At most 3 on a page, most T lines have none. Never for a word you could not read clearly.
+        - At most 3 on a page and the difficult words, most T lines have none. Never for a word you could not read clearly.
         \(explanationRules(level, fields))
 
         Broken sentences (E):
@@ -918,7 +931,7 @@ enum ReadingPlanner {
         N|number of the passage
         \(explanationLines(fields))
 
-        - An N line only for passages with something to explain, followed by its explanations. At most 8 explanations altogether.
+        - An N line only for passages with something to explain, followed by its explanations. At most 12 explanations altogether.
         \(explanationRules(level, fields))
         - "…" stands for a place that could not be read: never guess what stood there.
         - Nothing to explain: answer only NONE.

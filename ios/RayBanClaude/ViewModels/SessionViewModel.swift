@@ -4882,6 +4882,8 @@ final class SessionViewModel: ObservableObject {
         guard readingGoesOn(id), collects else { return }
         let shotAt = Date()
         takesPictures = true
+        followReadingWork(id)
+        defer { readingWork = nil }
         let photos = await readingPictures(id)
         takesPictures = false
         guard reading?.id == id else { return }
@@ -4903,7 +4905,13 @@ final class SessionViewModel: ObservableObject {
             return
         }
         missedShots = 0
+        let before = stack.total
         stackUp(photos, at: shotAt, isCoarse: rayBanManager.lastCaptureWasFrame && sharpPictures != true)
+        guard stack.total > before else {
+            await sayReading(Self.notKept)
+            pagesCollected()
+            return
+        }
         guard let last = photos.last else { return }
         let cut = await ReadingPhoto.prepared(last, evensLight: false).cutEdges
         if reading?.id == id { lastCut = cut }
@@ -4918,6 +4926,7 @@ final class SessionViewModel: ObservableObject {
         }
         stack.add(files, takenAt: time, isCoarse: isCoarse)
     }
+    private static var notKept: String { tr("The picture could not be kept. Is the iPhone's storage full?", "사진을 담아 두지 못했어요. 아이폰 저장 공간이 가득 찼는지 봐 주세요.") }
     private var stackLine: String {
         config.readingMode == .aloud ? tr("All \(stack.total) pictures are read. Ending the reading.", "찍어 둔 사진 \(stack.total)장을 모두 읽었어요. 독서를 마칠게요.")
             : tr("All \(stack.total) pictures are explained. Ending the reading.", "찍어 둔 사진 \(stack.total)장을 모두 설명했어요. 독서를 마칠게요.")
@@ -4932,7 +4941,12 @@ final class SessionViewModel: ObservableObject {
             collects = true
             restForReading()
         }
+        let before = stack.total
         stackUp([picture], at: Date(), isCoarse: false)
+        guard stack.total > before else {
+            stackHint = stack.isFull ? tr("That is as many as I can keep. Begin reading now.", "\(PageStack.most)장까지 찍을 수 있어요. 이제 읽기를 시작해 주세요.") : Self.notKept
+            return
+        }
         stackHint = nil
         let number = stack.total
         Task {
@@ -5004,6 +5018,8 @@ final class SessionViewModel: ObservableObject {
         takesSeveral = false
         stackWasRead = false
         stackHint = nil
+        missedShots = 0
+        nextShotAt = .distantPast
         try? FileManager.default.removeItem(at: Self.stackFolder)
     }
 

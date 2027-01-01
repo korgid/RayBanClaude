@@ -307,6 +307,14 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - **Two files for each reading:** "… 원문.txt" (as printed, `ReadingPlanner.source`) and "… 설명.txt"; older readings keep "노트.txt". The text is written in every way of reading, also when the page is turned before it has arrived.
 - Not tested on the iPhone.
 
+## Checked against each other before the install file (branch `claude/reading-aide`, 2027-01-01 from 23:57)
+- The user asked for a bug check first. Found by reading the code of the evening side by side, all fixed, none seen on the iPhone:
+  - While new explanations were being fetched the slider, a new picture or another way of reading changed the page: the old page came back, and the app could have ended (`removeFirst` on an emptied list). `pageTurns` and `moves` tell such a late answer that it is not wanted any more.
+  - "멈춤" pressed in that moment was lifted again by "처음부터 다시"; an explanation fetched meanwhile was never said.
+  - A picture taken, or another way chosen, while a page was being heard once more: the question of the old page was asked nevertheless.
+  - "지금 설정으로 설명 새로 만들기" right after the end of a reading could have been overwritten by the reading's own file.
+- Empty conversation above the card (user's screenshot, 21:56): probably the lazy list, which guesses the height of long texts. Now the last 40 messages are laid out, older ones by a button. Not confirmed.
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

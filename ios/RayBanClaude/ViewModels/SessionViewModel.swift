@@ -2946,6 +2946,9 @@ final class SessionViewModel: ObservableObject {
         if meeting.isActive { sayInEar(line); goIdle() } else { answerHere(line) }
     }
 
+    /// Counts the pages that were put away, and the moves of the slider: whoever waited for an answer meanwhile must not bring the old state back
+    private var pageTurns = 0
+    private var moves = 0
     private func dropPages() {
         // The next picture was taken during the explanations: the text was read to its end, and an unfinished sentence goes on overleaf
         if let reader = pageReader, pageRequest == nil, !pageRead.isEmpty, unread.allSatisfy(\.isNote), !reader.isBroken { reading?.finished(reader.numbers, openEnd: reader.openEnd) }
@@ -2959,6 +2962,8 @@ final class SessionViewModel: ObservableObject {
         pageRead = []
         pagePlace = nil
         repeated = []
+        pageTurns += 1
+        readsRenewed = false
         afterTalk = nil
         takesTalk = false
         asksGoingOn = false
@@ -3022,7 +3027,14 @@ final class SessionViewModel: ObservableObject {
         let adds = before.level == key.level
         let fields = adds ? key.fields.subtracting(before.fields) : key.fields
         let own = Set(read.compactMap(\.note).map(\.term))
-        guard let found = await notesFor(passages, id: id, fields: fields, leavingOut: adds ? [] : own), key == explainKey else { return nil }
+        let (turn, move) = (pageTurns, moves)
+        guard let found = await notesFor(passages, id: id, fields: fields, leavingOut: adds ? [] : own) else { return nil }
+        // Another page, the slider or a picture came meanwhile: `repeatPage` may be at work on these very lists
+        guard turn == pageTurns, move == moves, reading?.id == id else { return nil }
+        guard key == explainKey else {
+            wantsNotesNow = true // changed once more: asked for the newest settings
+            return nil
+        }
         let pieces = ReadingPlanner.renewed(read, found: found, afterPage: pageNotes != .between) { [self] in isWanted($0) && (adds || !$0.isExplanation) }
         pageRead = ReadingStep.order(pieces, notes: pageNotes == .none ? .afterPage : pageNotes, complete: true)
         repeated = []
@@ -3959,6 +3971,7 @@ final class SessionViewModel: ObservableObject {
                 before = part.sentences
                 if !notes.isEmpty { parts.append((part.title, notes)) }
             }
+            await ReadingArchive.shared.isWritten() // a reading that has just ended still writes its file
             guard !parts.isEmpty else { return tr("Nothing to explain was found.", "지금 설정으로 설명할 말을 찾지 못했어요.") }
             let file = folder.appendingPathComponent(ReadingRecord.noteName(of: name))
             let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
@@ -4257,6 +4270,7 @@ final class SessionViewModel: ObservableObject {
 
     private func moveShelf(to index: Int) {
         practises = false
+        moves += 1
         guard let session = reading else { return }
         // Behind the last page, with nothing open: this page is the one that is meant
         if config.readingMode == .aloud, pageReader == nil, !pageRead.isEmpty, !shelfRuns {
@@ -4293,10 +4307,11 @@ final class SessionViewModel: ObservableObject {
         }
         // The settings were changed since: first the new explanations, then from the beginning
         if config.readingMode == .aloud, config.readingNotes != .none, isStale, !readsRenewed, !takesPictures {
-            readsRenewed = true
             explainNow()
+            readsRenewed = wantsNotesNow
             return
         }
+        if readsRenewed { wantsNotesNow = false }
         readsRenewed = false
         let hasPage = pagePlace != nil && !takesPictures && (session.question ?? repeatedBefore != nil || (pageReader != nil && !(pageRead.isEmpty && unread.isEmpty)))
         if config.readingMode == .aloud, hasPage {
@@ -5121,13 +5136,14 @@ final class SessionViewModel: ObservableObject {
 
     private func repeatPage(_ id: UUID, then question: ReadingSession.Question) async {
         let losses = soundLosses
+        let turn = pageTurns
         while let step = repeated.first, readingGoesOn(id), !wantsNotesNow {
             prepare(repeated.dropFirst())
             hasMoved = false
             showPlace(rest: repeated)
             _ = await sayPiece(step, after: pageRead.last?.piece, isNew: !heard.contains(step.piece.shown))
             guard readingGoesOn(id) else { break }
-            guard !hasMoved else { continue }
+            guard !hasMoved, repeated.first == step else { continue }
             repeated.removeFirst()
             pageRead.append(step)
             // An explanation that was made afterwards
@@ -5136,6 +5152,8 @@ final class SessionViewModel: ObservableObject {
                 if config.readingKeeps { ReadingArchive.shared.add([note]) }
             }
         }
+        // Another page or another way of reading meanwhile: the question belonged to the one before
+        guard turn == pageTurns else { return }
         if pageReader == nil { ReadingArchive.shared.closePart() }
         // "설명 시작" in the middle of it: `readingStep` does that first, and asks afterwards
         if wantsNotesNow, readingGoesOn(id) {
@@ -5673,6 +5691,7 @@ final class SessionViewModel: ObservableObject {
         practises = false
         guard let session = reading, let place = pagePlace, !takesPictures else { return }
         defer { if pagePlace == place { pagePlace = place.moved(to: index) } }
+        moves += 1
         if readingHeld { readingWaitsUntil = .distantPast }
         if session.isPaused { restForReading() }
         // The page is over and the question behind it is open, or it is being repeated already
@@ -5750,6 +5769,7 @@ final class SessionViewModel: ObservableObject {
     /// By voice or by the button. Reading aloud: what was read of this page. Explaining only: what waits, otherwise the open page
     func explainNow() {
         practises = false
+        readsRenewed = false
         guard let session = reading else { return }
         if readsOwn {
             Task { await sendText("설명 시작") } // the same way as by voice
@@ -5811,11 +5831,19 @@ final class SessionViewModel: ObservableObject {
 
     /// The text goes on afterwards at the sentence that was cut off, or the question is asked again
     private func sayNotesNow(_ id: UUID) async {
+        let (turn, move) = (pageTurns, moves)
         let changed = isStale
         let new = changed ? await renewRead(id) : nil
+        // The user went somewhere else meanwhile
+        guard reading?.id == id, turn == pageTurns, move == moves else { return }
+        // Stopped, a question, a call or other settings meanwhile: later, and never against a stop
+        guard readingGoesOn(id), !changed || new != nil || !wantsNotesNow else {
+            wantsNotesNow = true
+            return
+        }
         if readsRenewed {
             // Also when none came: then it is heard as it was
-            if reading?.id == id { readAgain() }
+            readAgain()
             readsRenewed = false
             return
         }
@@ -5827,7 +5855,7 @@ final class SessionViewModel: ObservableObject {
                 await sayReading(tr("Nothing has been read yet.", "아직 읽은 글이 없어요. 듣다가 필요할 때 “설명 시작”이라고 말해 주세요."))
                 return
             }
-            guard let found = await notesFor(passages, id: id, fields: config.readingFields) else { return }
+            guard let found = await notesFor(passages, id: id, fields: config.readingFields), reading?.id == id, turn == pageTurns, move == moves else { return }
             pieces = found.sorted { $0.key < $1.key }.flatMap(\.value).map { .note($0, opens: false) }
             guard !pieces.isEmpty else { return }
             readFor = explainKey
@@ -5835,16 +5863,19 @@ final class SessionViewModel: ObservableObject {
             pageRead += ReadingStep.order(pieces, notes: .afterPage, complete: true)
             writePages(pieces)
         }
-        guard readingGoesOn(id) else { return }
+        guard readingGoesOn(id) else {
+            wantsNotesNow = reading?.id == id
+            return
+        }
         let steps = ReadingStep.order(pieces, notes: .afterPage, complete: true)
         prepare(steps[...])
         await sayAndWait(ReadingStep.announcement(page: pieces.first?.note?.page ?? pageNow))
         let losses = soundLosses
         var isThrough = false
         // Cut off by another sound: what has not been said yet is still wanted
-        defer { if losses != soundLosses || readingHeld, !isThrough, reading?.id == id { wantsNotesNow = true } }
+        defer { if losses != soundLosses || readingHeld, !isThrough, reading?.id == id, turn == pageTurns, move == moves { wantsNotesNow = true } }
         for step in steps {
-            guard readingGoesOn(id), !wantsNotesNow else { return }
+            guard readingGoesOn(id), !wantsNotesNow, turn == pageTurns, move == moves else { return }
             hasMoved = false
             sayingNow = step.piece
             let said = await sayPiece(step, after: pageRead.last?.piece, isNew: !heard.contains(step.piece.shown))

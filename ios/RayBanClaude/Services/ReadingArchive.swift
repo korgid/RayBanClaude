@@ -124,6 +124,8 @@ final class ReadingArchive {
         }
     }
 
+    func isWritten() async { await chain?.value }
+
     func end() {
         closePart()
         running = nil

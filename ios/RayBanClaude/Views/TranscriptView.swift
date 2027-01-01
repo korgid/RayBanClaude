@@ -9,14 +9,24 @@ struct TranscriptView: View {
     let fileRequest: @MainActor (String) -> URLRequest?
 
     private static let endId = "end-of-conversation"
+    /// All of these are laid out. A lazy list only guesses the height of long texts, and moved to its end it can show an empty page
+    /// (probably the user's screenshot of 2027-01-01 21:56; not confirmed)
+    private static let page = 40
+    @State private var shown = page
 
     private var lastAnswerId: String? { messages.last { $0.role == .assistant }?.id }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 18) {
-                    ForEach(messages) { message in
+                VStack(alignment: .leading, spacing: 18) {
+                    if messages.count > shown {
+                        Button(tr("Show earlier messages", "앞의 대화 더 보기")) { shown += Self.page }
+                            .font(.body)
+                            .frame(minHeight: HUDMetrics.button)
+                            .buttonStyle(.press)
+                    }
+                    ForEach(messages.suffix(shown)) { message in
                         MessageRow(message: message, showsActions: message.id == lastAnswerId, fileRequest: fileRequest)
                             .id(message.id)
                     }
@@ -28,6 +38,7 @@ struct TranscriptView: View {
                     }
                     Color.clear.frame(height: 1).id(Self.endId)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
             }

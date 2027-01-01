@@ -3339,7 +3339,8 @@ final class SessionViewModel: ObservableObject {
         takesPictures = true
         followReadingWork(id)
         defer { readingWork = nil }
-        let photos = picture.map { $0.files.compactMap { try? Data(contentsOf: $0) } } ?? (byHand ? handPictures() : await readingPictures(id))
+        let photos: [Data]
+        if let picture { photos = picture.files.compactMap { try? Data(contentsOf: $0) } } else if byHand { photos = handPictures() } else { photos = await readingPictures(id) }
         takesPictures = false
         guard reading?.id == id, reading?.isPaused == false else {
             reading?.finishedSpeaking(at: Date())
@@ -4952,7 +4953,7 @@ final class SessionViewModel: ObservableObject {
         Task {
             let cut = await ReadingPhoto.prepared(picture, evensLight: false).cutEdges
             guard collects, stack.total == number, !cut.isEmpty else { return }
-            stackHint = tr("A part of the page is missing.", ReadingEdge.cutOff(cut))
+            stackHint = tr("A part of the page is missing.", ReadingEdge.again(cut, byHand: true) + " 방금 찍은 것은 “마지막 지우기”로 지울 수 있어요.")
         }
     }
     func removeLastStacked() {

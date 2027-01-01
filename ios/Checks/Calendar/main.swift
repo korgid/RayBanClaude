@@ -172,6 +172,8 @@ do {
     check(when(at(2026, 12, 25), at(2026, 12, 25, 23, 59), true) == "Fri, Dec 25, 2026, all day", "all day, ending at 23:59")
     check(when(at(2026, 12, 25), at(2026, 12, 25), true) == "Fri, Dec 25, 2026, all day", "all day, start = end")
     check(CalendarPlanner.short("<b>안건</b>\n\n 예산", limit: 50) == "안건 예산" && CalendarPlanner.short(" \n", limit: 5) == nil, "notes on one line")
+    check(CalendarPlanner.short("R&amp;D 회의 &#39;안건&#x27; A&nbsp;B", limit: 50) == "R&D 회의 '안건' A B", "HTML signs are not read out")
+    check(CalendarPlanner.short("&amp;#39;", limit: 50) == "&#39;" && CalendarPlanner.short("&#99999999;&#1114112;", limit: 50) != nil, "odd signs do no harm")
     check(CalendarPlanner.short("가나다라마바", limit: 3) == "가나다…", "long notes are cut")
     func may(_ draft: Int, _ turn: Int, _ age: TimeInterval) -> Bool {
         CalendarPlanner.maySave(draftTurn: draft, currentTurn: turn, draftedAt: now, now: now.addingTimeInterval(age))
@@ -194,6 +196,11 @@ for text in ["안전보건표지 설치 기준 알려 줘", "산업안전보건�
 for text in ["이거 영어로 뭐야?", "이 표지 기준에 맞아?", "이 서류 법에 맞는지 봐 줘", "저 간판 읽어 줘", "이거 뭐야?"] {
     check(VisionIntent.needsImage(text), "in view, a photo: \(text)")
 }
+
+for text in ["보이스피싱이 뭐야?", "토요일이거나 일요일에 갈까?", "시험 보는 날이 언제야", "사진 찍지 마", "이것저것 생각이 많아", "가 보는 게 좋을까", "읽지 말고 들어 줘"] {
+    check(!VisionIntent.needsImage(text), "only looks like a wish for a photo: \(text)")
+}
+for text in ["내가 보는 장면 알려 줘", "지금 보이는 거 설명해 줘", "이거 찍어 줘", "이거 읽어 줘"] { check(VisionIntent.needsImage(text), "still a photo: \(text)") }
 
 print(failures == 0 ? "ALL CALENDAR CHECKS PASSED" : "\(failures) CALENDAR CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

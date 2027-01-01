@@ -40,7 +40,8 @@ final class YouTubePlaylists: ObservableObject {
     @discardableResult
     func add(name: String, link: String) -> Bool {
         let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxNameLength))
-        guard !clean.isEmpty, items.count < Self.maxItems, let listId = Self.listId(in: link) else { return false }
+        // A name without a letter ("🎵") could neither be said nor told apart from the others
+        guard !Self.key(clean).isEmpty, items.count < Self.maxItems || items.contains(where: { Self.key($0.name) == Self.key(clean) }), let listId = Self.listId(in: link) else { return false }
         items.removeAll { Self.key($0.name) == Self.key(clean) }
         items.append(Item(id: UUID(), name: clean, listId: listId))
         persist()
@@ -56,8 +57,10 @@ final class YouTubePlaylists: ObservableObject {
     func match(_ spoken: String) -> Item? {
         let wanted = Self.key(spoken)
         guard !wanted.isEmpty else { return nil }
-        return items.first { Self.key($0.name) == wanted }
-            ?? items.first { Self.key($0.name).contains(wanted) || wanted.contains(Self.key($0.name)) }
+        if let same = items.first(where: { Self.key($0.name) == wanted }) { return same }
+        // Several that fit: which one is asked, not guessed
+        let part = items.filter { !Self.key($0.name).isEmpty && (Self.key($0.name).contains(wanted) || wanted.contains(Self.key($0.name))) }
+        return part.count == 1 ? part[0] : nil
     }
 
     /// "https://youtube.com/playlist?list=PL…&si=…" or a video link with "&list=PL…" → "PL…"; a bare id is taken as is
@@ -99,7 +102,7 @@ final class YouTubePlaylists: ObservableObject {
     }
 
     private static func key(_ text: String) -> String {
-        MemoryStore.normalized(text).filter { !$0.isWhitespace }
+        MemoryStore.normalized(text).filter { $0.isLetter || $0.isNumber }
     }
 
     private func persist() {

@@ -18,8 +18,8 @@ enum CaptureTiming {
         #"(?:in|after)\s+(\d{1,2})\s*(?:seconds?|secs?)"#,
         #"(\d{1,2})[\s-]*(?:seconds?|secs?)\s*(?:countdown|timer|delay|later)"#,
     ]
-    /// “삼 초 뒤”, “오초 후”
-    private static let koreanWordPattern = #"([일이삼사오육칠팔구십])\s*초\s*(?:뒤|후|있다|이따|세고|카운트|타이머)"#
+    /// “삼 초 뒤”, “오초 후”, “십오 초 뒤”
+    private static let koreanWordPattern = #"([일이삼사오육칠팔구십]+)\s*초\s*(?:뒤|후|있다|이따|세고|카운트|타이머)"#
     /// A countdown without a number
     private static let countdownWords = ["카운트다운", "카운트 다운", "하나 둘 셋", "하나둘셋", "countdown", "count down"]
 
@@ -31,10 +31,17 @@ enum CaptureTiming {
                 return min(value, maxDelay)
             }
         }
-        if let word = firstGroup(koreanWordPattern, in: lowered)?.first, let value = koreanDigits[word] {
-            return value
+        if let word = firstGroup(koreanWordPattern, in: lowered), let value = number(word) {
+            return min(value, maxDelay)
         }
         return countdownWords.contains { lowered.contains($0) } ? defaultCountdown : nil
+    }
+
+    /// "오" → 5, "십오" → 15, "삼십" → 30
+    private static func number(_ word: String) -> Int? {
+        let digits = word.compactMap { koreanDigits[$0] }
+        guard let ten = digits.firstIndex(of: 10) else { return digits.count == 1 ? digits[0] : nil }
+        return (ten == 0 ? 1 : digits[ten - 1]) * 10 + (ten + 1 < digits.count ? digits[ten + 1] : 0)
     }
 
     /// The number as it is spoken in the countdown

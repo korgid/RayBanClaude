@@ -17,6 +17,14 @@ final class WeatherService {
     /// Steps per degree: 0.05 degrees, about five kilometres
     private static let steps = 20.0
 
+    private static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Asia/Seoul")
+        f.dateFormat = "yyyyMMdd"
+        return f
+    }()
+
     func forecast(at point: PlacePlanner.Point) async -> WeatherReport? {
         await load(point, "https://api.open-meteo.com/v1/forecast", WeatherReport.query, kept: \.weather)
     }
@@ -29,7 +37,8 @@ final class WeatherService {
                                         kept: ReferenceWritableKeyPath<WeatherService, [String: Kept<Value>]>) async -> Value? {
         let latitude = String(format: "%.2f", (point.latitude * Self.steps).rounded() / Self.steps)
         let longitude = String(format: "%.2f", (point.longitude * Self.steps).rounded() / Self.steps)
-        let key = "\(latitude),\(longitude)"
+        // The first day of an answer is the day it was fetched on: one from before midnight would call yesterday "오늘"
+        let key = "\(Self.day.string(from: Date())),\(latitude),\(longitude)"
         if let old = self[keyPath: kept][key], Date().timeIntervalSince(old.at) < Self.freshFor { return old.value }
         var parts = URLComponents(string: address)
         parts?.queryItems = [URLQueryItem(name: "latitude", value: latitude), URLQueryItem(name: "longitude", value: longitude)]
@@ -41,6 +50,7 @@ final class WeatherService {
         let status = (response as? HTTPURLResponse)?.statusCode
         limitReached = status == Self.tooManyRequests
         guard status == 200, let value = try? JSONDecoder().decode(Value.self, from: data) else { return nil }
+        self[keyPath: kept] = self[keyPath: kept].filter { Date().timeIntervalSince($0.value.at) < Self.freshFor }
         self[keyPath: kept][key] = Kept(value: value, at: Date())
         return value
     }

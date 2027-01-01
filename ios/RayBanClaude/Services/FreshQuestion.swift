@@ -9,15 +9,15 @@ enum FreshQuestion {
 
     private static let maxLetters = 60
     /// Changing by itself, whenever it is asked
-    private static let alwaysFresh = "뉴스|속보|박스오피스|상영작|상영 ?중|개봉작|개봉 ?예정|환율|주가|코스피|코스닥|나스닥|비트코인|유가|기름값|휘발유|금값|금 ?시세|로또|경기 ?(결과|일정)|순위표|입법 ?예고|행정 ?예고"
+    private static let alwaysFresh = "뉴스|속보(?!이|여)|박스오피스|상영작|상영 ?중|개봉작|개봉 ?예정|환율|(?<!이번 |다음 |지난 |이번|다음|지난|매)주가|코스피|코스닥|나스닥|비트코인|(?<![가-힣])유가(?!족|증권|공자|읍|면)|기름값|휘발유|금값|금 ?시세|로또|경기 ?(결과|일정)|순위표|입법 ?예고|행정 ?예고"
     private static let now = "최근|최신|요즘|요새|지금|현재|오늘|어제|이번 ?(주|달|주말|시즌)|이달|올해|올 ?(겨울|봄|여름|가을)|새로 ?나온|신작"
     /// Only together with a word for now
-    private static let changing = "영화|드라마|예능|넷플릭스|공연|전시|콘서트|뮤지컬|축제|행사|베스트셀러|신간|책|노래|순위|소식|이슈|사건|사고|시세|가격|금리|물가|대통령|선거|경기|시즌"
+    private static let changing = "영화|드라마|예능|넷플릭스|공연|전시|콘서트|뮤지컬|축제|행사|베스트셀러|신간|(?<![가-힣])책(?!상|임|갈피)|노래|(?<!우선)(?<!우선 )순위|소식|이슈|사건|사고(?! ?(싶|파|보니))|시세|가격|금리|물가|대통령|선거|경기(?!도|가 ?(안|나쁘|좋))|시즌"
     /// "영화 추천해 줘" means one that can be seen now
     private static let screen = "(영화|드라마|예능).{0,12}(추천|볼 ?만한|뭐 ?볼|재미있는|재밌는)|(추천|볼 ?만한|재미있는|재밌는).{0,6}(영화|드라마|예능)"
     private static let older = "옛날|고전|예전|\\d{2,4}년대|명작"
     /// The wording in force can be known, a change has to be looked up
-    private static let law = "(법|령|규칙|고시|기준|규정|지침|개정).{0,14}(개정|바뀐|바뀌|변경|시행일|언제부터|새로)"
+    private static let law = "((?<![방문비])법|령|규칙|고시|기준|규정|지침|개정).{0,14}(개정|바뀐|바뀌|변경|시행일|언제부터|새로)"
     private static let request = "알려|추천|뭐|무엇|어때|어떤|얼마|있어|있나|있을까|찾아|검색|말해|들려|얘기해|읽어|언제|어떻게|몇|누구|누가|이겼|바뀌었|바뀐|됐|궁금|볼 ?만한|\\?|(뉴스|속보|환율|주가|순위|박스오피스|기름값|소식)$"
     /// Meant for something this app has itself, for a text that is to be written, or for something in view
     private static let otherMeaning = "사진|화면|일정|스케줄|회의|기록|메모|카톡|메일|문자|번역|통역|영어|중국어|독일어|일본어|문장|써 ?줘|작성|무슨 ?뜻|뜻이|의미|이란|란 ?뭐|틀어|재생|유튜브|안내|근처|주변|날씨|할 ?일|이거|이것|이게|저거|저것|저게|요금|봤어|봤는데|보고 ?왔"

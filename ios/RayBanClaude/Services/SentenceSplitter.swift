@@ -16,7 +16,8 @@ enum SentenceSplitter {
             let character = characters[index]
             let next = index + 1 < characters.count ? characters[index + 1] : nil
             let isEnd = character.isNewline || (terminators.contains(character) && next?.isWhitespace == true)
-            guard isEnd else { continue }
+            // "12. 25.", "1. 첫째": the point belongs to the figure
+            guard isEnd, character != "." || index == 0 || !characters[index - 1].isNumber else { continue }
             let piece = String(characters[start...index]).trimmingCharacters(in: .whitespacesAndNewlines)
             guard piece.count >= minLength else { continue }
             sentences.append(piece)

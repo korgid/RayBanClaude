@@ -166,11 +166,13 @@ enum FreeCommand: Equatable {
 
     private static let play = "(틀어 ?줘|틀어|틀자|재생해 ?줘|재생해|재생|재생 ?시작|켜 ?줘|켜|열어 ?줘|들려 ?줘|시작해 ?줘|듣자|부탁해)$"
 
+    private static let shuffleWords = "(^|\\s)(섞어서|섞어|랜덤으로|랜덤|셔플로|셔플|무작위로)(?=\\s|$)"
+
     private static func playlist(_ text: String, names: [String]) -> FreeCommand? {
         var rest = text
         let youTube = take("(^|\\s)유튜브(에서|로|의|를)?(?=\\s|$)", from: &rest) != nil
         let list = take("(^|\\s)재생목록(에서|으로|을)?(?=\\s|$)", from: &rest) != nil
-        let shuffle = take("(^|\\s)(섞어서|섞어|랜덤으로|랜덤|셔플로|셔플|무작위로)(?=\\s|$)", from: &rest) != nil
+        let shuffle = take(shuffleWords, from: &rest) != nil
         let plays = take(play, from: &rest) != nil
         _ = take("(^|\\s)좀(?=\\s|$)", from: &rest)
         guard plays || (youTube && rest.isEmpty) else { return nil }
@@ -181,7 +183,7 @@ enum FreeCommand: Equatable {
     /// The answer to "어떤 재생목록을 재생할까요?": just a name, with or without "틀어 줘"
     static func playlistAnswer(_ spoken: String, names: [String]) -> FreeCommand? {
         var rest = clean(spoken)
-        let shuffle = take("(^|\\s)(섞어서|랜덤으로|랜덤|셔플로|셔플|무작위로)(?=\\s|$)", from: &rest) != nil
+        let shuffle = take(shuffleWords, from: &rest) != nil
         _ = take(play, from: &rest)
         _ = take("(^|\\s)재생목록(을|으로)?(?=\\s|$)", from: &rest)
         return (match(rest, names: names) ?? match(rest.replacingOccurrences(of: "(으로|로|이요|요)$", with: "", options: .regularExpression), names: names))
@@ -393,11 +395,15 @@ enum CalendarSpeech {
         return "\(when) \(entry.title)" + (entry.place.map { ", 장소는 \($0)" } ?? "")
     }
 
-    /// "오전 9시", "오후 3시 30분", "낮 12시"
+    /// "오전 9시", "오후 3시 30분", "낮 12시", "0시 30분": "밤 12시 30분" would be taken for the end of the day
     static func clock(_ date: Date, _ calendar: Calendar) -> String {
         let hour = calendar.component(.hour, from: date), minute = calendar.component(.minute, from: date)
-        let part = hour == 0 ? "밤" : (hour < 12 ? "오전" : (hour == 12 ? "낮" : "오후"))
-        return "\(part) \(hour % 12 == 0 ? 12 : hour % 12)시" + (minute == 0 ? "" : " \(minute)분")
+        return self.hour(hour) + (minute == 0 ? "" : " \(minute)분")
+    }
+
+    static func hour(_ hour: Int) -> String {
+        guard hour > 0 else { return "0시" }
+        return "\(hour < 12 ? "오전" : (hour == 12 ? "낮" : "오후")) \(hour % 12 == 0 ? 12 : hour % 12)시"
     }
 
     static func day(_ date: Date, now: Date, calendar: Calendar) -> String {

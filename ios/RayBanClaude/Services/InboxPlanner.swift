@@ -54,7 +54,9 @@ enum InboxPlanner {
         let found = CalendarPlanner.addresses(in: text)
         // "세종대로 110" without a town: enough where the user put it on purpose, too little anywhere else
         guard found.isEmpty, item.ownList else { return found }
-        return text.components(separatedBy: .newlines).compactMap(CalendarPlanner.address(in:)).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        return text.components(separatedBy: .newlines).compactMap(CalendarPlanner.address(in:)).reduce(into: []) { found, next in
+            if !found.contains(where: { compact($0) == compact(next) }) { found.append(next) }
+        }
     }
 
     /// "한빛상사 주소: 대구 달서구 …" → "한빛상사"

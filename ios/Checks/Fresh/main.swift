@@ -20,6 +20,11 @@ let names = CallNames()
     check(!FreshQuestion.needsSearch($0), "no search: \($0)")
 }
 
+["이번 주가 지나면 뭐 해", "유가족에게 뭐라고 말해", "산책하기 좋은 시간 알려 줘", "속보이는 말이야", "우선순위 정하는 법 알려 줘", "경기도 여행 계획 짜 줘", "공부 방법 변경하고 싶어"].forEach {
+    check(!FreshQuestion.needsSearch($0), "a word inside another one: \($0)")
+}
+["삼성전자 주가 알려 줘", "국제 유가 알려 줘", "요즘 책 추천해 줘"].forEach { check(FreshQuestion.needsSearch($0), "still a search: \($0)") }
+
 ["네가 찾아 줘", "아니, 네가 찾아 줘", "니가 검색해 줘", "내가 찾아 줘", "그냥 네가 찾아봐", "민자가 찾아 줘", "직접 찾아 줘", "네가 요즘 영화 찾아 줘", "동구 말고 네가 찾아 줘", "네가 한번 알아봐 줘"].forEach {
     check(FreshQuestion.wantsHere($0, names: names), "search here: \($0)")
     check(FreshQuestion.reply($0, to: .claude, names: names) == .searchHere, "answer, search here: \($0)")

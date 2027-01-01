@@ -172,8 +172,7 @@ enum WeatherSpeech {
     static func grade(fine: Double) -> String { fine <= 15 ? "좋음" : (fine <= 35 ? "보통" : (fine <= 75 ? "나쁨" : "매우 나쁨")) }
 
     private static func hour(_ hour: Int) -> String {
-        let part = hour == 0 ? "밤" : (hour < 12 ? "오전" : (hour == 12 ? "낮" : "오후"))
-        return "\(part) \(hour % 12 == 0 ? 12 : hour % 12)시"
+        CalendarSpeech.hour(hour)
     }
 
     /// Example: "2026-12-26T06:15" → 6 – https://regex101.com/?regex=T(%5Cd%7B2%7D)
@@ -247,16 +246,29 @@ enum WeatherSpeech {
     }
 
     static func dust(_ question: WeatherQuestion, area: String, air: AirReport, hour: Int, now: Date, calendar: Calendar) -> String? {
-        guard case .day(let day) = question.days, (0...WeatherQuestion.maxDustDay).contains(day) else { return nil }
-        let range = day == 0 ? hour...hour : (day * hoursPerDay)...((day + 1) * hoursPerDay - 1)
-        func mean(_ list: [Double?]) -> Double? {
-            let values = range.filter { list.indices.contains($0) }.compactMap { list[$0] }
-            return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+        let day: Int
+        switch question.days {
+        case .next: return nil
+        case .span(let from, let to, _):
+            // "이번 주말 미세먼지 어때": every day in one short sentence
+            let days = (max(0, from)...max(0, from, to)).compactMap { offset -> String? in
+                let hours = (offset * hoursPerDay)..<((offset + 1) * hoursPerDay)
+                guard let coarse = mean(air.hourly.coarse, hours), let fine = mean(air.hourly.fine, hours) else { return nil }
+                return "\(name(of: offset, now: now, calendar: calendar)) 미세먼지 \(grade(coarse: coarse)), 초미세먼지 \(grade(fine: fine))."
+            }
+            return days.isEmpty ? nil : "\(area)의 예보예요. " + days.joined(separator: " ") + " 측정소 값이 아니라 예보 계산값이에요."
+        case .day(let one): day = one
         }
-        guard let coarse = mean(air.hourly.coarse), let fine = mean(air.hourly.fine) else { return nil }
+        guard (0...WeatherQuestion.maxDustDay).contains(day) else { return nil }
+        let range = day == 0 ? hour..<(hour + 1) : (day * hoursPerDay)..<((day + 1) * hoursPerDay)
+        guard let coarse = mean(air.hourly.coarse, range), let fine = mean(air.hourly.fine, range) else { return nil }
         let when = day == 0 ? "지금" : name(of: day, now: now, calendar: calendar)
-        return "\(when) \(area)의 미세먼지는 \(grade(coarse: coarse)), 초미세먼지는 \(grade(fine: fine)) 수준이에요. 농도는 \(Int(coarse.rounded()))과 \(Int(fine.rounded()))이고, 측정소 값이 아니라 예보 계산값이에요."
-            .replacingOccurrences(of: "과 ", with: ", ")
+        return "\(when) \(area)의 미세먼지는 \(grade(coarse: coarse)), 초미세먼지는 \(grade(fine: fine)) 수준이에요. 농도는 \(Int(coarse.rounded())), \(Int(fine.rounded()))이고, 측정소 값이 아니라 예보 계산값이에요."
+    }
+
+    private static func mean(_ list: [Double?], _ hours: Range<Int>) -> Double? {
+        let values = hours.filter { list.indices.contains($0) }.compactMap { list[$0] }
+        return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
     }
 
     private static func line(_ report: WeatherReport, day: Int, now: Date, calendar: Calendar) -> String? {

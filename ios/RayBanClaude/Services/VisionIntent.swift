@@ -79,8 +79,15 @@ enum VisionIntent {
         knowledgeWords.contains { text.contains($0) } && !pointingWords.contains { text.contains($0) }
     }
 
+    /// Words and endings that only look like one of the above: "토요일이거나", "보이스피싱", "시험 보는 날", "이것저것".
+    /// And "사진 찍지 마": the opposite of a wish.
+    /// "내가 보는 장면" is a wish, "가 보는" and "간 보는" are not: these need a space in front.
+    /// Example: "토요일이거나" – https://regex101.com/?regex=(%3F%3C%3D%5B%EA%B0%80-%ED%9E%A3%5D)%EC%9D%B4%EA%B1%B0(%EB%82%98%7C%EB%93%A0%7C%EB%8B%88)
+    private static let lookalikes = "(?<=[가-힣])이거(나|든|니)|이것저것|보이(스|콧|차|쉬|저)|(시험|면접|선|맛|손해|이익|이득|득|눈치|흉) ?(을 |를 )?보는|(^| )(가|간|장) ?보는|(와|해|먹어|써|물어|읽어|입어|들어) ?보는"
+        + "|(사진|화면|카메라)?[가-힣 ]{0,6}(찍|촬영하|보여 ?주|읽)지 ?(마|말)[가-힣]*"
+
     static func needsImage(_ text: String) -> Bool {
-        let lowered = text.lowercased()
+        let lowered = text.lowercased().replacingOccurrences(of: lookalikes, with: " ", options: .regularExpression)
         if asksForKnowledge(lowered) { return false }
         if asksForCalendar(lowered) { return false }
         if koreanVisualParts.contains(where: { lowered.contains($0) }) { return true }

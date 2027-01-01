@@ -256,8 +256,7 @@ enum CalendarPlanner {
             while let range = firstAddress(in: rest) {
                 let address = clean(String(rest[range]))
                 // The same address once with and once without its town is one address
-                let key = compact(address)
-                if let index = found.firstIndex(where: { compact($0).hasSuffix(key) || key.hasSuffix(compact($0)) }) {
+                if let index = found.firstIndex(where: { ends($0, with: address) || ends(address, with: $0) }) {
                     if address.count > found[index].count { found[index] = address }
                 } else {
                     found.append(address)
@@ -266,6 +265,12 @@ enum CalendarPlanner {
             }
         }
         return found
+    }
+
+    /// "대구 달서구 성서로 26" ends with "성서로 26" - "대구 남구 남성서로 26" does not
+    private static func ends(_ long: String, with short: String) -> Bool {
+        let words = long.split(separator: " "), wanted = compact(short)
+        return words.indices.contains { compact(words[$0...].joined()) == wanted }
     }
 
     private static func firstAddress(in text: Substring) -> Range<Substring.Index>? {
@@ -306,11 +311,25 @@ enum CalendarPlanner {
 
     // MARK: Text for Claude
 
+    /// Google writes "&#39;" and "&amp;" into notes: nobody wants to hear that
+    private static func plain(_ text: String) -> String {
+        let named = [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'")].reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+        var rest = Substring(named), out = ""
+        // Example: "&#39;", "&#x27;" – https://regex101.com/?regex=%26%23(x%5B0-9a-f%5D%7B1%2C6%7D%7C%5Cd%7B1%2C7%7D)%3B
+        while let range = rest.range(of: "&#(x[0-9a-f]{1,6}|\\d{1,7});", options: [.regularExpression, .caseInsensitive]) {
+            let code = rest[range].dropFirst(2).dropLast()
+            let value = code.first?.lowercased() == "x" ? UInt32(code.dropFirst(), radix: 16) : UInt32(code)
+            out += rest[..<range.lowerBound] + (value.flatMap(Unicode.Scalar.init).map { String(Character($0)) } ?? " ")
+            rest = rest[range.upperBound...]
+        }
+        return (out + rest).replacingOccurrences(of: "&amp;", with: "&")
+    }
+
     /// One line, no line breaks, at most `limit` characters – notes of invitations can be pages long
     static func short(_ text: String?, limit: Int) -> String? {
-        let words = (text ?? "")
+        let words = plain((text ?? "")
             // Example: <br>, </a> – https://regex101.com/?regex=%3C%5B%5E%3E%5D%2B%3E
-            .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression))
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard !words.isEmpty else { return nil }
         return words.count > limit ? String(words.prefix(limit)) + "…" : words
@@ -324,13 +343,11 @@ enum CalendarPlanner {
 
     /// The whole notes with their lines, ready to be read out: no HTML, no Google Meet block, no web addresses
     static func fullNotes(_ text: String?, limit: Int = maxFullNotes) -> (text: String, cut: Bool)? {
-        let all = (text ?? "")
+        let all = plain((text ?? "")
             // Example: <br>, </p>, <li> – https://regex101.com/?regex=%3C(br%7C%2Fp%7C%2Fdiv%7Cli)%5B%5E%3E%5D*%3E
             .replacingOccurrences(of: "<(br|/p|/div|li)[^>]*>", with: "\n", options: [.regularExpression, .caseInsensitive])
             // Example: <b>, </a> – https://regex101.com/?regex=%3C%2F%3F%5Ba-z%5D%5B%5E%3E%5D*%3E
-            .replacingOccurrences(of: "</?[a-z][^>]*>", with: " ", options: [.regularExpression, .caseInsensitive])
-            .replacingOccurrences(of: "&nbsp;", with: " ").replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">").replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "</?[a-z][^>]*>", with: " ", options: [.regularExpression, .caseInsensitive]))
             // Example: https://naver.me/abc – https://regex101.com/?regex=(https%3F%3A%2F%2F%7Cwww%5C.)%5CS%2B
             .replacingOccurrences(of: "(https?://|www\\.)\\S+", with: "(링크)", options: .regularExpression)
             .components(separatedBy: .newlines)

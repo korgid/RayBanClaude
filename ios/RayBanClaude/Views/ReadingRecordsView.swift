@@ -51,7 +51,10 @@ struct ReadingRecordsView: View {
                         .disabled(renewing != nil)
                     }
                     if let renewed, renewed.folder == reading.folder { Text(renewed.line).font(.footnote) }
-                    Button(tr("Delete from the iPhone", "아이폰에서 지우기"), role: .destructive) { delete(reading) }.font(.footnote)
+                    // The one that is being read still grows: without its folder the rest of the page would be lost
+                    if ReadingArchive.shared.book?.name != reading.folder.lastPathComponent {
+                        Button(tr("Delete from the iPhone", "아이폰에서 지우기"), role: .destructive) { delete(reading) }.font(.footnote)
+                    }
                 }
             }
             Section {

@@ -55,15 +55,28 @@ final class ReadingArchive {
     }
 
     func begin(level: ReadingLevel) {
-        end()
-        guard let root = Self.root else { return }
         end() // switched off and on again in the middle: the sound so far is closed, not lost
+        guard let root = Self.root else { return }
+        if !hasSwept {
+            hasSwept = true
+            Self.sweep(root)
+        }
         let now = Date()
         let name = ReadingRecord.name(startedAt: now)
         sources = sources.filter { $0.key == lastName }
         sources[name] = []
         lastName = name
         running = Running(name: name, folder: root.appendingPathComponent(name, isDirectory: true), startedAt: now, levels: [level])
+    }
+
+    /// Once after every start of the app, before anything is being written
+    private var hasSwept = false
+    /// The app ended in the middle of a page: its sound file was never closed, cannot be played, and nobody sees it
+    private static func sweep(_ root: URL) {
+        let files = FileManager.default
+        for folder in (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [] {
+            for file in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where ReadingSoundWriter.isGrowing(file) { try? files.removeItem(at: file) }
+        }
     }
 
     /// The pages that are being read, and how legible they were
@@ -153,6 +166,7 @@ actor ReadingSoundWriter {
     private var place: URL?
     /// Hidden while it grows: an unfinished file can neither be played nor sent
     private static func growing(_ url: URL) -> URL { url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent) }
+    static func isGrowing(_ url: URL) -> Bool { url.lastPathComponent.hasPrefix(".") && url.pathExtension == "m4a" }
     private static let rate = 44_100.0
     private static let bitRate = 64_000
 

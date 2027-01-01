@@ -24,6 +24,9 @@ struct SettingsView: View {
     @State private var baseSource: FrameSourceType
     @State private var asksToSave = false
     @State private var saved: String?
+    @State private var path: [SettingsPage] = DemoMode.settingsPath
+    /// Unfolded in the list
+    @State private var open: SettingsPage? = DemoMode.settingsOpen
 
     init(viewModel: SessionViewModel, costTracker: CostTracker, rayBanManager: RayBanManager, modeManager: ModeManager) {
         self.viewModel = viewModel
@@ -108,38 +111,45 @@ struct SettingsView: View {
     }
 
     private var pages: some View {
-        NavigationStack {
-            List {
-                Group {
-                    directSection
-                    NamesSection(viewModel: viewModel)
-                    readingSection
-                    talkSection
-                    appearanceSection
-                    if AppFeatures.offers(tool: "remember") || !viewModel.memory.items.isEmpty { memorySection }
-                    placesSection
-                    InboxSection(inbox: viewModel.phoneActions.inbox)
-                    meetingSection
-                    if AppFeatures.youTube { youTubeSection }
-                    routeSection
-                    KakaoTalkSection(sender: viewModel.kakaoTalk)
-                    if !AppFeatures.essentialsOnly { modesSection }
-                    cameraSection
-                    rayBanSection
-                    EngineSection(viewModel: viewModel)
-                    voiceSection
-                    aboutSection
+        NavigationStack(path: $path) {
+            ScrollViewReader { scroll in
+                List {
+                    Group {
+                        if let alarm {
+                            Section { NavigationLink(value: alarm.page) { Label(alarm.line, systemImage: "exclamationmark.triangle.fill").font(.headline).foregroundStyle(Color.hudWarn).padding(.vertical, 6) } }
+                        }
+                        // What is used every day; nothing technical. A tap unfolds what belongs to it, one at a time (user, 2027-01-01)
+                        // Looks like the settings of the Claude app (picture by the user): white groups, thin icons, the value on the right
+                        ForEach(SettingsPage.groups, id: \.self) { group in
+                            if let open, let at = group.firstIndex(of: open) {
+                                Section { ForEach(group[...at]) { head($0, scroll) } }
+                                content(of: open)
+                                if at + 1 < group.count { Section { ForEach(group[(at + 1)...]) { head($0, scroll) } } }
+                            } else {
+                                Section { ForEach(group) { head($0, scroll) } }
+                            }
+                        }
+                    }
+                    .hudSection()
                 }
-                .hudSection()
+                .listStyle(.insetGrouped)
+                .listSectionSpacing(20)
             }
-            .listStyle(.insetGrouped)
             .navigationTitle(tr("Settings", "설정"))
+            .navigationBarTitleDisplayMode(.inline)
             .hudList()
+            .navigationDestination(for: SettingsPage.self) { page in
+                List { Group { content(of: page) }.hudSection() }
+                    .listStyle(.insetGrouped)
+                    .hudList()
+                    .navigationTitle(page.title)
+                    .navigationBarTitleDisplayMode(.inline)
+            }
             .sheet(isPresented: $showRayBanInstructions) { RayBanInstructionsView() }
             .sheet(isPresented: $showAddCustomMode) { AddCustomModeView(modeManager: modeManager) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(tr("Close", "닫기"), action: close)
+                    Button(action: close) { Image(systemName: "xmark") }.accessibilityLabel(tr("Close", "닫기"))
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(tr("Save", "저장"), action: saveChanges).fontWeight(.semibold).disabled(!hasChanges)
@@ -147,6 +157,98 @@ struct SettingsView: View {
             }
             .onAppear { portText = String(draft.gatewayPort) }
         }
+        // Presbyopia: never smaller than this, larger when the iPhone is set so
+        .dynamicTypeSize(.xLarge ... .accessibility5)
+    }
+
+    private func label(_ page: SettingsPage) -> some View {
+        HStack(spacing: 18) {
+            Image(systemName: page.icon).font(.system(size: 21, weight: .regular)).foregroundStyle(Color.hudInk).frame(width: 28)
+            Text(page.title).font(.body.weight(.medium)).foregroundStyle(Color.hudInk)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            Spacer(minLength: 8)
+            if let value = value(of: page) { Text(value).foregroundStyle(Color.hudMuted).lineLimit(1) }
+        }
+        .padding(.vertical, 5)
+    }
+
+    private func row(_ page: SettingsPage) -> some View { NavigationLink(value: page) { label(page) } }
+
+    private func head(_ page: SettingsPage, _ scroll: ScrollViewProxy) -> some View {
+        Button {
+            withAnimation { open = open == page ? nil : page }
+            guard open == page else { return }
+            // What was open above has closed: the one that was tapped stays in sight
+            Task {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                withAnimation { scroll.scrollTo(page, anchor: .top) }
+            }
+        } label: {
+            HStack {
+                label(page)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.hudMuted).rotationEffect(.degrees(open == page ? 90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .id(page)
+        .accessibilityValue(open == page ? tr("open", "펼쳐짐") : tr("closed", "접힘"))
+    }
+
+    /// What is chosen right now, so that nobody has to open a page to see it
+    private func value(of page: SettingsPage) -> String? {
+        switch page {
+        case .glasses: return draftSource == .iPhone ? tr("iPhone", "아이폰") : nil
+        case .screen: return draft.appearanceMode == .light ? tr("Light", "밝게") : draft.appearanceMode == .dark ? tr("Dark", "어둡게") : nil
+        case .api: return CostTracker.usd(costTracker.monthUSD)
+        default: return nil
+        }
+    }
+
+    @ViewBuilder
+    private func content(of page: SettingsPage) -> some View {
+        switch page {
+        case .reading: readingSection
+        case .readingMore: readingMoreSections
+        case .sound: voiceSection
+        case .soundMore: voiceMoreSection
+        case .meeting: meetingSection
+        case .ways:
+            placesSection
+            InboxSection(inbox: viewModel.phoneActions.inbox)
+        case .glasses:
+            cameraSection
+            glassesSection
+        case .others: Section { ForEach(SettingsPage.apps) { row($0) } }
+        case .names: NamesSection(viewModel: viewModel)
+        case .claudeApp:
+            talkSection
+            if AppFeatures.offers(tool: "remember") || !viewModel.memory.items.isEmpty { memorySection }
+            if !AppFeatures.essentialsOnly { modesSection }
+        case .kakao: KakaoTalkSection(sender: viewModel.kakaoTalk)
+        case .youTube: youTubeSection
+        case .screen: appearanceSection
+        case .advanced: Section { ForEach(SettingsPage.technical) { row($0) } }
+        case .api: directSection
+        case .keys:
+            routeSection
+            speechKeySection
+        case .engines: EngineSection(viewModel: viewModel)
+        case .link: rayBanSection
+        case .pictures:
+            pictureSection
+            readingPictureSettings
+        case .about: aboutSection
+        }
+    }
+
+    /// Only when something needs a hand: one line above everything else
+    private var alarm: (page: SettingsPage, line: String)? {
+        if !viewModel.config.hasDirectKey, !viewModel.config.connectionMode.usesPC { return (.api, tr("Without a key no question is answered", "질문에 답하려면 키를 넣어야 해요")) }
+        if DirectClaudeClient.keyWasRefused { return (.api, tr("The key is not accepted any more", "키가 더는 통하지 않아요. 새로 넣어 주세요")) }
+        if costTracker.isOverBudget(viewModel.config.monthlyBudgetUSD) { return (.api, tr("This month's limit is reached", "이번 달 요금 한도에 닿았어요")) }
+        if viewModel.engineStatus?.offersAgain == true { return (.engines, tr("The voice could not be fetched", "목소리를 다 받지 못했어요")) }
+        if !rayBanManager.isRegistered { return (.link, tr("The glasses are not connected yet", "안경이 아직 연결되지 않았어요")) }
+        return nil
     }
 
     // MARK: - Conversations in the Claude app
@@ -167,7 +269,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Conversation", "대화"))
         } footer: {
-            Text(tr("This app answers questions itself and opens the Claude app only when you call it (“call Claude”, the Claude button, or “Hey Siri” and the name of the shortcut). Weather, routes, calendar, playlists and saved places cost nothing; other questions use the Claude API. Weather data by Open-Meteo.com (CC BY 4.0). If the shortcut does not lead to Claude, the Claude app is opened with the question written into it. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “민자 질문”.",
+            FoldedNote(tr("This app answers questions itself and opens the Claude app only when you call it (“call Claude”, the Claude button, or “Hey Siri” and the name of the shortcut). Weather, routes, calendar, playlists and saved places cost nothing; other questions use the Claude API. Weather data by Open-Meteo.com (CC BY 4.0). If the shortcut does not lead to Claude, the Claude app is opened with the question written into it. While the iPhone is locked no other app can be opened: this app then answers briefly itself, and Siri can be asked with “민자 질문”.",
                     "질문에는 이 앱이 직접 답하고, 클로드 앱은 부를 때만 열어요(“\(draft.callNames.claude) 불러 줘”나 “클로드 불러 줘”, 화면의 클로드 버튼, 또는 “시리야”와 단축어 이름). 날씨, 길 안내, 일정 듣기, 재생목록, 저장한 주소는 요금이 없고, 그 밖의 질문은 클로드 API 요금이 들어요. 날씨 자료: Open-Meteo.com (CC BY 4.0). 단축어가 클로드로 이어지지 않으면 질문을 글로 적어 클로드 앱을 열어요. 아이폰이 잠겨 있으면 다른 앱을 열 수 없어서 이 앱이 짧게 직접 답하고, 시리에게 “민자 질문”이라고 해도 돼요."))
         }
     }
@@ -244,7 +346,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Connection", "연결"))
         } footer: {
-            Text(connectionFooter)
+            FoldedNote(connectionFooter)
         }
     }
 
@@ -299,7 +401,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel("Claude API")
         } footer: {
-            Text("질문마다 API 요금이 들어요. Opus 5.5는 보통 1–3센트, Fable 5.2는 그 2배쯤, Sonnet은 절반, Haiku는 일부 수준이에요. 웹 검색은 1회에 약 1센트예요. API 키는 이 iPhone의 키체인에만 저장돼요. 요금은 10달러부터 5달러마다 알려 드려요. 한도는 매달 50달러에서 시작하고, 한도에 닿으면 계속 쓸지 물어본 뒤 “네”라고 하면 10달러씩 올려요. 80달러를 넘겨서는 쓸 수 없어요.")
+            FoldedNote("질문마다 API 요금이 들어요. Opus 5.5는 보통 1–3센트, Fable 5.2는 그 2배쯤, Sonnet은 절반, Haiku는 일부 수준이에요. 웹 검색은 1회에 약 1센트예요. API 키는 이 iPhone의 키체인에만 저장돼요. 요금은 10달러부터 5달러마다 알려 드려요. 한도는 매달 50달러에서 시작하고, 한도에 닿으면 계속 쓸지 물어본 뒤 “네”라고 하면 10달러씩 올려요. 80달러를 넘겨서는 쓸 수 없어요.")
         }
     }
 
@@ -317,7 +419,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Appearance", "화면"))
         } footer: {
-            Text(tr("\"Same as iPhone\" follows the iPhone's light or dark mode, including its own schedule. \"By time of day\" switches at the two times set here, whatever the iPhone shows.", "“아이폰 설정 따르기”는 아이폰의 라이트·다크 모드(자동 전환 포함)를 그대로 따라요. “시간에 따라 전환”은 아이폰 설정과 상관없이 여기서 정한 두 시각에 바뀌어요."))
+            FoldedNote(tr("\"Same as iPhone\" follows the iPhone's light or dark mode, including its own schedule. \"By time of day\" switches at the two times set here, whatever the iPhone shows.", "“아이폰 설정 따르기”는 아이폰의 라이트·다크 모드(자동 전환 포함)를 그대로 따라요. “시간에 따라 전환”은 아이폰 설정과 상관없이 여기서 정한 두 시각에 바뀌어요."))
         }
     }
 
@@ -377,22 +479,59 @@ struct SettingsView: View {
 
     // MARK: - Reading aide
 
+    private var explains: Bool { draft.readingMode != .aloud || draft.readingNotes != .none }
+
+    /// What is changed often; everything else is one page further
+    @ViewBuilder
     private var readingSection: some View {
         Section {
-            Picker(tr("Way of reading", "독서 방식"), selection: $draft.readingStyle) {
-                ForEach(ReadingStyle.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
-            }
-            .pickerStyle(.inline)
-            Picker(tr("Explain for", "설명 수준"), selection: $draft.readingLevel) {
-                ForEach(ReadingLevel.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
-            }
-            Picker(tr("Reading speed", "읽는 속도"), selection: $draft.readingSpeed) {
-                ForEach(ReadingSpeed.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
-            }
-            if draft.readingMode != .aloud || draft.readingNotes != .none {
-                Picker(tr("Explanations", "설명하는 속도"), selection: $draft.readingNoteSpeed) {
-                    ForEach(ReadingNoteSpeed.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
+            choice(tr("Way of reading", "읽는 방식"), $draft.readingStyle, ReadingStyle.allCases) { tr($0.english, $0.korean) }
+            choice(tr("Explain for", "설명 수준"), $draft.readingLevel, ReadingLevel.allCases) { tr($0.english, $0.korean) }
+            choice(tr("Reading speed", "읽는 속도"), $draft.readingSpeed, ReadingSpeed.allCases) { tr($0.english, $0.korean) }
+            if draft.readingMode == .explain {
+                choice(tr("When to explain", "언제 설명할지"), $draft.readingDelay, ReadingPlanner.offeredDelays) {
+                    $0 == ReadingPlanner.onRequest ? tr("when I ask", "내가 원할 때") : $0 == 0 ? tr("at once", "찍고 바로") : tr("\($0) min", "찍고 \($0)분 뒤")
                 }
+            }
+            if explains { choice(tr("Ask me before explaining", "설명 전에 내 생각 묻기"), $draft.readingGuess, ReadingGuess.allCases) { tr($0.english, $0.korean) } }
+        }
+        Section {
+            NavigationLink(value: SettingsPage.readingMore) { Text(tr("More", "더 보기")) }
+            NavigationLink(tr("Listen again and notes", "다시 듣기와 노트")) { ReadingRecordsView(viewModel: viewModel) }
+        } footer: {
+            FoldedNote(tr("“Read myself”: you read with your own eyes, the app photographs the open pages once and keeps quiet. Say a word or the beginning of a sentence and “what does it mean?”, and you get one short answer. Say “turned” after turning the page. “Explanations only”: you read, the glasses take pictures of the book every few minutes, and difficult words and sentences are explained. “Read all”: a few seconds after the start a picture is taken and the left page is read to you, with explanations in between, after the page or without. After every page you are asked: say “yes” to go on, “no” to end, “wait” or “read it again”. Meanwhile the iPhone's own microphone is on, also behind a locked screen; the glasses' microphone stays free for Meta. By voice: “start reading”, “read to me”, “stop reading”. The reading speed counts for the book and its explanations only. The pictures go to the Claude API; estimated cost an hour: explaining every 5 minutes about 0.4 dollars, reading aloud without a break about 0.5 to 0.8, with “Read carefully” off about a twentieth. Letters that are too small or blurred are left out, not guessed. Sound takes about 30 MB an hour.",
+                    "‘직접 읽기’는 눈으로 직접 읽는 방식이에요. 앱은 펼친 쪽을 한 번 찍어 기억하고 조용히 있어요. 막힌 말이나 문장 앞부분을 읽고 “무슨 뜻이야?”, “문장이 어색해”라고 하면 한두 문장으로 답해요. 쪽을 넘기면 “넘겼어”라고 해 주세요. 카메라를 아이폰으로 고르면 돋보기를 쓰고 읽다가 막힌 쪽만 찍으면 돼요. 끝낼 때는 막혔던 곳을 알려 드려요. ‘설명만’은 직접 읽으시는 동안 정한 간격으로 책을 찍어 어려운 단어와 문장을 설명해요. 카메라를 아이폰으로 고르면 촬영 버튼으로 직접 찍고, 소리는 연결한 이어폰으로 들려요. 찍고 나서 몇 분 뒤에 설명할지도 20분까지 정할 수 있고, 그동안에는 조용히 있어요. “3분 뒤에 설명해 줘”라고 말해도 돼요. ‘내가 원할 때’로 두면 아이폰 마이크로 듣고 있다가 “설명해 줘”라고 할 때만 펼친 쪽을 찍어 설명해요. ‘전체 읽기’는 시작하고 정한 시간 뒤에 찍어 왼쪽부터 모두 읽어 줘요. 어려운 말은 읽는 중간에 바로 설명하거나, 한 쪽을 다 읽고 “167쪽 아래에서 세 번째 줄”처럼 가까운 쪽에서 센 줄과 앞뒤 문장을 말하며 모아서 설명하거나, 설명하지 않게 고를 수 있어요. 한 쪽을 읽을 때마다 물어보니 “네”라고 하면 이어 가고, “아니”라고 하면 끝나요. “잠깐만”, “다시 읽어 줘”도 돼요. 읽어 주는 동안에는 화면이 잠겨도 아이폰 마이크가 켜져 있고, 안경 마이크는 메타가 쓸 수 있게 비워 둬요. 말로는 “독서시작”, “책 읽어 줘”, “독서종료”, “설명 수준 고1로 바꿔 줘”, “조금 천천히 읽어 줘”, “설명은 한 쪽 다 읽고 해 줘”라고 하면 돼요. 사진은 클로드 API로 보내요. 1시간 추정 요금은 ‘설명만’이 5분 간격일 때 약 0.4달러, 전체 읽기를 쉬지 않고 쓰면 약 0.5~0.8달러예요. ‘정확한 모델로 읽기’를 끄면 약 20분의 1이에요. 너무 작거나 흐린 글자는 추측하지 않고 빼요. 줄은 본문과 문단 사이 제목만 세고, 쪽 번호와 각주, 여백에 있는 제목은 세지 않아요. 인식률은 읽지 못한 곳이 얼마나 되는지로 어림한 값이에요. 잘못 읽은 글자는 앱이 알 수 없어서 들어 있지 않아요. 소리 파일은 1시간에 약 30MB예요."))
+        }
+    }
+
+    /// The name above, what is chosen below it: nothing is cut off in large letters. The choices get a page of their own
+    private func choice<Value: Hashable>(_ title: String, _ selection: Binding<Value>, _ values: [Value], name: @escaping (Value) -> String) -> some View {
+        NavigationLink {
+            ChoiceList(title: title, selection: selection, values: values, name: name)
+        } label: {
+            let value = name(selection.wrappedValue)
+            // The value on the right when both fit, otherwise below: nothing is cut off in large letters
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(title).foregroundStyle(Color.hudInk)
+                    Spacer(minLength: 12)
+                    Text(value).foregroundStyle(Color.hudMuted)
+                }
+                .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(Color.hudInk)
+                    Text(value).foregroundStyle(Color.hudMuted)
+                }
+            }
+            .padding(.vertical, 3)
+        }
+    }
+
+    @ViewBuilder
+    private var readingMoreSections: some View {
+        if explains {
+            Section(hud: tr("Explanations", "설명")) {
+                choice(tr("Speed of the explanations", "설명하는 속도"), $draft.readingNoteSpeed, ReadingNoteSpeed.allCases) { tr($0.english, $0.korean) }
                 if draft.readingMode != .own { DisclosureGroup(tr("What is explained", "무엇을 설명할지")) {
                     ForEach(ReadingField.allCases) { field in
                         Toggle(tr(field.english, field.korean), isOn: Binding(
@@ -401,55 +540,35 @@ struct SettingsView: View {
                     }
                     Toggle(tr("What the author says, at the end of a page", "쪽 끝에 저자의 말 정리"), isOn: $draft.readingGist)
                 } }
-            }
-            if draft.readingStyle != .aloudBetween, draft.readingStyle != .aloudOnly {
-                Picker(tr("Pause after naming the place", "위치를 말한 뒤 쉬기"), selection: $draft.readingPlaceRest) {
-                    ForEach(ReadingPlaceRest.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
+                if draft.readingStyle != .aloudBetween {
+                    choice(tr("Pause after naming the place", "위치를 말한 뒤 쉬기"), $draft.readingPlaceRest, ReadingPlaceRest.allCases) { tr($0.english, $0.korean) }
                 }
             }
-            Picker(tr("Pause between sentences", "문장 사이 쉬기"), selection: $draft.readingGap) {
-                ForEach(ReadingGap.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
-            }
-            if draft.readingMode == .explain {
-                Picker(tr("Explain after the picture", "찍고 나서 설명까지"), selection: $draft.readingDelay) {
-                    ForEach(ReadingPlanner.offeredDelays, id: \.self) { delay in
-                        Text(delay == ReadingPlanner.onRequest ? tr("when I ask", "내가 원할 때") : delay == 0 ? tr("at once", "바로") : tr("\(delay) min", "\(delay)분 뒤")).tag(delay)
-                    }
-                }
-                // When asked for, and with the iPhone as the camera, no picture is taken by itself
-                if draft.readingDelay != ReadingPlanner.onRequest, draftSource != .iPhone {
-                    Picker(tr("Take pictures every", "사진 찍는 간격"), selection: $draft.readingMinutes) {
-                        ForEach(ReadingPlanner.minuteChoices, id: \.self) { Text(tr("\($0) min", "\($0)분")).tag($0) }
-                    }
-                }
+        }
+        Section(hud: tr("Voice and microphone", "읽는 소리와 듣기")) {
+            choice(tr("Pause between sentences", "문장 사이 쉬기"), $draft.readingGap, ReadingGap.allCases) { tr($0.english, $0.korean) }
+            if draft.readingMode != .own, !(draft.readingMode == .explain && draft.readingDelay == ReadingPlanner.onRequest) { Toggle(tr("Hear me while reading", "읽는 중에 내 말 듣기"), isOn: $draft.readingHears) }
+            Toggle(tr("Keep sound and notes", "소리와 노트 저장"), isOn: $draft.readingKeeps)
+        }
+        Section(hud: tr("Taking pictures", "책 찍기")) {
+            // When asked for, and with the iPhone as the camera, no picture is taken by itself
+            if draft.readingMode == .explain, draft.readingDelay != ReadingPlanner.onRequest, draftSource != .iPhone {
+                choice(tr("Take pictures every", "사진 찍는 간격"), $draft.readingMinutes, ReadingPlanner.minuteChoices) { tr("\($0) min", "\($0)분") }
             }
             if draft.readingMode == .aloud {
-                Picker(tr("Picture after", "촬영까지 기다리는 시간"), selection: $draft.readingWait) {
-                    ForEach(ReadingPlanner.waitChoices(with: draft.readingWait), id: \.self) { Text(tr("\($0) s", "\($0)초")).tag($0) }
-                }
+                choice(tr("Picture after", "촬영까지 기다리는 시간"), $draft.readingWait, ReadingPlanner.waitChoices(with: draft.readingWait)) { tr("\($0) s", "\($0)초") }
             }
             // Reading aloud takes one sharp picture: every further one would mean 15 seconds of waiting
             if draft.readingMode == .explain {
-                Picker(tr("Pictures each time", "한 번에 찍는 장수"), selection: $draft.readingPhotos) {
-                    ForEach(ReadingPlanner.photoChoices, id: \.self) { Text(tr("\($0)", "\($0)장")).tag($0) }
-                }
+                choice(tr("Pictures each time", "한 번에 찍는 장수"), $draft.readingPhotos, ReadingPlanner.photoChoices) { tr("\($0)", "\($0)장") }
             }
-            NavigationLink(tr("Pictures and light", "사진과 그림자 세부 설정")) { readingPictureSettings }
-            if draft.readingMode != .own, !(draft.readingMode == .explain && draft.readingDelay == ReadingPlanner.onRequest) { Toggle(tr("Hear me while reading", "읽는 중에 내 말 듣기"), isOn: $draft.readingHears) }
-            Toggle(tr("Read carefully", "정확한 모델로 읽기"), isOn: $draft.readingCareful)
-            Toggle(tr("Keep sound and notes", "소리와 노트 저장"), isOn: $draft.readingKeeps)
-            NavigationLink(tr("Listen again and notes", "다시 듣기와 노트")) { ReadingRecordsView(viewModel: viewModel) }
-        } header: {
-            HUDLabel(tr("Reading aide", "독서"))
-        } footer: {
-            Text(tr("“Read myself”: you read with your own eyes, the app photographs the open pages once and keeps quiet. Say a word or the beginning of a sentence and “what does it mean?”, and you get one short answer. Say “turned” after turning the page. “Explanations only”: you read, the glasses take pictures of the book every few minutes, and difficult words and sentences are explained. “Read all”: a few seconds after the start a picture is taken and the left page is read to you, with explanations in between, after the page or without. After every page you are asked: say “yes” to go on, “no” to end, “wait” or “read it again”. Meanwhile the iPhone's own microphone is on, also behind a locked screen; the glasses' microphone stays free for Meta. By voice: “start reading”, “read to me”, “stop reading”. The reading speed counts for the book and its explanations only. The pictures go to the Claude API; estimated cost an hour: explaining every 5 minutes about 0.4 dollars, reading aloud without a break about 0.5 to 0.8, with “Read carefully” off about a twentieth. Letters that are too small or blurred are left out, not guessed. Sound takes about 30 MB an hour.",
-                    "‘직접 읽기’는 눈으로 직접 읽는 방식이에요. 앱은 펼친 쪽을 한 번 찍어 기억하고 조용히 있어요. 막힌 말이나 문장 앞부분을 읽고 “무슨 뜻이야?”, “문장이 어색해”라고 하면 한두 문장으로 답해요. 쪽을 넘기면 “넘겼어”라고 해 주세요. 카메라를 아이폰으로 고르면 돋보기를 쓰고 읽다가 막힌 쪽만 찍으면 돼요. 끝낼 때는 막혔던 곳을 알려 드려요. ‘설명만’은 직접 읽으시는 동안 정한 간격으로 책을 찍어 어려운 단어와 문장을 설명해요. 카메라를 아이폰으로 고르면 촬영 버튼으로 직접 찍고, 소리는 연결한 이어폰으로 들려요. 찍고 나서 몇 분 뒤에 설명할지도 20분까지 정할 수 있고, 그동안에는 조용히 있어요. “3분 뒤에 설명해 줘”라고 말해도 돼요. ‘내가 원할 때’로 두면 아이폰 마이크로 듣고 있다가 “설명해 줘”라고 할 때만 펼친 쪽을 찍어 설명해요. ‘전체 읽기’는 시작하고 정한 시간 뒤에 찍어 왼쪽부터 모두 읽어 줘요. 어려운 말은 읽는 중간에 바로 설명하거나, 한 쪽을 다 읽고 “167쪽 아래에서 세 번째 줄”처럼 가까운 쪽에서 센 줄과 앞뒤 문장을 말하며 모아서 설명하거나, 설명하지 않게 고를 수 있어요. 한 쪽을 읽을 때마다 물어보니 “네”라고 하면 이어 가고, “아니”라고 하면 끝나요. “잠깐만”, “다시 읽어 줘”도 돼요. 읽어 주는 동안에는 화면이 잠겨도 아이폰 마이크가 켜져 있고, 안경 마이크는 메타가 쓸 수 있게 비워 둬요. 말로는 “독서시작”, “책 읽어 줘”, “독서종료”, “설명 수준 고1로 바꿔 줘”, “조금 천천히 읽어 줘”, “설명은 한 쪽 다 읽고 해 줘”라고 하면 돼요. 사진은 클로드 API로 보내요. 1시간 추정 요금은 ‘설명만’이 5분 간격일 때 약 0.4달러, 전체 읽기를 쉬지 않고 쓰면 약 0.5~0.8달러예요. ‘정확한 모델로 읽기’를 끄면 약 20분의 1이에요. 너무 작거나 흐린 글자는 추측하지 않고 빼요. 줄은 본문과 문단 사이 제목만 세고, 쪽 번호와 각주, 여백에 있는 제목은 세지 않아요. 인식률은 읽지 못한 곳이 얼마나 되는지로 어림한 값이에요. 잘못 읽은 글자는 앱이 알 수 없어서 들어 있지 않아요. 소리 파일은 1시간에 약 30MB예요."))
+            Toggle(tr("Read carefully (costs more)", "더 정확하게 읽기 (요금이 더 들어요)"), isOn: $draft.readingCareful)
         }
     }
 
     /// Everything about the pictures that may have to be tried out with the glasses
+    @ViewBuilder
     private var readingPictureSettings: some View {
-        Form {
             Section {
                 Picker(tr("Pictures", "사진 방식"), selection: $draft.readingPictures) {
                     ForEach(ReadingPictures.allCases) { Text(tr($0.english, $0.korean)).tag($0) }
@@ -465,18 +584,15 @@ struct SettingsView: View {
                     Button(tr("Try sharp pictures again", "선명한 사진 다시 시도하기")) { viewModel.forgetReadingCamera() }
                 }
             } footer: {
-                Text(tr("The sharp picture (3024×4032) shows small print far better but takes longer to arrive. Automatic: if it is not here in time, the small pictures are taken instead; after two such readings they are taken at once.",
+                FoldedNote(tr("The sharp picture (3024×4032) shows small print far better but takes longer to arrive. Automatic: if it is not here in time, the small pictures are taken instead; after two such readings they are taken at once.",
                         "선명한 사진(3024×4032)은 작은 글자가 훨씬 잘 보이지만 넘어오는 데 시간이 걸려요. ‘자동’은 정한 시간 안에 안 오면 작은 사진 여러 장을 찍어 함께 읽고, 두 번의 독서에서 이어서 안 오면 다음부터 바로 작은 사진을 찍어요."))
             }
             Section {
                 Toggle(tr("Take shadows off", "그림자 없애고 읽기"), isOn: $draft.readingEvensLight)
             } footer: {
-                Text(tr("Pictures of the book are not kept. The last one stays in memory until the reading ends.",
+                FoldedNote(tr("Pictures of the book are not kept. The last one stays in memory until the reading ends.",
                         "찍은 책 사진은 아이폰에도 구글 드라이브에도 저장하지 않아요. 독서를 하는 동안에만 잠깐 가지고 있다가, 독서가 끝나면 지워요."))
             }
-        }
-        .hudList()
-        .navigationTitle(tr("Pictures and light", "사진과 그림자"))
     }
 
     // MARK: - Cost guard
@@ -507,7 +623,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("YouTube", "유튜브"))
         } footer: {
-            Text(tr("Register a playlist once, then say \"play favourite instrumentals\".", "재생목록을 한 번 등록해 두면 “좋아하는 연주곡 틀어 줘”라고 말해서 재생해요."))
+            FoldedNote(tr("Register a playlist once, then say \"play favourite instrumentals\".", "재생목록을 한 번 등록해 두면 “좋아하는 연주곡 틀어 줘”라고 말해서 재생해요."))
         }
     }
 
@@ -544,7 +660,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Directions", "길 안내"))
         } footer: {
-            Text(tr("Without a key routes open in KakaoMap. With the key car routes open in KakaoNavi; say “with KakaoMap” for the other one. Enter the bundle ID above for the native app key at Kakao Developers.", "키가 없으면 길 안내는 카카오맵으로 열려요. 키를 넣으면 자동차 길 안내가 카카오내비로 열리고, “카카오맵으로”라고 말하면 카카오맵으로 열려요. 카카오 개발자 사이트의 [플랫폼 키] → [네이티브 앱 키]에 위 번들 ID를 등록해 주세요."))
+            FoldedNote(tr("Without a key routes open in KakaoMap. With the key car routes open in KakaoNavi; say “with KakaoMap” for the other one. Enter the bundle ID above for the native app key at Kakao Developers.", "키가 없으면 길 안내는 카카오맵으로 열려요. 키를 넣으면 자동차 길 안내가 카카오내비로 열리고, “카카오맵으로”라고 말하면 카카오맵으로 열려요. 카카오 개발자 사이트의 [플랫폼 키] → [네이티브 앱 키]에 위 번들 ID를 등록해 주세요."))
         }
     }
 
@@ -558,7 +674,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Home and work", "집·회사"))
         } footer: {
-            Text(tr("Say “take me home” or “to work” and the route opens.", "“집으로 가자”, “회사로 안내해 줘”라고 말하면 이 주소로 길 안내가 열려요."))
+            FoldedNote(tr("Say “take me home” or “to work” and the route opens.", "“집으로 가자”, “회사로 안내해 줘”라고 말하면 이 주소로 길 안내가 열려요."))
         }
     }
 
@@ -576,7 +692,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Memory", "기억"))
         } footer: {
-            Text(tr("\"Hey Claude, remember …\" – Claude keeps it, with or without the PC. Knowledge from your Claude chats comes in by pasting or directly through the Claude desktop app on the PC (\"Transfer what you know about me to the glasses\").", "“AI 클로드, … 기억해 줘”라고 말하면 Claude가 기억해요. Claude 앱에서 나눈 대화 내용은 붙여 넣어서 가져올 수 있어요."))
+            FoldedNote(tr("\"Hey Claude, remember …\" – Claude keeps it, with or without the PC. Knowledge from your Claude chats comes in by pasting or directly through the Claude desktop app on the PC (\"Transfer what you know about me to the glasses\").", "“AI 클로드, … 기억해 줘”라고 말하면 Claude가 기억해요. Claude 앱에서 나눈 대화 내용은 붙여 넣어서 가져올 수 있어요."))
         }
     }
 
@@ -608,7 +724,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("Expert modes", "전문 모드"))
         } footer: {
-            Text(tr("Modes give Claude expertise and an answer style. Active mode: \(modeManager.activeMode.title(korean: viewModel.usesKorean)). Swipe left to delete custom modes.", "모드는 Claude에게 전문 분야와 답변 방식을 정해 줘요. 현재 모드: \(modeManager.activeMode.title(korean: viewModel.usesKorean)). 직접 만든 모드는 왼쪽으로 밀어 삭제해요."))
+            FoldedNote(tr("Modes give Claude expertise and an answer style. Active mode: \(modeManager.activeMode.title(korean: viewModel.usesKorean)). Swipe left to delete custom modes.", "모드는 Claude에게 전문 분야와 답변 방식을 정해 줘요. 현재 모드: \(modeManager.activeMode.title(korean: viewModel.usesKorean)). 직접 만든 모드는 왼쪽으로 밀어 삭제해요."))
         }
     }
 
@@ -621,6 +737,13 @@ struct SettingsView: View {
             }
             .pickerStyle(.segmented)
 
+        } header: {
+            HUDLabel(tr("Camera", "사진 찍는 카메라"))
+        }
+    }
+
+    private var pictureSection: some View {
+        Section {
             LabeledContent(tr("Status", "상태"), value: viewModel.frameSourceStatus.label)
 
             VStack(alignment: .leading) {
@@ -632,15 +755,15 @@ struct SettingsView: View {
                 Slider(value: $draft.videoJPEGQuality, in: 0.3...1.0, step: 0.05)
             }
         } header: {
-            HUDLabel(tr("Camera", "카메라"))
+            HUDLabel(tr("Pictures for questions", "질문할 때 보내는 사진"))
         } footer: {
-            Text(tr("With every question the current image goes to Claude. Higher quality helps with reading text but uses more data.", "질문할 때마다 현재 영상이 Claude에 전달돼요. 화질이 높으면 글자를 읽기 좋지만 데이터를 더 써요."))
+            FoldedNote(tr("With every question the current image goes to Claude. Higher quality helps with reading text but uses more data.", "질문할 때마다 현재 영상이 Claude에 전달돼요. 화질이 높으면 글자를 읽기 좋지만 데이터를 더 써요."))
         }
     }
 
     // MARK: - Glasses
 
-    private var rayBanSection: some View {
+    private var glassesSection: some View {
         Section {
             HStack(spacing: 14) {
                 Image(systemName: "eyeglasses").font(.system(size: 22)).foregroundStyle(accent).hudGlow(accent)
@@ -655,8 +778,20 @@ struct SettingsView: View {
                     Label("\(battery) %", systemImage: batteryIcon(battery)).font(.caption)
                 }
             }
+            LabeledContent(tr("You hear me on", "지금 소리 나는 곳"), value: AudioSessionManager.shared.currentRouteLabel)
+            Button {
+                showRayBanInstructions = true
+            } label: {
+                Label(tr("Ray-Ban Meta Gen 2 guide", "안경 사용 안내"), systemImage: "book.closed.fill")
+            }
+        } header: {
+            HUDLabel(tr("Ray-Ban Meta", "안경"))
+        }
+    }
+
+    private var rayBanSection: some View {
+        Section {
             LabeledContent(tr("Registration", "등록"), value: rayBanManager.registrationLabel)
-            LabeledContent(tr("Microphone & voice", "마이크·음성"), value: AudioSessionManager.shared.currentRouteLabel)
             if let open = rayBanManager.hingesOpen {
                 LabeledContent(tr("Temples", "안경다리"), value: open ? tr("open", "펼침") : tr("closed", "접힘"))
             }
@@ -681,15 +816,10 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(Color.hudMuted)
                 }
             }
-            Button {
-                showRayBanInstructions = true
-            } label: {
-                Label(tr("Ray-Ban Meta Gen 2 guide", "Meta 안경 설정 안내"), systemImage: "book.closed.fill")
-            }
         } header: {
             HUDLabel(tr("Ray-Ban Meta", "Meta 안경"))
         } footer: {
-            Text(tr("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. With a car connected, the car comes first until you say “listen on the glasses”. For a speaker or earphones say “listen on Bluetooth”. A choice ends after an hour without use.", "한 번만 등록하면 돼요. 등록할 때 Meta AI 앱이 열려 확인을 받아요. 그 뒤로는 안경의 카메라·마이크·스피커를 먼저 쓰고, 아이폰은 보조로만 써요. 안경 카메라는 영상이 필요한 질문을 할 때만 켜져요. 차에 연결되면 처음에는 차로 들려요. “안경으로 듣기”라고 하면 안경으로, “블루투스로 듣기”라고 하면 스피커 같은 다른 블루투스 기기로 바뀌어요. 고른 곳은 1시간 동안 쓰지 않으면 풀려요."))
+            FoldedNote(tr("Register once: the Meta AI app opens for confirmation. After that the glasses always take priority – camera, microphone and speakers of the Ray-Ban Meta first, the iPhone only as a fallback. The glasses' camera only turns on for a photo when you ask something that needs an image. With a car connected, the car comes first until you say “listen on the glasses”. For a speaker or earphones say “listen on Bluetooth”. A choice ends after an hour without use.", "한 번만 등록하면 돼요. 등록할 때 Meta AI 앱이 열려 확인을 받아요. 그 뒤로는 안경의 카메라·마이크·스피커를 먼저 쓰고, 아이폰은 보조로만 써요. 안경 카메라는 영상이 필요한 질문을 할 때만 켜져요. 차에 연결되면 처음에는 차로 들려요. “안경으로 듣기”라고 하면 안경으로, “블루투스로 듣기”라고 하면 스피커 같은 다른 블루투스 기기로 바뀌어요. 고른 곳은 1시간 동안 쓰지 않으면 풀려요."))
         }
     }
 
@@ -766,17 +896,22 @@ struct SettingsView: View {
         }
     }
 
-    private var voiceSection: some View {
+    private var voiceMoreSection: some View {
         Section {
             Picker(viewModel.usesKorean ? "언어" : "Language", selection: $draft.speechLanguage) {
                 ForEach(ClaudeConfig.supportedLanguages, id: \.code) { Text($0.name).tag($0.code) }
             }
-            if viewModel.usesKorean { naturalVoiceRows }
             voicePickerRow
             VStack(alignment: .leading) {
                 LabeledContent(tr("Send after speech pause", "말을 멈춘 뒤 보내기까지"), value: String(format: "%.1f s", draft.speechPauseThreshold))
                 Slider(value: $draft.speechPauseThreshold, in: 0.5...4.0, step: 0.25)
             }
+        }
+    }
+
+    private var voiceSection: some View {
+        Section {
+            if viewModel.usesKorean { naturalVoiceRows }
             Picker(tr("Wait for your first word", "말씀을 기다리는 시간"), selection: $draft.listenWait) {
                 ForEach(ListeningWait.choices, id: \.self) { seconds in
                     Text(tr("\(Int(seconds)) seconds", "\(Int(seconds))초")).tag(seconds)
@@ -799,6 +934,19 @@ struct SettingsView: View {
             Toggle(viewModel.usesKorean ? "절전 모드 (깨울 때까지 마이크·카메라 끔)" : "Power save (mic & camera off until you wake it)",
                    isOn: Binding(get: { viewModel.config.powerSave }, set: { _ in viewModel.togglePowerSave() }))
 
+            NavigationLink(value: SettingsPage.soundMore) { Text(tr("More", "더 보기")) }
+        } header: {
+            HUDLabel(tr("Language & Voice", "언어·목소리"))
+        } footer: {
+            FoldedNote(tr("Two ways to call: Back Tap with the “\(draft.callNames.own)” shortcut, or Siri (“시리야, \(draft.callNames.own)”). Until then the app holds nothing – music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "부르는 방법은 두 가지예요. 뒷면 탭에 연결한 “\(draft.callNames.own)” 단축어, 또는 시리(“시리야, \(draft.callNames.own)”). 부를 때까지 앱은 안경을 전혀 잡지 않아서 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. ")
+                 + (draft.connectionMode == .channel
+                 ? tr("The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural.", "기본은 무료 아이폰 음성이에요. ElevenLabs 음성은 PC 대시보드에서 설정해요. iOS 설정 → 손쉬운 사용 → 음성 콘텐츠 → 음성에서 “프리미엄” 음성을 받으면 훨씬 자연스러워요.")
+                 : tr("Without an ElevenLabs key the free iPhone voice is used.", "ElevenLabs 키가 없으면 무료 아이폰 음성을 써요.")))
+        }
+    }
+
+    private var speechKeySection: some View {
+        Section {
             if draft.connectionMode != .channel {
                 LabeledContent(tr("ElevenLabs key", "ElevenLabs 키")) {
                     SecureField(tr("optional", "선택"), text: $draft.elevenLabsAPIKey)
@@ -813,12 +961,9 @@ struct SettingsView: View {
                 }
             }
         } header: {
-            HUDLabel(tr("Language & Voice", "언어·목소리"))
+            HUDLabel(tr("Another voice", "다른 목소리 서비스"))
         } footer: {
-            Text(tr("Two ways to call: Back Tap with the “\(draft.callNames.own)” shortcut, or Siri (“시리야, \(draft.callNames.own)”). Until then the app holds nothing – music, the touchpad and the Meta AI app work undisturbed; after the answer everything is handed back. ", "부르는 방법은 두 가지예요. 뒷면 탭에 연결한 “\(draft.callNames.own)” 단축어, 또는 시리(“시리야, \(draft.callNames.own)”). 부를 때까지 앱은 안경을 전혀 잡지 않아서 음악, 터치패드, Meta AI 앱이 방해받지 않고, 답변이 끝나면 모두 돌려줘요. ")
-                 + (draft.connectionMode == .channel
-                 ? tr("The default is the free iPhone voice. You set an ElevenLabs voice in the PC dashboard. Tip: under iOS Settings → Accessibility → Spoken Content → Voices, download a \"Premium\" voice – it sounds much more natural.", "기본은 무료 아이폰 음성이에요. ElevenLabs 음성은 PC 대시보드에서 설정해요. iOS 설정 → 손쉬운 사용 → 음성 콘텐츠 → 음성에서 “프리미엄” 음성을 받으면 훨씬 자연스러워요.")
-                 : tr("Without an ElevenLabs key the free iPhone voice is used.", "ElevenLabs 키가 없으면 무료 아이폰 음성을 써요.")))
+            FoldedNote(tr("Without an ElevenLabs key the free iPhone voice is used.", "없어도 돼요. 넣지 않으면 앱의 목소리와 무료 아이폰 음성을 써요."))
         }
     }
 
@@ -836,7 +981,7 @@ struct SettingsView: View {
         } header: {
             HUDLabel(tr("About Minja", "민자 정보"))
         } footer: {
-            Text(tr("Open source (MIT), fork of visionclaude. Unofficial project – not affiliated with Meta, Ray-Ban/EssilorLuxottica or Anthropic.", "오픈 소스(MIT)이며 visionclaude에서 갈라져 나온 비공식 프로젝트예요. Meta, Ray-Ban/EssilorLuxottica, Anthropic과 관계가 없어요."))
+            FoldedNote(tr("Open source (MIT), fork of visionclaude. Unofficial project – not affiliated with Meta, Ray-Ban/EssilorLuxottica or Anthropic.", "오픈 소스(MIT)이며 visionclaude에서 갈라져 나온 비공식 프로젝트예요. Meta, Ray-Ban/EssilorLuxottica, Anthropic과 관계가 없어요."))
         }
     }
 
@@ -939,7 +1084,7 @@ struct AddCustomModeView: View {
                     } header: {
                         HUDLabel(tr("Instructions for Claude", "Claude에게 줄 지시"))
                     } footer: {
-                        Text(tr("Describe the field of expertise and answer style, e.g. \"You are a chef. Identify ingredients and suggest quick dishes.\"", "전문 분야와 답변 방식을 적어 주세요. 예: “너는 요리사야. 재료를 알아보고 빠르게 만들 수 있는 요리를 제안해 줘.”"))
+                        FoldedNote(tr("Describe the field of expertise and answer style, e.g. \"You are a chef. Identify ingredients and suggest quick dishes.\"", "전문 분야와 답변 방식을 적어 주세요. 예: “너는 요리사야. 재료를 알아보고 빠르게 만들 수 있는 요리를 제안해 줘.”"))
                     }
                     Section {
                         TextField(tr("What is this?, How do I cook this?", "이게 뭐야?, 이건 어떻게 요리해?"), text: $quickActionsText)

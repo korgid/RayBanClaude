@@ -112,6 +112,8 @@ struct ClaudeConfig: Codable, Equatable {
     /// What is explained, and whether each page ends with what the author says on it
     var readingFields: Set<ReadingField> = Set(ReadingField.allCases)
     var readingGist: Bool = true
+    /// "어떤 뜻일 것 같으세요?" before an explanation
+    var readingGuess: ReadingGuess = .off
     /// Reading aloud: when the explanations come
     var readingNotes: ReadingNotes = .between
     var readingStyle: ReadingStyle {
@@ -203,7 +205,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingPlaceRest, readingNoteSpeed, readingFields, readingGist
+        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingPlaceRest, readingNoteSpeed, readingFields, readingGist, readingGuess
         case ownName, formerTalkShortcut, formerOwnName
     }
 
@@ -405,6 +407,7 @@ extension ClaudeConfig {
         readingPlaceRest = (try? c.decodeIfPresent(ReadingPlaceRest.self, forKey: .readingPlaceRest)) ?? defaults.readingPlaceRest
         readingNoteSpeed = (try? c.decodeIfPresent(ReadingNoteSpeed.self, forKey: .readingNoteSpeed)) ?? defaults.readingNoteSpeed
         readingFields = (try? c.decodeIfPresent(Set<ReadingField>.self, forKey: .readingFields)) ?? defaults.readingFields
+        readingGuess = (try? c.decodeIfPresent(ReadingGuess.self, forKey: .readingGuess)) ?? defaults.readingGuess
         readingGist = (try? c.decodeIfPresent(Bool.self, forKey: .readingGist)) ?? defaults.readingGist
         readingGap = (try? c.decodeIfPresent(ReadingGap.self, forKey: .readingGap)) ?? defaults.readingGap
         readingNotes = (try? c.decodeIfPresent(ReadingNotes.self, forKey: .readingNotes)) ?? defaults.readingNotes

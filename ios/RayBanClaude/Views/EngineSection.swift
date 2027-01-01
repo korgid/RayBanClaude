@@ -46,7 +46,7 @@ struct EngineSection: View {
         } header: {
             HUDLabel(tr("Models on the iPhone", "아이폰에 받아 둔 엔진"))
         } footer: {
-            Text(viewModel.engineStatus?.line ?? tr("Fetched once and kept, also when a new version is installed over this one. Deleting the app deletes them, too.",
+            FoldedNote(viewModel.engineStatus?.line ?? tr("Fetched once and kept, also when a new version is installed over this one. Deleting the app deletes them, too.",
                                                     "한 번 받아 두면 새 버전을 덮어서 설치해도 그대로 남아요. 앱을 지우면 함께 지워져요."))
         }
     }

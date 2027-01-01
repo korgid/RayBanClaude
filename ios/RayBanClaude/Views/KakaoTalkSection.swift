@@ -25,8 +25,8 @@ struct KakaoTalkSection: View {
         } header: {
             HUDLabel(tr("KakaoTalk", "카카오톡"))
         } footer: {
-            Text(tr("Log in once, then say “send this to KakaoTalk”. Messages only go to your own chat, and only when you say so. Uses the native app key above. At Kakao Developers, Kakao Login and the consent item 카카오톡 메시지 전송 have to be on.",
-                    "한 번 로그인해 두면 “이거 카톡으로 보내 줘”라고 말해서 보내요. 나와의 채팅으로만, 말씀하실 때만 보내요. 위에 넣은 네이티브 앱 키를 함께 써요. 카카오 개발자 사이트에서 카카오 로그인과 동의항목 ‘카카오톡 메시지 전송’을 켜 두어야 해요."))
+            FoldedNote(tr("Log in once, then say “send this to KakaoTalk”. Messages only go to your own chat, and only when you say so. Uses the Kakao key under Advanced. At Kakao Developers, Kakao Login and the consent item 카카오톡 메시지 전송 have to be on.",
+                    "한 번 로그인해 두면 “이거 카톡으로 보내 줘”라고 말해서 보내요. 나와의 채팅으로만, 말씀하실 때만 보내요. 고급 설정의 카카오 키를 함께 써요. 카카오 개발자 사이트에서 카카오 로그인과 동의항목 ‘카카오톡 메시지 전송’을 켜 두어야 해요."))
         }
     }
 

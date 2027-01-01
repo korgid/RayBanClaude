@@ -154,9 +154,13 @@ check(Set(ReadingLevel.allCases.map { ReadingPlanner.instructions(level: $0) }).
 check(["elementary", "middle", "high", "adult"].allSatisfy { ReadingLevel(rawValue: $0) != nil }, "levels stored before are still known")
 
 check(ReadingLevel.allCases.count == 16 && ReadingLevel.allCases.suffix(5) == [.classics, .humanities, .graduate, .researcher, .critic], "five levels above the well-read adult")
-check(ReadingLevel.allCases.filter { $0.depth != nil }.allSatisfy { ReadingPlanner.aloudInstructions(level: $0).contains("unless you are certain of it") && $0.wordReader == ReadingLevel.wellRead.reader },
+check(ReadingLevel.allCases.filter { $0.depth != nil }.allSatisfy { ReadingPlanner.aloudInstructions(level: $0).contains("unless you are certain of it") && $0.wordReader.contains("Korean") },
       "the high levels invent nothing and do not pass over difficult words")
-check(!ReadingPlanner.aloudInstructions(level: .wellRead).contains("unless you are certain of it"), "the levels before are unchanged")
+// Everything two or three steps deeper than the name (user, 2027-01-01), the difficult words still by the name
+check(ReadingLevel.middle1.reader.contains("high school pupil in the first year") && ReadingLevel.middle1.wordReader.contains("middle school pupil in the first year")
+      && ReadingPlanner.aloudInstructions(level: .middle1).contains(ReadingLevel.middle1.wordReader), "explained deeper, no difficult word less")
+check(Set(ReadingLevel.allCases.map(\.reader)).count == 16 && Set(ReadingLevel.allCases.compactMap(\.depth)).count == 14 && ReadingLevel.elementary.depth == nil
+      && ReadingLevel.critic.wordReader == ReadingLevel.wellRead.wordReader, "sixteen different levels")
 
 print("Another level in the middle of a page")
 let waiting: [ReadingPiece] = [.nextPage, .text(first), .note(lamp, opens: true), .text(next), .note(daily, opens: true)]

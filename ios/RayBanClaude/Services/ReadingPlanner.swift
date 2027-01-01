@@ -60,7 +60,31 @@ enum ReadingLevel: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// For whom it is explained: two or three steps above the name (user, 2027-01-01: "전체적으로 2,3단계는 올려야 할 것 같아").
+    /// Which words count as difficult still goes by the name (`wordReader`), so none of them is lost
     var reader: String {
+        switch self {
+        case .elementaryLower: return "a Korean middle school pupil in the first year (about 12 years old, just out of elementary school)"
+        case .elementary: return "a Korean middle school pupil in the third year (about 14 years old, knows common Sino-Korean words)"
+        case .middle1: return "a Korean high school pupil in the first year (about 15 years old)"
+        case .middle: return "a Korean high school pupil in the second year (about 16 years old, used to non-fiction and literature from school)"
+        case .middle3: return "a Korean high school pupil in the third year (about 17 years old, prepared for the reading part of the university entrance exam)"
+        case .high1: return "a Korean university student outside their own subject"
+        case .high: return "an educated Korean adult without special knowledge of the book's field"
+        case .high3: return "a Korean adult who reads a lot and is bored by what the sentence says anyway"
+        case .university: return "a Korean adult who reads the classics and likes to see how they speak to each other and to their time"
+        case .adult: return "a Korean graduate of the humanities, at home with concepts and arguments"
+        case .wellRead: return "a Korean graduate student who reads this book for a seminar and has to defend a reading of it"
+        case .classics: return "a Korean scholar of the field who reads this book closely"
+        case .humanities: return "a Korean critic who weighs the book and will write about it"
+        case .graduate: return "a Korean scholar who has worked on this author for years and looks for what holds the whole book together or pulls it apart"
+        case .researcher: return "a Korean scholar who studies how a text is made and persuades, sentence by sentence"
+        case .critic: return "a Korean thinker who argues with the author as an equal and wants to arrive at a judgement of their own"
+        }
+    }
+
+    /// What the name of the level stands for
+    private var namedReader: String {
         switch self {
         case .elementaryLower: return "a Korean elementary school pupil in the lower years (about 8 years old, everyday words only)"
         case .elementary: return "a Korean elementary school pupil in the upper years (about 11 years old)"
@@ -83,21 +107,42 @@ enum ReadingLevel: String, Codable, CaseIterable, Identifiable {
 
     /// Whose words count as difficult. The five highest levels ask for deeper explanations, not for fewer: an old or Sino-Korean
     /// word is never passed over (user, 2027-01-01)
-    var wordReader: String { depth == nil ? reader : Self.wellRead.reader }
+    var wordReader: String {
+        switch self {
+        case .classics, .humanities, .graduate, .researcher, .critic: return Self.wellRead.namedReader
+        case .elementaryLower, .elementary, .middle1, .middle, .middle3, .high1, .high, .high3, .university, .adult, .wellRead: return namedReader
+        }
+    }
 
-    /// What an S and a K line are about at the five highest levels; nil = as written for everybody
+    /// What an S and a K line are about; nil = as written for everybody
     var depth: String? {
         switch self {
-        case .classics: return "the time and the situation the sentence answers to, and a well-known classic that says the same or the opposite"
-        case .humanities: return "the key concept behind the sentence and its place in the argument: premise, step, example or conclusion, and what silently has to be granted for it"
-        case .graduate: return "a place that can be read in more than one way: name two readings and the words on these pages that speak for each"
-        case .researcher: return "a term whose choice in translation carries the meaning, or a question that is known to be debated about this passage: what hangs on it for the argument"
-        case .critic: return "a weak spot: a step that does not follow, a case that is left out, the strongest objection and how the author could answer it, or what the claim would mean today"
-        case .elementaryLower, .elementary, .middle1, .middle, .middle3, .high1, .high, .high3, .university, .adult, .wellRead: return nil
+        case .middle1: return "a link the author leaves out: why the one follows from the other, in the step the reader has to add"
+        case .middle: return "what the author quietly assumes here without saying it, or what follows when the sentence is taken seriously"
+        case .middle3: return "how this sentence limits, sharpens or turns what was said before, and why the author does not leave it at the simple claim"
+        case .high1: return "what kind of step this is (claim, reason, example, objection, limit) and whether the example really carries the claim"
+        case .high: return "two things the author weighs against each other here, which one he puts first, and the reason that stands behind it without being said"
+        case .high3: return "a conclusion the text allows but does not draw itself, with the words that bear it, and how far it goes"
+        case .university: return "the time and the situation the sentence answers to, and a well-known classic that says the same or the opposite"
+        case .adult: return "the key concept behind the sentence and its place in the argument: premise, step, example or conclusion, and what silently has to be granted for it"
+        case .wellRead: return "a place that can be read in more than one way: name two readings and the words on these pages that speak for each"
+        case .classics: return "a term whose choice in translation carries the meaning, or a question that is known to be debated about this passage: what hangs on it for the argument"
+        case .humanities: return "a weak spot: a step that does not follow, a case that is left out, the strongest objection and how the author could answer it, or what the claim would mean today"
+        case .graduate: return "the book as a whole: which other claim of the same author this passage needs, sharpens or contradicts, and how the tension could be resolved or why it cannot"
+        case .researcher: return "how the passage persuades: what kind of evidence the example is, what was selected or left out to make it fit, where a word of value slips in as if it were a fact, and to whom it is really addressed"
+        case .critic: return "the question behind the passage, which is older than the book: the author's answer and the strongest rival answer side by side, what would have to be true for each, and where you would draw the line and why"
+        case .elementaryLower, .elementary: return nil
         }
     }
     /// Letters of one explanation
-    var longestNote: Int { depth == nil ? 130 : 190 }
+    var longestNote: Int {
+        switch self {
+        case .graduate, .researcher, .critic: return 230
+        case .university, .adult, .wellRead, .classics, .humanities: return 190
+        case .high1, .high, .high3: return 150
+        case .elementaryLower, .elementary, .middle1, .middle, .middle3: return 130
+        }
+    }
 
     /// As they are said, without spaces
     fileprivate static let spoken: [(words: String, level: ReadingLevel)] = [
@@ -564,7 +609,7 @@ enum ReadingPlanner {
     static func isExactCommand(_ text: String) -> Bool {
         asksToExplain(text, silent: false) || delay(askedBy: text) != nil || asksToGoOn(text) || asksToPhotograph(text) || asksToCollect(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil || noteSpeed(askedBy: text, reading: true) != nil
             || gap(askedBy: text, reading: true) != nil || style(askedBy: text, reading: true) != nil || level(askedBy: text) != nil
-            || wait(askedBy: text, reading: true) != nil
+            || wait(askedBy: text, reading: true) != nil || ReadingGuess.wanted(by: text) != nil
     }
 
     static func isUnclear(_ text: String) -> Bool { compact(text).count < unclearLetters }
@@ -843,7 +888,7 @@ enum ReadingPlanner {
     /// with Chinese characters, and "기준을 완전히 갈아엎지는 마")
     private static func difficultWords(_ level: ReadingLevel) -> String {
         "\n" + """
-        - In addition to these 2 or 3, no difficult word is passed over: a W line also for every word that this reader may well not know for certain (\(level.wordReader)), above all \
+        - In addition to these 2 or 3, no difficult word is passed over: a W line also for every word that the listener may well not know for certain (for words, and only for words, think of \(level.wordReader)), above all \
         one printed with Chinese characters, an uncommon word of Chinese origin (such as 간언 or 혜안), a four-character idiom, an old word. \
         Not the everyday ones, no names; up to 4 more a page, the hardest when there are more, none when there is none. Here the plain meaning comes first, in one short \
         sentence, with the meaning of its syllables in Korean letters when you are certain of it, and then what the word does here: \

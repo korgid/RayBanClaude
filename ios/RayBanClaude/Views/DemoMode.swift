@@ -7,6 +7,16 @@ enum DemoMode {
 
     static var isActive: Bool { arguments.contains("-demo") }
     static var showSettings: Bool { isActive && arguments.contains("-demoSettings") }
+    /// The page of the settings that is opened, e.g. `-demoSettings -demoSettingsPage reading`
+    static var settingsPath: [SettingsPage] {
+        guard showSettings, let at = arguments.firstIndex(of: "-demoSettingsPage"), arguments.indices.contains(at + 1) else { return [] }
+        return arguments[at + 1].split(separator: ",").compactMap { SettingsPage(rawValue: String($0)) }
+    }
+    /// Unfolded in the list of the settings, e.g. `-demoSettingsOpen reading`
+    static var settingsOpen: SettingsPage? {
+        guard showSettings, let at = arguments.firstIndex(of: "-demoSettingsOpen"), arguments.indices.contains(at + 1) else { return nil }
+        return SettingsPage(rawValue: arguments[at + 1])
+    }
     static var showConfirmation: Bool { isActive && arguments.contains("-demoConfirm") }
     /// First screen without a conversation
     static var showEmpty: Bool { isActive && arguments.contains("-demoEmpty") }

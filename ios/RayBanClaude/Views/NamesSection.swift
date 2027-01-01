@@ -26,7 +26,7 @@ struct NamesSection: View {
         } header: {
             HUDLabel(tr("Names", "부르는 이름"))
         } footer: {
-            Text(tr("This app follows a new name at once. Siri listens for the name of the shortcut: open the shortcut with the button, tap its name at the top, choose Rename and paste – the new name is copied already.",
+            FoldedNote(tr("This app follows a new name at once. Siri listens for the name of the shortcut: open the shortcut with the button, tap its name at the top, choose Rename and paste – the new name is copied already.",
                     "우리 앱은 새 이름을 바로 알아들어요. 시리는 단축어 이름을 듣기 때문에 단축어 이름도 한 번 바꿔야 해요. 위 버튼으로 단축어를 열고, 맨 위 이름을 눌러 “이름 변경”을 고른 뒤 붙여넣으세요. 새 이름은 미리 복사해 둬요."))
         }
         .onAppear {

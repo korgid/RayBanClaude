@@ -27,7 +27,7 @@ struct InboxSection: View {
         } header: {
             HUDLabel(tr("Saved through Claude", "클로드에서 저장한 주소"))
         } footer: {
-            Text(tr("Tell the Claude app “save this address to the reminders list \(InboxPlanner.listTitle)”, then say here “take me to …”. Delete the reminder and it is forgotten.",
+            FoldedNote(tr("Tell the Claude app “save this address to the reminders list \(InboxPlanner.listTitle)”, then say here “take me to …”. Delete the reminder and it is forgotten.",
                     "클로드에게 “○○ 주소를 미리 알림 \(InboxPlanner.listTitle) 목록에 저장해 줘”라고 말하면, 여기서 “○○로 안내해 줘”로 길 안내가 열려요. 미리 알림에서 지우면 이 앱도 잊어요."))
         }
     }

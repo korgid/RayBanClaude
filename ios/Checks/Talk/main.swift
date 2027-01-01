@@ -82,6 +82,23 @@ check(ReadingWish.level.command(value: "우주인") == nil && ReadingWish.level.
 check(ReadingWish.explainDelay.command(value: "5").flatMap(ReadingPlanner.delay) == 5 && ReadingWish.explainDelay.command().flatMap(ReadingPlanner.delay) == ReadingPlanner.onRequest
       && ReadingWish.pictureWait.command(value: "5초").flatMap { ReadingPlanner.wait(askedBy: $0, reading: true) } == .seconds(5), "minutes and seconds")
 check(ReadingPlanner.asksToStart(ReadingWish.start.command()!) && ReadingPlanner.asksToResume(ReadingWish.resumeBook.command()!) && ReadingPlanner.asksToShowPicture(ReadingWish.showPicture.command()!) && ReadingPlanner.saysCollected(ReadingWish.pagesDone.command()!), "and the rest")
+
+print("What do you think it means?")
+do {
+    let sentence = ReadingNote(kind: .sentence, term: "그 결과 그들은", explanation: "원인을 신하에게서 찾는 문장이에요."), word = ReadingNote(kind: .word, term: "혜안", explanation: "꿰뚫어 보는 눈이에요.")
+    let all = Set(ReadingField.allCases)
+    check(!ReadingGuess.off.asks(about: sentence, asked: 0, fields: all) && ReadingGuess.once.asks(about: sentence, asked: 0, fields: all) && !ReadingGuess.once.asks(about: sentence, asked: 1, fields: all)
+          && ReadingGuess.twice.asks(about: word, asked: 1, fields: all) && !ReadingGuess.once.asks(about: word, asked: 0, fields: all) && ReadingGuess.once.asks(about: word, asked: 0, fields: [.vocabulary]), "as often as chosen")
+    check(ReadingGuess.question(word, placed: true, first: false) == "어떤 뜻일 것 같으세요?" && ReadingGuess.question(sentence, placed: false, first: true).contains("그 결과 그들은"), "the question names the place when nobody has")
+    for text in ["몰라", "잘 모르겠어", "글쎄요", "그냥 설명해 줘", "패스", "음 모르겠는데요", "바로 알려 줘", "무슨 뜻이야"] { check(ReadingGuess.heard(text) == .explain, "explain: \(text)") }
+    for text in ["백성은 몰라도 된다는 뜻 같아", "운이 중요하다는 뜻인가", "신하를 잘 뽑으라는 말", "천천히 다가가라는 뜻 같아요", "전쟁을 그만두라는 얘기"] { check(ReadingGuess.heard(text) == .guess(text), "guess: \(text) \(ReadingGuess.heard(text))") }
+    for text in ["독서종료", "조금 천천히 읽어 줘", "묻지 말고 바로 설명해 줘"] { check(ReadingGuess.heard(text) == .command, "command: \(text)") }
+    for text in ["설명 전에 먼저 물어봐 줘", "설명하기 전에 내 생각 먼저 물어봐 줘", "내 생각 먼저 물어봐 줘"] { check(ReadingGuess.wanted(by: text) == true, "on: \(text)") }
+    for text in ["먼저 묻지 마", "묻지 말고 바로 설명해 줘", "이제 내 생각 묻지 말아 줘"] { check(ReadingGuess.wanted(by: text) == false, "off: \(text)") }
+    for text in ["설명해 줘", "이 사람은 왜 먼저 물어봤어", "친구한테 물어봐 줘", "그가 뜻을 물어봤어"] { check(ReadingGuess.wanted(by: text) == nil, "neither: \(text)") }
+    check(ReadingGuess.isIn("그 결과 그들은 운이 중요하다는 뜻이야?") && !ReadingGuess.isIn("그 결과 그들은 무슨 뜻이야") && !ReadingGuess.isIn("혜안이 뭐야"), "a guess in the question itself")
+    check(ReadingGuess.reply("R|그렇게 볼 수 있어요.") == .said("그렇게 볼 수 있어요.") && ReadingGuess.reply("OTHER") == .other && ReadingGuess.reply("음") == .none && ReadingGuess.reply("R|") == .none, "the answer")
+}
 let styles: [(ReadingWish, ReadingStyle)] = [(.readAndExplain, .aloudBetween), (.explainAfterPage, .aloudAfterPage), (.readOnly, .aloudOnly), (.explainOnly, .explain), (.readMyself, .own)]
 check(styles.allSatisfy { ReadingPlanner.style(askedBy: $0.0.command()!, reading: true) == $0.1 }, "the five ways: \(styles.map { ReadingPlanner.style(askedBy: $0.0.command()!, reading: true)?.rawValue ?? "-" })")
 

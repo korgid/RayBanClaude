@@ -8,6 +8,13 @@ import UIKit
 /// after a few questions a fresh history begins with a short summary.
 @MainActor
 final class DirectClaudeClient {
+    /// Expired or deleted: the settings show a line above everything else until an answer comes again
+    static var keyWasRefused: Bool {
+        get { UserDefaults.standard.bool(forKey: keyRefusedKey) }
+        set { if newValue != keyWasRefused { UserDefaults.standard.set(newValue, forKey: keyRefusedKey) } }
+    }
+    private static let keyRefusedKey = "RayBanClaudeKeyRefused"
+
     struct ToolOutput {
         let text: String
         var imageJPEG: Data?
@@ -351,6 +358,7 @@ final class DirectClaudeClient {
         } catch {
             throw DirectError.offline
         }
+        DirectClaudeClient.keyWasRefused = false
         guard let message = assembler.finish() else { throw DirectError.badResponse(status) }
         if assembler.lossy, aside == nil { streamLossy = true }
         return message
@@ -1076,7 +1084,9 @@ enum DirectError: LocalizedError {
 
     static func from(status: Int) -> DirectError {
         switch status {
-        case 401, 403: return .invalidKey
+        case 401, 403:
+            DirectClaudeClient.keyWasRefused = true
+            return .invalidKey
         case 429: return .rateLimited
         case 500...599: return .overloaded
         default: return .badResponse(status)

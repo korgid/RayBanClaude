@@ -183,10 +183,65 @@ do {
     check(MendFirst.question(ReadingNote(kind: .correction, term: "군주는", explanation: "", printed: "군주는 백성이 사랑받는다.", corrected: ""), placed: true).hasPrefix("책에는 “군주는 백성이 사랑받는다.”"), "the broken sentence is named")
 }
 
+print("The listening is to end (user, 2027-01-02)")
+for text in ["듣기 종료", "듣기 종료해 줘", "그만 들어", "이제 그만 들어도 돼", "마이크 꺼 줘", "듣기 끝", "듣기 종류", "민자야, 듣기 종료", "독서 종료"] {
+    for outLoud in [false, true] {
+        if case .command(let words)? = heard(text, outLoud: outLoud, close: false) { check(ReadingWish.asksToStopHearing(words) || ReadingPlanner.asksToStop(words), text) } else { check(false, text) }
+    }
+}
+for text in ["듣기 시작", "그만 들었다", "듣기 싫은 말", "그 말을 그만 들어야 했다", "다시 듣기", "마이크가 뭐야"] { check(!ReadingWish.asksToStopHearing(text), "goes on: \(text)") }
+
+print("Every stage of a reading on every device")
+do {
+    /// As in the app: the device decides with the stage whether the name is needed
+    func outcome(_ text: String, _ stage: ReadingEar.Stage, onEars: Bool, quietFor: TimeInterval) -> ReadingTalk.Wish? {
+        let ear = ReadingEar(stage: stage, isOnEars: onEars, quietFor: quietFor)
+        var talk = ReadingTalk()
+        return talk.heard(text, at: start, own: book, outLoud: ear.needsName, close: ear.takesQuestions, names: CallNames(), isCommand: ReadingPlanner.isCommand)
+    }
+    let devices: [(String, Bool)] = [
+        ("earphones, music sound", ListeningPlanner.isOnEars(.musicLink, name: "Galaxy Buds2", isGlasses: false)),
+        ("earphones of unknown name", ListeningPlanner.isOnEars(.musicLink, name: "A3 Air", isGlasses: false)),
+        ("earphones with a cable", ListeningPlanner.isOnEars(.cable, name: "Headphones", isGlasses: false)),
+        ("glasses, music sound", ListeningPlanner.isOnEars(.musicLink, name: "My Glasses", isGlasses: true)),
+        ("glasses, voice link", ListeningPlanner.isOnEars(.voiceLink, name: "My Glasses", isGlasses: true)),
+        ("iPhone", ListeningPlanner.isOnEars(.iPhone, name: "Speaker", isGlasses: false)),
+        ("speaker", ListeningPlanner.isOnEars(.musicLink, name: "JBL Flip", isGlasses: false)),
+        ("car", ListeningPlanner.isOnEars(.musicLink, name: "KIA MOTORS", isGlasses: false)),
+    ]
+    check(devices.map(\.1) == [true, true, true, true, true, false, false, false], "what is on the ears")
+    let always = ["듣기 종료", "그만 들어", "독서 종료", "멈춰", "민자야", "민자야, 독서 종료", "민자야, 이 문장 무슨 뜻이야", "잠깐만"]
+    let commands = ["다시 읽어 줘", "계속 읽어 줘", "설명해 줘", "조금 천천히 읽어 줘", "페이지 분석해 줘", "사진 다시 찍어 줄래", "책장 방금 넘겼어"]
+    let questions = ["이 문장 무슨 뜻이야", "주저가 뭐야", "쉽게 설명해 줘"]
+    for (device, onEars) in devices {
+        for stage in ReadingEar.Stage.allCases {
+            let quiet: TimeInterval = stage == .speaking ? 0 : 20
+            let free = onEars || stage != .speaking
+            let dead = always.filter { outcome($0, stage, onEars: onEars, quietFor: quiet) == nil } + (commands + questions).filter { (outcome($0, stage, onEars: onEars, quietFor: quiet) != nil) != free }
+            check(dead.isEmpty, "\(device), \(stage)\(dead.isEmpty ? "" : ": " + dead.joined(separator: ", "))")
+        }
+        // The user's own case: the page is over, nobody has spoken for a while, and then a word
+        for quiet in [10.0, 60, 240, 3000] {
+            let dead = (always + commands).filter { outcome($0, .waiting, onEars: onEars, quietFor: quiet) == nil } + questions.filter { (outcome($0, .waiting, onEars: onEars, quietFor: quiet) != nil) != (quiet < 300) }
+            check(dead.isEmpty, "\(device), page over for \(Int(quiet)) s\(dead.isEmpty ? "" : ": " + dead.joined(separator: ", "))")
+        }
+    }
+    check(outcome("인간은 두려움을 불러일으키는 자보다", .waiting, onEars: false, quietFor: 2) == nil, "the end of the book out of the loudspeaker is nobody's word")
+}
+
+print("Heard, and nothing understood: that is shown")
+func missed(_ text: String, outLoud: Bool = false) -> String? {
+    var talk = ReadingTalk()
+    _ = talk.heard(text, at: start, own: book, outLoud: outLoud, close: false, names: CallNames(), isCommand: ReadingPlanner.isCommand)
+    return talk.missed
+}
+check(missed("저녁 언제 먹어") == "저녁 언제 먹어" && missed("조금 이따 하자") != nil, "the words are kept for the screen")
+check(missed("독서종료") == nil && missed("네") == nil && missed("사랑을 베푸는 자를 해칠 때에", outLoud: true) == nil, "not what was done, a single sound or the book itself")
+
 print("What the line on top says about the microphone")
-let signs: [Hearing] = [.off, .starting, .command, .meeting, .translation, .resting, .reading(needsName: true), .reading(needsName: false), .wakeWord]
+let signs: [Hearing] = [.off, .starting, .command, .meeting, .translation, .resting, .reading(needsName: true), .reading(needsName: false), .wakeWord, .answersOnly, .deaf]
 check(Hearing.off.korean(name: "민자") == "지금은 안 들어요 · 눌러서 말하기", "switched off: said so, and what a tap does")
-check(signs.filter { !$0.isOn } == [.off, .starting, .resting], "on only when sound arrives")
+check(signs.filter { !$0.isOn } == [.off, .starting, .resting, .answersOnly, .deaf], "on only when sound arrives")
 check(signs.allSatisfy { $0.korean(name: "민자").contains("듣고 있어요") == ($0.isOn && $0 != .wakeWord) }, "never claims to listen with the microphone off")
 check(Hearing.reading(needsName: true).korean(name: "민자").contains("민자"), "through a loudspeaker the name comes first")
 

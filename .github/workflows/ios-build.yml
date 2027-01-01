@@ -175,7 +175,7 @@ jobs:
       - name: Checks for talking into a reading
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/ReadingTalk.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift Checks/Talk/main.swift -o "$RUNNER_TEMP/talk-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/ListeningPlace.swift RayBanClaude/Services/ReadingTalk.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift Checks/Talk/main.swift -o "$RUNNER_TEMP/talk-checks"
           "$RUNNER_TEMP/talk-checks"
 
       - name: Checks for reading oneself

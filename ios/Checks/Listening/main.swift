@@ -199,5 +199,13 @@ do {
     check(call.step(callInProgress: false, now: at(3)) == .release, "an answered call stays the end")
 }
 
+do {
+    print("Music sound during a reading: on the ears or out loud")
+    for name in ["AirPods Pro", "Galaxy Buds2", "QCY T13", "WF-1000XM5", "LG-TONE", "Air Pro 3"] { check(ListeningPlanner.isOnEars(name: name, isGlasses: false, isLoud: false), name) }
+    check(ListeningPlanner.isOnEars(name: "My Shades", isGlasses: true, isLoud: false), "the glasses, whatever they are called")
+    for name in ["JBL Flip 6", "KIA MOTORS", "Hyundai", "My Car", "거실 스피커"] { check(!ListeningPlanner.isOnEars(name: name, isGlasses: false, isLoud: false), name) }
+    check(!ListeningPlanner.isOnEars(name: "K5", isGlasses: false, isLoud: true), "an unknown name through which the app has heard itself")
+}
+
 print(failures == 0 ? "All listening checks passed" : "\(failures) listening checks FAILED")
 exit(failures == 0 ? 0 : 1)

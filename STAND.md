@@ -331,6 +331,15 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - The line on top said "준비됨 · 부르면 들어요" with the microphone off. Now it follows the recording itself (`Hearing` in `ReadingTalk.swift`, `SpeechManager.hearing`, looked at twice a second): "지금은 안 들어요 · 눌러서 말하기", and a tap on it starts listening. During a reading it says whether the name has to come first. Add new states there, never a fixed text.
 - Checks: `ios/Checks/Reading`, `ios/Checks/Talk`. Not tested on the iPhone.
 
+## Spoken to and nothing happened (branch `claude/reading-aide`, 2027-01-02 from 00:49, user with 202701020012: "마이크는 켜져 있는 표시인데 … 말해고 안들어")
+- **Cause:** during a reading Bluetooth earphones and glasses play music sound (A2DP). `soundIsOnEars` knew only the voice link, so they counted as a loudspeaker, where every word needs "민자야" first. With the iPhone as camera nothing else listens between two pages (with the glasses' camera the question after the page does). "듣기 종료" was no command either.
+- **Now:** `ListeningPlanner.isOnEars` names every kind of output; an unknown Bluetooth name counts as earphones until the microphone has heard the app itself through it twice (`heardItself`). `ReadingEar` (in `ReadingTalk.swift`) decides per stage whether the name is needed and whether a question counts; nothing said = no name needed, also with a loudspeaker. `ios/Checks/Talk` goes through every stage on every device with the real phrases: add new stages and devices there.
+- "듣기 종료", "그만 들어", "마이크 꺼 줘" end the reading and the microphone (`ReadingWish.asksToStopHearing`), outside a reading the conversation.
+- Heard and not understood: shown for six seconds (`TalkSign.missed`), with a soft tone while the app waits.
+- The microphone is on and no sound arrives (no buffers for 4 s, or only zeros for 8 s): switched on again up to three times, then said (`watchMicrophone`, `checkReader`).
+- A page read to its end shows the play button (`readingIsOver`); pressed it goes to the right page or reads the page again.
+- Only on the iPhone: how earphones and glasses are named there, whether iOS delivers sound after a visit to another app, recognition of real speech.
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

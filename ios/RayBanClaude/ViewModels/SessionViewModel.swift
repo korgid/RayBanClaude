@@ -1388,7 +1388,7 @@ final class SessionViewModel: ObservableObject {
                 self.transcript.append(TranscriptMessage(role: .system, text: "🔈 [build \(Self.buildNumber)] \(note)"))
             }
         }
-        speechManager.onReaderTalk = { [weak self] text, own, outLoud in self?.readerTalks(text, own: own, outLoud: outLoud) }
+        speechManager.onReaderTalk = { [weak self] text, own in self?.readerTalks(text, own: own) }
         speechManager.onReaderVoice = { [weak self] voice in self?.readerVoice(voice) }
         speechManager.onWakeWord = { [weak self] in
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -1479,7 +1479,7 @@ final class SessionViewModel: ObservableObject {
 
     private static func isEndCommand(_ text: String) -> Bool {
         let compact = String(String.UnicodeScalarView(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
-        return endWords.contains(compact)
+        return endWords.contains(compact) || ReadingWish.asksToStopHearing(text)
     }
 
     /// Say a short notice and wait until it has been spoken to the end
@@ -3408,7 +3408,11 @@ final class SessionViewModel: ObservableObject {
             }
             AudioSessionManager.shared.keepQuiet()
             if hearsTalk, state != .listening { speechManager.hearTalk() }
+            speechManager.noteBriefs()
+            await watchMicrophone(session.id)
         }
+        let over = isPageOver
+        if readingIsOver != over { readingIsOver = over }
         showOnLockScreen()
         if microphoneChanges, !session.isPaused, isFreeForReading, state == .idle || state == .standby {
             microphoneChanges = false
@@ -3525,6 +3529,43 @@ final class SessionViewModel: ObservableObject {
         guard session.isDue(at: now, minutes: minutes, mode: mode, wait: wait) else { return }
         await readingRound(session.id)
     }
+    // The microphone is on, and nothing comes of it: never silently (user, 2027-01-02: "마이크는 켜져 있는 표시인데 … 말해고 안들어")
+
+    private var microphoneLookedAt = Date.distantPast
+    private var deafTries = 0
+    private var toldDeaf = false
+    private static let microphoneLook: TimeInterval = 1
+    private static let mostDeafTries = 3
+
+    private func watchMicrophone(_ id: UUID) async {
+        let now = Date()
+        guard now.timeIntervalSince(microphoneLookedAt) >= Self.microphoneLook else { return }
+        microphoneLookedAt = now
+        speechManager.checkReader(at: now)
+        guard speechManager.readerIsDeaf else {
+            if speechManager.hearsReader { (deafTries, toldDeaf) = (0, false) }
+            return
+        }
+        guard isFreeForReading, state != .listening else { return } // never in the middle of a sentence
+        if deafTries < Self.mostDeafTries {
+            deafTries += 1
+            let works = speechManager.restartReader(inFront: UIApplication.shared.applicationState == .active)
+            transcript.append(TranscriptMessage(role: .system, text: tr("🎤 No sound came from the microphone, so I switched it on again.", "🎤 마이크에서 소리가 안 들어와서 다시 켰어요.")))
+            if !works { restForReading() }
+            return
+        }
+        guard !toldDeaf else { return }
+        toldDeaf = true
+        await sayReading(tr("The microphone is on, but no sound arrives. Please use the buttons, or end the reading and start it again.", "마이크를 켰는데 소리가 들어오지 않아요. 지금은 버튼으로 눌러 주시고, 계속 이러면 독서를 끝냈다가 다시 시작해 주세요."))
+    }
+
+    /// The page has been read to its end, and the app waits for the user
+    @Published private(set) var readingIsOver = false
+    private var isPageOver: Bool {
+        guard let place = pagePlace, reading?.isPaused == false, !readingHeld, !takesPictures else { return false }
+        return place.steps > 0 && place.step >= place.steps && readingWork == nil && repeated.isEmpty && shelfAt >= shelf.count && !speechManager.isBriefSpeaking && !speechManager.isSpeaking && !isProcessing
+    }
+
     private static let musicReturns: TimeInterval = 12
     private static let musicSettles: TimeInterval = 3
     private var musicStopped = Date.distantPast
@@ -5114,7 +5155,7 @@ final class SessionViewModel: ObservableObject {
             restForReading()
             await repeatPage(session.id, then: question)
         case nil:
-            if ReadingPlanner.isUnclear(text), ReadingPlanner.speed(askedBy: text, reading: true) == nil, ReadingPlanner.gap(askedBy: text, reading: true) == nil, ReadingPlanner.style(askedBy: text, reading: true) == nil, !ReadingPlanner.asksToStop(text), RestCommand.command(in: text) == nil {
+            if ReadingPlanner.isUnclear(text), !Self.isEndCommand(text), ReadingPlanner.speed(askedBy: text, reading: true) == nil, ReadingPlanner.gap(askedBy: text, reading: true) == nil, ReadingPlanner.style(askedBy: text, reading: true) == nil, !ReadingPlanner.asksToStop(text), RestCommand.command(in: text) == nil {
                 await readerSaidNothing()
             } else {
                 reading?.askAfresh()
@@ -5332,13 +5373,14 @@ final class SessionViewModel: ObservableObject {
         talkSign = nil
     }
 
-    private func readerTalks(_ text: String, own: [String], outLoud: Bool) {
+    private func readerTalks(_ text: String, own: [String]) {
         guard mayTalkIn else { return }
-        guard let wish = talk.heard(text, at: Date(), own: own,
-                                     // Nothing is being read aloud: through a loudspeaker only the app's own answer could be heard back
-                                     outLoud: outLoud && (!(isQuietWay || collects) || speechManager.isBriefSpeaking), close: readsOwn || speechManager.saidLately,
-                                     names: CallNames.current, isCommand: { [collects] in ReadingPlanner.isCommand($0) || collects && ReadingPlanner.saysCollected($0) }, asks: readsOwn ? OwnReading.asks : ReadingTalk.wantsAnswer) else {
+        let ear = ear
+        guard let wish = talk.heard(text, at: Date(), own: own, outLoud: ear.needsName, close: ear.takesQuestions,
+                                     names: CallNames.current, isCommand: { [collects] in ReadingPlanner.isCommand($0) || Self.isEndCommand($0) || collects && ReadingPlanner.saysCollected($0) }, asks: readsOwn ? OwnReading.asks : ReadingTalk.wantsAnswer) else {
             talkHold?.heard(talk.waiting(at: Date()), at: Date())
+            if talk.wasEcho { AudioSessionManager.shared.heardItself() }
+            if let words = talk.missed { showMissed(words) }
             return
         }
         strangers = []
@@ -5346,11 +5388,36 @@ final class SessionViewModel: ObservableObject {
         takeTalk(wish, heard: text)
     }
 
+    /// What counts at this moment, on this device
+    private var ear: ReadingEar {
+        let stage: ReadingEar.Stage = speechManager.isBriefSpeaking ? .speaking : readsOwn ? .ownReading : readingHeld ? .stopped : readingIsOver || isQuietWay || collects ? .waiting : .working
+        return ReadingEar(stage: stage, isOnEars: AudioSessionManager.shared.soundIsOnEars, quietFor: speechManager.quietFor)
+    }
+
+    private var missedTask: Task<Void, Never>?
+    /// Time for the other half of a question
+    private static let missedAfter: UInt64 = 1_800_000_000
+    private static let missedStays: UInt64 = 6_000_000_000
+
+    /// Heard, but nothing for the app in it: seen on the screen, and a soft tone when the app was waiting for a word
+    private func showMissed(_ words: String) {
+        missedTask?.cancel()
+        missedTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.missedAfter)
+            guard let self, !Task.isCancelled, self.mayTalkIn, self.talkHold == nil, self.talkSign == nil else { return }
+            self.talkSign = .missed(words)
+            if self.ear.stage == .waiting || self.ear.stage == .stopped { Chime.shared.playHeard() }
+            try? await Task.sleep(nanoseconds: Self.missedStays)
+            if self.talkSign == .missed(words) { self.talkSign = nil }
+        }
+    }
+
     private func takeTalk(_ wish: ReadingTalk.Wish, heard text: String) {
         guard let session = reading else { return dropHold() }
         talk.forget()
         talkHold = nil
         talkSign = nil
+        missedTask?.cancel()
         takesTalk = true
         noteReadText(sayingNow)
         speechManager.dropBriefs()
@@ -5424,7 +5491,7 @@ final class SessionViewModel: ObservableObject {
         case false?:
             transcript.append(TranscriptMessage(role: .user, text: text))
             await waitForUser()
-        case nil where ReadingPlanner.isUnclear(words):
+        case nil where ReadingPlanner.isUnclear(words) && !Self.isEndCommand(words):
             readOnAfterTalk()
         case nil:
             afterTalk = ReadingPlanner.isCommand(words) ? .readOn : .ask
@@ -5657,8 +5724,9 @@ final class SessionViewModel: ObservableObject {
         guard !DemoMode.isActive else { return }
         var now = speechManager.hearing
         if meetingActive { now = now == .meeting ? interpretingOnly ? .translation : .meeting : .resting }
-        // Beside a book one's own reading needs no name: nothing is being read aloud
-        if case .reading = now, readsOwn { now = .reading(needsName: false) }
+        if reading?.isPaused == false, speechManager.hearsReader, now == .off { now = hearsTalk && speechManager.usesMeetingEngine ? hearing : .answersOnly }
+        if speechManager.readerIsDeaf, now != .command { now = .deaf }
+        if case .reading = now { now = .reading(needsName: ear.needsName) }
         if hearing != now { hearing = now }
     }
     /// Everything read so far, for the screen
@@ -5714,11 +5782,32 @@ final class SessionViewModel: ObservableObject {
 
     private let playerButtons = PlayerButtons()
     /// Nothing is being said, and the large button makes it go on
-    var readingStands: Bool { readingHeld || reading?.isPaused == true }
+    var readingStands: Bool { readingHeld || reading?.isPaused == true || readingIsOver }
 
     func playOrPause() {
         guard let session = reading else { return }
+        // Read to its end: the same button, now a triangle, goes on to the right page, or reads this one again
+        if readingIsOver, !session.isPaused {
+            if session.question == .rightPage {
+                leaveQuestion()
+                reading?.answered()
+                goRight()
+                restForReading()
+            } else {
+                leaveQuestion()
+                readAgain()
+            }
+            return
+        }
         if session.isPaused, !readingHeld { readOnAfterTalk() } else { toggleReadingHold() }
+    }
+
+    /// A button instead of an answer
+    private func leaveQuestion() {
+        guard awaitsReader || state == .listening else { return }
+        awaitsReader = false
+        speechManager.stopListening()
+        state = restingState
     }
 
     func jump(_ jump: PagePlace.Jump) {

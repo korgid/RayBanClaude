@@ -643,7 +643,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private func handleEngineText(_ text: String) {
         if hearsTalk, !meetingMode, listenMode == nil {
             if MetaCall.isHeard(in: text) { return giveWayToMeta() }
-            onReaderTalk?(text, recentlySaid.flatMap { echoes(of: $0) }, !AudioSessionManager.shared.soundIsOnEars)
+            onReaderTalk?(text, recentlySaid.flatMap { echoes(of: $0) })
             return
         }
         if !meetingMode, listenMode == .command, let isAnswer {
@@ -882,6 +882,7 @@ final class SpeechManager: NSObject, ObservableObject {
     /// The recognition's model is opened ahead of the first question
     func prepareAnswers() {
         guard usesMeetingEngine else { return }
+        hearsTalk = false // the listener starts anew, and is asked for the whole talk again by the next step
         MeetingTranscriber.language = "ko" // a live translation may have left another one
         meetingListener.begin()
     }
@@ -894,8 +895,8 @@ final class SpeechManager: NSObject, ObservableObject {
     /// After the listening has begun
     func hearAnswers() { if listenMode == .command, isAnswer != nil, usesMeetingEngine { meetingListener.startForAnswer() } }
 
-    /// Something was said while a book is read; with what the app said itself lately, and whether that came out of a loudspeaker
-    var onReaderTalk: ((String, [String], Bool) -> Void)?
+    /// Something was said while a book is read; with what the app said itself lately
+    var onReaderTalk: ((String, [String]) -> Void)?
     /// Somebody begins or stops speaking, before there are words
     var onReaderVoice: ((VoiceOnset.Event) -> Void)?
     func judgeVoice(meant: Bool) { meetingListener.judgeVoice(meant: meant) }
@@ -904,9 +905,44 @@ final class SpeechManager: NSObject, ObservableObject {
     private var recentlySaid: [String] = []
     private static let rememberedBriefs = 5
     private var lastBriefAt = Date.distantPast
-    private static let afterBrief: TimeInterval = 40
-    /// Something of the book is being said, or was said just now
-    var saidLately: Bool { isBriefSpeaking || Date().timeIntervalSince(lastBriefAt) < Self.afterBrief }
+    /// When something of the book was last heard
+    var lastSaid: Date { isBriefSpeaking ? Date() : max(lastBriefAt, lastBriefEnd) }
+
+    var quietFor: TimeInterval { Date().timeIntervalSince(lastSaid) }
+    private var lastBriefEnd = Date.distantPast
+    /// Looked at four times a second while a book is read
+    func noteBriefs() { if isBriefSpeaking { lastBriefEnd = Date() } }
+
+    /// Switched on, but nothing arrives, or nothing but zeros: iOS may keep the recording "running" after another app had the microphone
+    private(set) var readerIsDeaf = false
+    private var zerosSince: Date?
+    private static let deafAfter: TimeInterval = 4
+    private static let zerosAfter: TimeInterval = 8
+    /// Once a second
+    func checkReader(at now: Date = Date()) {
+        guard hearsReader, tapInstalled else {
+            (readerIsDeaf, zerosSince) = (false, nil)
+            return
+        }
+        let silentFor = sink.secondsSinceLastBuffer ?? 0
+        if let level = sink.takeRecentLevel() { zerosSince = level > 0 ? nil : zerosSince ?? now }
+        readerIsDeaf = silentFor > Self.deafAfter || zerosSince.map { now.timeIntervalSince($0) > Self.zerosAfter } ?? false
+    }
+
+    /// Everything about the recording anew. In front the sound is set up again, too; behind a locked screen iOS would refuse that
+    func restartReader(inFront: Bool) -> Bool {
+        zerosSince = nil
+        guard inFront else {
+            stopListening()
+            rebuildEngine()
+            return keepHearingReader()
+        }
+        let audio = AudioSessionManager.shared
+        stopListening()
+        rebuildEngine()
+        audio.deactivate(keepsSession: audio.holdsMusic)
+        return hearReader()
+    }
 
     /// Asked again and again while a book is read and nothing else listens
     func hearTalk() {
@@ -925,7 +961,7 @@ final class SpeechManager: NSObject, ObservableObject {
         case .meeting: return runs ? .meeting : .resting
         case .command: return runs ? .command : .starting
         case .standby: return runs ? .wakeWord : .off
-        default: return runs && hearsTalk ? .reading(needsName: !AudioSessionManager.shared.soundIsOnEars) : .off
+        default: return runs && hearsTalk ? .reading(needsName: false) : .off
         }
     }
 

@@ -234,7 +234,7 @@ struct ContentView: View {
     /// The line says "눌러서 말하기" only when a tap does that
     private var canTapStatus: Bool {
         switch viewModel.state {
-        case .idle, .standby: return viewModel.hearing == .off && !viewModel.config.powerSave
+        case .idle, .standby: return viewModel.hearing.canBeTapped && !viewModel.config.powerSave
         case .disconnected: return true
         default: return false
         }
@@ -697,6 +697,7 @@ struct ContentView: View {
                 Text(reading.isPaused
                      ? tr("Reading paused", "독서 잠시 멈춤")
                      : viewModel.readingHeld ? tr("Stopped", "멈춰 있어요")
+                     : viewModel.readingIsOver ? tr("Page read to the end", "이 쪽은 다 읽었어요")
                      : viewModel.config.readingMode != .explain
                         ? tr(viewModel.config.readingStyle.english, viewModel.config.readingStyle.korean)
                         : viewModel.config.readingDelay == ReadingPlanner.onRequest ? tr("Reading · say “explain” · \(reading.explanations) explained", "독서 중 · “설명해 줘”라고 할 때 설명 · 설명 \(reading.explanations)개")
@@ -715,7 +716,7 @@ struct ContentView: View {
             // So large that it is seen from the book (user, 2027-01-01)
             if let sign = viewModel.talkSign ?? (viewModel.state == .listening ? .hearing : nil) {
                 HStack(spacing: 10) {
-                    Image(systemName: sign == .hearing ? "ear" : sign == .again ? "questionmark.bubble" : "ellipsis.bubble")
+                    Image(systemName: sign == .hearing ? "ear" : sign == .again || sign.isMissed ? "questionmark.bubble" : "ellipsis.bubble")
                         .font(.system(size: 20, weight: .semibold))
                     Text(tr(sign.english, sign.korean)).font(.system(size: 19, weight: .semibold)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     Spacer()

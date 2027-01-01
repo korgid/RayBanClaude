@@ -156,9 +156,38 @@ final class AudioSessionManager {
     /// Only the user hears the sound: glasses, earphones, a headset – no car, no speaker, not the iPhone itself
     var soundIsOnEars: Bool {
         AVAudioSession.sharedInstance().currentRoute.outputs.contains { port in
-            if port.portType == .headphones { return true }
-            let kind = device(port).kind
-            return kind == .glasses || kind == .headset
+            ListeningPlanner.isOnEars(Self.output(port), name: port.portName, isGlasses: isGlasses(port) || isGlassesSound(port), isLoud: loudPorts.contains(port.uid))
+        }
+    }
+
+    private static func output(_ port: AVAudioSessionPortDescription) -> ListeningPlanner.Output {
+        switch port.portType {
+        case .builtInSpeaker, .builtInReceiver: return .iPhone
+        case .headphones: return .cable
+        case .bluetoothHFP: return .voiceLink
+        case .bluetoothA2DP: return .musicLink
+        case .bluetoothLE: return .lowEnergy
+        case .carAudio: return .car
+        default: return .unknown
+        }
+    }
+
+    /// The same glasses as music sound: another port with the same name
+    private func isGlassesSound(_ port: AVAudioSessionPortDescription) -> Bool {
+        let name = port.portName.lowercased()
+        if Self.isGlassesName(name) { return true }
+        guard let hint = glassesNameHint?.lowercased(), !name.isEmpty else { return false }
+        return name.contains(hint) || hint.contains(name)
+    }
+
+    /// Bluetooth devices of unknown kind through which the microphone has heard the app itself: loudspeakers, until the app is started again
+    private var loudPorts: Set<String> = []
+    private var echoes: [String: Int] = [:]
+    private static let echoesOfSpeaker = 2
+    func heardItself() {
+        AVAudioSession.sharedInstance().currentRoute.outputs.filter { $0.portType == .bluetoothA2DP }.forEach { port in
+            echoes[port.uid, default: 0] += 1
+            if echoes[port.uid, default: 0] >= Self.echoesOfSpeaker { loudPorts.insert(port.uid) }
         }
     }
 
@@ -336,8 +365,10 @@ final class AudioSessionManager {
     /// Ray-Ban Meta / Oakley Meta is recognized by the Bluetooth device name
     static func isMetaGlasses(_ port: AVAudioSessionPortDescription) -> Bool {
         guard isBluetooth(port) else { return false }
-        let name = port.portName.lowercased()
-        return ["ray-ban", "rayban", "ray ban", "meta", "oakley", "wayfarer", "headliner", "skyler", "hstn", "vanguard", "adventurer"].contains { name.contains($0) }
+        return isGlassesName(port.portName.lowercased())
+    }
+    private static func isGlassesName(_ name: String) -> Bool {
+        ["ray-ban", "rayban", "ray ban", "meta", "oakley", "wayfarer", "headliner", "skyler", "hstn", "vanguard", "adventurer"].contains { name.contains($0) }
     }
 
     /// Sound goes to glasses, earphones or a headset – not out loud through the iPhone

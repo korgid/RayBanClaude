@@ -253,6 +253,16 @@ enum ReadingWish: String, CaseIterable {
         ReadingPlanner.compact(text).range(of: "^(민자야)?(이제|좀|지금)?(읽기|읽는거|설명|독서|책|낭독|소리)?(은|는|을|를|좀|도)?(잠깐|잠시|잠깐만|잠시만|일시|좀)?(멈춰|멈춤|멈추자|정지|스톱|중지)(해|시켜|줘|봐|해줘|해봐|시켜줘|주세요|해주세요)?(요)?$", options: .regularExpression) != nil
     }
 
+    /// "듣기 종료", "그만 들어", "마이크 꺼 줘": the reading ends, and with it the microphone (user, 2027-01-02)
+    /// (examples: 듣기종료 and 이제그만들어도돼, https://regex101.com)
+    static func asksToStopHearing(_ text: String) -> Bool {
+        let words = ReadingPlanner.compact(text)
+        func has(_ pattern: String) -> Bool { words.range(of: pattern, options: .regularExpression) != nil }
+        let lead = "^(민자야)?(이제|그럼|자|좀)*"
+        return has(lead + "(음성|말)?(듣기|듣는거|듣는것|마이크|청취)(를|을|는|은|좀|이제|그만)*(종료|종류|종로|종뇨|끝|끝내|그만|그만해|그만하자|꺼|끄기|꺼도돼|끝낼게|끌게)(해|할게|할래|하자|줘|해줘|주세요|해주세요)?(요)?$")
+            || has(lead + "그만(좀)?(들어|들어줘|들어도돼|들을래|들을게|듣자|듣기)(요)?$")
+    }
+
     /// Only with such a word may Claude begin an explanation of the page
     /// (examples: 여기풀어서말해줘 and 이쪽설명부탁해, https://regex101.com)
     static func namesExplaining(_ text: String) -> Bool {

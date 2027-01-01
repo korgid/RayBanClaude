@@ -35,6 +35,30 @@ enum ListeningPlanner {
         return speakerWords.contains { lowered.contains($0) } ? .speaker : .car
     }
 
+    /// Music sound (A2DP) instead of a voice link, as during a reading: iOS calls it by another name, and glasses and earphones were
+    /// taken for a loudspeaker, so that every word without "민자야" was thrown away (user, 2027-01-02: "말해고 안들어").
+    /// A name that says nothing counts as earphones until the microphone hears the app itself through them (`isLoud`)
+    /// Every way iOS names a place the sound comes out of. Complete on purpose: a place that is missing here was the fault
+    enum Output: CaseIterable { case iPhone, cable, voiceLink, musicLink, lowEnergy, car, unknown }
+
+    static func isOnEars(_ output: Output, name: String, isGlasses: Bool, isLoud: Bool = false) -> Bool {
+        switch output {
+        case .iPhone, .car, .unknown: return false
+        case .cable, .lowEnergy: return true
+        case .voiceLink: return isGlasses || kindOfVoiceDevice(name: name) == .headset
+        case .musicLink: return isOnEars(name: name, isGlasses: isGlasses, isLoud: isLoud)
+        }
+    }
+
+    static func isOnEars(name: String, isGlasses: Bool, isLoud: Bool) -> Bool {
+        if isGlasses { return true }
+        let lowered = name.lowercased()
+        if headsetWords.contains(where: { lowered.contains($0) }) { return true }
+        return !isLoud && !(speakerWords + carWords).contains { lowered.contains($0) }
+    }
+    private static let carWords = ["car", "자동차", "차량", "kia", "기아", "hyundai", "현대", "genesis", "제네시스", "bmw", "benz", "mercedes", "audi", "volvo", "toyota", "honda", "lexus",
+                                   "tesla", "renault", "르노", "ssangyong", "kgm", "chevrolet", "쉐보레", "volkswagen", "sync", "uconnect", "handsfree", "hands-free"]
+
     private static let headsetWords = ["airpods", "에어팟", "buds", "버즈", "beats", "headphone", "헤드폰", "earphone", "이어폰", "earbud",
                                        "headset", "헤드셋", "wh-", "wf-", "bose qc", "quietcomfort", "jabra", "qcy", "soundcore", "shokz", "openrun",
                                        "aftershokz", "plantronics", "sennheiser", "tws", "hearing", "보청기"]

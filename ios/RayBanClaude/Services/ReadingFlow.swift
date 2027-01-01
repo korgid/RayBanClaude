@@ -153,6 +153,34 @@ enum ReadingEdge: String, CaseIterable {
     }
 }
 
+/// Another sound (the alert of a message, Siri, a call) has taken the reading's: when may it go on by itself?
+/// iOS does not always say that the sound is free again (user, 2027-01-01: a notification came and the reading stopped for good)
+struct SoundReturn: Equatable {
+    let takenAt: Date
+    private(set) var quietSince: Date?
+
+    /// This app is in front and nothing else is playing
+    static let inFront: TimeInterval = 1.5
+    /// In front, whatever else is playing: the user is looking at the book's page
+    static let inFrontAnyway: TimeInterval = 3
+    /// Behind another app or a locked screen, when iOS says nothing: the user may be talking to the Claude app just then
+    static let away: TimeInterval = 10
+    static let again: TimeInterval = 2
+
+    init(takenAt: Date) { self.takenAt = takenAt }
+
+    /// Asked several times a second
+    mutating func mayGoOn(at now: Date, othersPlay: Bool, isInFront: Bool) -> Bool {
+        if othersPlay { quietSince = nil } else if quietSince == nil { quietSince = now }
+        let gone = now.timeIntervalSince(takenAt)
+        if isInFront, gone >= (othersPlay ? Self.inFrontAnyway : Self.inFront) { return true }
+        return quietSince.map { now.timeIntervalSince($0) >= Self.away } ?? false
+    }
+
+    /// iOS did not give the sound: a little later once more
+    mutating func failed(at now: Date) { self.quietSince = now.addingTimeInterval(Self.again - Self.away) }
+}
+
 /// Where the last reading stopped: "이어서 읽어 줘" goes on there, also the next day
 struct ReadingBookmark: Codable, Equatable {
     var sentences: [String]

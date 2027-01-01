@@ -452,7 +452,7 @@ final class SessionViewModel: ObservableObject {
     /// iOS took the audio away in the middle of a conversation: keep what is left until it is clear what it was
     private func pauseForCall() {
         guard callPause == nil else { return }
-        callPause = CallPause(startedAt: Date(), rest: speechManager.unspokenText, wasListening: speechManager.isTakingCommand)
+        callPause = CallPause(startedAt: Date(), rest: speechManager.unspokenText, wasListening: speechManager.isTakingCommand, readsBook: reading != nil)
         callPause?.noteCalls(ringingOrActive: callWatch.inProgress, connected: callWatch.isConnected)
         streamSpeaking = false
         Chime.shared.stopWorkingBeep()
@@ -506,6 +506,14 @@ final class SessionViewModel: ObservableObject {
                         transcript.append(TranscriptMessage(role: .system, text: tr("⏹ Another app took the sound, so I stopped listening.", "⏹ 다른 앱이 소리를 가져가서 듣기를 멈췄어요.")))
                     }
                 }
+                // A book keeps the sound in hand: only then iOS says when it is free again, also behind a locked screen
+                if reading != nil {
+                    dropTurn()
+                    callPause = nil
+                    state = restingState
+                    soundTakenFromReading()
+                    return
+                }
                 releaseEverything() // also forgets the pause
                 return
             case .resume:
@@ -541,6 +549,8 @@ final class SessionViewModel: ObservableObject {
             state = .thinking // the answer is still on its way and will be spoken as usual
         } else if pause.wasListening {
             listenWithChime()
+        } else if reading != nil {
+            restForReading()
         } else {
             releaseEverything()
         }
@@ -1166,14 +1176,15 @@ final class SessionViewModel: ObservableObject {
         NotificationCenter.default.publisher(for: .audioInterruptionBegan)
             .sink { [weak self] _ in
                 guard let self else { return }
+                // The book itself, or the app's question about it: it goes on by itself as soon as the sound is free
+                if self.reading != nil, !self.meeting.isActive, self.callPause == nil, !self.isProcessing, !self.speechManager.isSpeaking,
+                   self.awaitsReader || self.awaitsGoingOn || !self.speechManager.isTakingCommand {
+                    self.soundTakenFromReading()
+                    return
+                }
                 // In the middle of a conversation it may be a call that the user declines – then it goes on afterwards
                 if !self.meeting.isActive, self.callPause != nil || self.isProcessing || self.speechManager.isSpeaking || self.speechManager.isTakingCommand {
                     self.pauseForCall()
-                    return
-                }
-                // A call or Siri between two explanations: the reading waits, with everything it knows
-                if self.reading != nil {
-                    self.pauseReading()
                     return
                 }
                 self.speechManager.stopListening()
@@ -1420,6 +1431,7 @@ final class SessionViewModel: ObservableObject {
     private func sayAndWait(_ text: String, patient: Bool = false, pace: ReadingPace? = nil) async {
         guard !callWatch.inProgress else { return }
         let most = Double(Self.noticeStep) / 1_000_000_000 * Double(Self.noticeMaxTries * (patient ? Self.patientFactor : 1))
+        speechManager.briefWasLost = false
         speechManager.sayBriefly(text, patient: patient, pace: pace)
         let began = Date()
         repeat {
@@ -1428,6 +1440,7 @@ final class SessionViewModel: ObservableObject {
             // Only the silence behind the last word is left: the next sentence is lined up during it (`AudioDataPlayer.lineUp`)
             if let pace, speechManager.briefIsSaid(within: pace.rest) { return }
         } while speechManager.isBriefSpeaking && Date().timeIntervalSince(began) < most
+        if speechManager.briefWasLost, reading?.isPaused == false { soundTakenFromReading() }
     }
 
     /// Until the silence behind a sentence of the book is over, too, and then the longer pause
@@ -1531,6 +1544,7 @@ final class SessionViewModel: ObservableObject {
             return await self.takePhoto()
         }
         phoneActions.beforeOpening = { [weak self] neighbour in
+            self?.forgetSoundReturn()
             self?.pauseReading() // no pictures on the road or during a video
             await self?.prepareListeningBeside(neighbour)
         }
@@ -1581,7 +1595,10 @@ final class SessionViewModel: ObservableObject {
             state = .thinking
         } else if let reading {
             // Away from the screen the reading only goes on when nobody else has the sound
-            if reading.isPaused, UIApplication.shared.applicationState != .active { releaseEverything() } else { restForReading() }
+            if reading.isPaused, UIApplication.shared.applicationState != .active {
+                // Taken by another sound: it stays ready to come back (`SoundReturn`)
+                if soundReturn == nil { releaseEverything() } else { state = restingState }
+            } else { restForReading() }
         } else if alwaysListening, !musicAround {
             speechManager.enterStandby()
             state = restingState
@@ -1596,7 +1613,8 @@ final class SessionViewModel: ObservableObject {
     /// no glasses session. Music, touchpad and the Meta AI app then work as if this app were not there.
     /// - Parameter resumeOthers: false = whatever was playing before (the Claude app's conversation) is not asked to go on
     private func releaseEverything(resumeOthers: Bool = true) {
-        pauseReading() // a call, a route or the Claude app takes over; it goes on when this app is in front again
+        forgetSoundReturn()
+        pauseReading() // a route or the Claude app takes over; it goes on when this app is in front again
         callPause = nil
         resumeMusicAfterTalk = false
         musicYield = false
@@ -2560,7 +2578,7 @@ final class SessionViewModel: ObservableObject {
             transcript.append(TranscriptMessage(role: .user, text: text))
             if reading == nil {
                 sayHere(tr("No book is being read. Start with “start reading”.", "지금은 독서 중이 아니에요. 먼저 “독서시작”이라고 말해 주세요."))
-            } else if readsOwn { await answerOwn("이 쪽에서 가장 어려운 문장 하나를 풀어 줘") } else { explainNow() }
+            } else if readsOwn { await answerOwn(Self.ownHardest) } else { explainNow() }
             if reading != nil, readsOwn, state != .idle || reading?.isPaused == true { restForReading() }
             return true
         }
@@ -2970,13 +2988,14 @@ final class SessionViewModel: ObservableObject {
     /// reading aloud keeps the iPhone's own one, for the answers
     private func restForReading() {
         callPause = nil
+        forgetSoundReturn()
         reading?.resume(at: Date())
         AppNotices.clearReading()
         Chime.shared.stopWorkingBeep()
         speechManager.stopListening()
         // Switched on in front only; behind a locked screen iOS refuses it, and trying would cost the sound, too
         let hears = hearsWhileReading
-            && (speechManager.hearsReader || (UIApplication.shared.applicationState == .active && speechManager.hearReader()))
+            && (speechManager.hearsReader || speechManager.keepHearingReader() || (UIApplication.shared.applicationState == .active && speechManager.hearReader()))
         if hears { toldNoMicrophone = false } else {
             if !AudioSessionManager.shared.quiet { speechManager.releaseMicrophone() }
             AudioSessionManager.shared.enterQuiet()
@@ -2984,6 +3003,56 @@ final class SessionViewModel: ObservableObject {
         resumeMusicAfterTalk = false
         musicYield = false
         state = restingState
+    }
+
+    /// Set while another sound has taken the reading's
+    private var soundReturn: SoundReturn?
+    /// So often has that happened: whoever was speaking knows that the sentence was cut off, also when it was over at once
+    private var soundLosses = 0
+    private let soundWork = BackgroundWork()
+
+    private func forgetSoundReturn() {
+        soundReturn = nil
+        soundWork.end()
+    }
+
+    /// The alert of another app, Siri or a call (user, 2027-01-01: "이건 안되지"): the sentence is read once more from its
+    /// beginning as soon as the sound is free, without anybody touching anything
+    private func soundTakenFromReading() {
+        // A route or a video that this app has opened itself: that is meant to have the sound
+        guard let reading, !reading.isPaused || soundReturn != nil else { return }
+        soundLosses += 1
+        hasMoved = true
+        if awaitsReader || awaitsGoingOn {
+            awaitsReader = false
+            awaitsGoingOn = false
+            state = restingState
+            speechManager.stopListening()
+            self.reading?.askAfresh() // not a question without an answer
+        }
+        pauseReading()
+        if soundReturn == nil { soundReturn = SoundReturn(takenAt: Date()) }
+        soundWork.begin() // without a sound iOS would put the app to sleep behind a locked screen
+    }
+
+    /// Paused and nobody speaks: may it go on by itself?
+    private func comeBack(at now: Date, _ session: ReadingSession) {
+        let isInFront = UIApplication.shared.applicationState == .active
+        guard soundReturn != nil else {
+            // Opened again, or nothing else came to the front after all
+            if session.goesOn(at: now), isInFront { restForReading() }
+            return
+        }
+        guard soundReturn?.mayGoOn(at: now, othersPlay: AVAudioSession.sharedInstance().isOtherAudioPlaying, isInFront: isInFront) == true else { return }
+        let audio = AudioSessionManager.shared
+        if audio.hearsReader || audio.quiet, (try? audio.configureForVoiceChat()) == nil {
+            soundReturn?.failed(at: now)
+            return
+        }
+        restForReading()
+        guard !audio.holdsSound else { return }
+        soundTakenFromReading()
+        soundReturn?.failed(at: now)
     }
 
     private func pauseReading() {
@@ -2995,6 +3064,7 @@ final class SessionViewModel: ObservableObject {
 
     private func resumeReading() {
         guard reading?.isPaused == true else { return }
+        forgetSoundReturn()
         reading?.resume(at: Date())
         AppNotices.clearReading()
     }
@@ -3004,6 +3074,7 @@ final class SessionViewModel: ObservableObject {
         guard let ended = reading else { return }
         if !ended.bookmark.isEmpty { bookmark = ended.bookmark }
         dropHeld() // while the archive is still open
+        forgetSoundReturn()
         noteEnergy()
         reading = nil
         dropPages()
@@ -3059,7 +3130,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Nobody speaks, listens or waits for an answer
     private var isFreeForReading: Bool {
-        !isProcessing && !speechManager.isSpeaking && !speechManager.isTakingCommand && !speechManager.isBriefSpeaking && !callWatch.inProgress && !talksIn && !shelfRuns && !readsRecord
+        !isProcessing && !speechManager.isSpeaking && !speechManager.isTakingCommand && !speechManager.isBriefSpeaking && !callWatch.inProgress && callPause == nil && !talksIn && !shelfRuns && !readsRecord
     }
 
     /// Four times a second: is anything due?
@@ -3097,8 +3168,7 @@ final class SessionViewModel: ObservableObject {
         guard !readerAnswers, now >= readingWaitsUntil else { return }
         guard isFreeForReading else { return }
         if session.isPaused {
-            // Opened again, or nothing else came to the front after all
-            if session.goesOn(at: now), UIApplication.shared.applicationState == .active { restForReading() }
+            comeBack(at: now, session)
             return
         }
         // Reading aloud without a microphone (after a call, say) and this app is in front again: now it can be switched on
@@ -3125,6 +3195,13 @@ final class SessionViewModel: ObservableObject {
             await readOn(session.id)
             return
         }
+        // Called away while the page was being read again
+        if !repeated.isEmpty, let question = repeatedBefore {
+            readerAnswers = true
+            await repeatPage(session.id, then: question)
+            readerAnswers = false
+            return
+        }
         // A question to Claude, a call or another command came instead of the answer: asked again
         if let question = session.question {
             await askReader(question, for: session.id)
@@ -3141,7 +3218,7 @@ final class SessionViewModel: ObservableObject {
     /// Still the same reading, and nobody has taken the sound or called the app
     private func readingGoesOn(_ id: UUID) -> Bool {
         guard let reading, reading.id == id else { return false }
-        return !reading.isPaused && !speechManager.isTakingCommand && !isProcessing && !speechManager.isSpeaking && !talksIn && !readsRecord
+        return !reading.isPaused && !callWatch.inProgress && !speechManager.isTakingCommand && !isProcessing && !speechManager.isSpeaking && !talksIn && !readsRecord
     }
 
     private func readingRound(_ id: UUID) async {
@@ -4059,6 +4136,7 @@ final class SessionViewModel: ObservableObject {
     private var repeated: [ReadingStep] = []
 
     private func repeatPage(_ id: UUID, then question: ReadingSession.Question) async {
+        let losses = soundLosses
         while let step = repeated.first, readingGoesOn(id) {
             prepare(repeated.dropFirst())
             hasMoved = false
@@ -4069,6 +4147,8 @@ final class SessionViewModel: ObservableObject {
             repeated.removeFirst()
             pageRead.append(step)
         }
+        // By another sound: it goes on at this sentence (`readingStep`)
+        if losses != soundLosses, !repeated.isEmpty, reading?.isPaused == true { return }
         // Called away in between: the question comes again later (`readingStep`), and the slider still knows the whole page
         pageRead += repeated
         repeated = []
@@ -4206,6 +4286,7 @@ final class SessionViewModel: ObservableObject {
     private var ownAsked: [String] = []
     private var lastOwnAnswer: String?
     private static let ownPatience: TimeInterval = 180
+    private static let ownHardest = "이 쪽에서 가장 어려운 문장 하나를 풀어 줘"
     private static var ownLine: String {
         tr("You read, I keep quiet. When you are stuck, say the word aloud and ask. After turning the page say “turned”.",
            "직접 읽으시는 동안 조용히 있을게요. 막히면 그 말을 소리 내어 “무슨 뜻이야?”라고 물어보세요. 쪽을 넘기면 “넘겼어”라고 해 주세요.")
@@ -4283,7 +4364,7 @@ final class SessionViewModel: ObservableObject {
             note.page = openPages.count == 1 ? openPages.first : nil
             note.place = ownPages.lazy.compactMap { [ownReader] in ownReader?.place(of: note.term, in: $0) }.first
             // The user knows the place that was asked about; one that the app chose has to be found first
-            let lead = ReadingPlanner.asksToExplain(words, silent: true) ? note.lead(after: nil) : nil
+            let lead = words == Self.ownHardest ? note.lead(after: nil) : nil
             lastOwnAnswer = (lead.map { $0 + " " } ?? "") + note.explanation
             ownAsked.append(note.term)
             reading?.learn([note])
@@ -4503,6 +4584,10 @@ final class SessionViewModel: ObservableObject {
         let steps = ReadingStep.order(pieces, notes: .afterPage, complete: true)
         prepare(steps[...])
         await sayAndWait(ReadingStep.announcement(page: pieces.first?.note?.page ?? pageNow))
+        let losses = soundLosses
+        var isThrough = false
+        // Cut off by another sound: what has not been said yet is still wanted
+        defer { if losses != soundLosses, !isThrough, reading?.id == id { wantsNotesNow = true } }
         for step in steps {
             guard readingGoesOn(id), !wantsNotesNow else { return }
             hasMoved = false
@@ -4519,6 +4604,7 @@ final class SessionViewModel: ObservableObject {
             notesSaid.append(note)
             if config.readingKeeps { ReadingArchive.shared.add([note]) }
         }
+        isThrough = true
         reading?.askAfresh()
         if pageReader == nil { ReadingArchive.shared.closePart() } else if unread.contains(where: { !$0.isNote }) { await sayAndWait(tr("I read on.", "이어서 읽을게요.")) }
     }

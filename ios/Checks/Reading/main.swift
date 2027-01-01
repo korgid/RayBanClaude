@@ -60,6 +60,24 @@ check(slander.spoken == "참소. 남을 헐뜯어 죄가 있는 것처럼 일러
 check(ReadingPlanner.wasPartlyLegible(good + "\nPARTLY.") && !ReadingPlanner.wasPartlyLegible(good), "a large part could not be read")
 check(ReadingPlanner.answer(good + "\nPARTLY", explained: []) == .notes([slander, borrowed]), "that line is no explanation")
 
+print("Another sound in between")
+do {
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    func look(_ back: inout SoundReturn, _ seconds: TimeInterval, others: Bool = false, front: Bool = false) -> Bool {
+        back.mayGoOn(at: start.addingTimeInterval(seconds), othersPlay: others, isInFront: front)
+    }
+    var front = SoundReturn(takenAt: start)
+    check(!look(&front, 0.5, front: true) && look(&front, 1.6, front: true), "in front: goes on by itself after a message's alert")
+    var music = SoundReturn(takenAt: start)
+    check(!look(&music, 2, others: true, front: true) && look(&music, 3, others: true, front: true), "in front, beside another sound")
+    var locked = SoundReturn(takenAt: start)
+    check(!look(&locked, 0.5, others: true) && !look(&locked, 2) && !look(&locked, 11) && look(&locked, 12), "locked: ten seconds after the other sound is over")
+    locked.failed(at: start.addingTimeInterval(12))
+    check(!look(&locked, 13) && look(&locked, 14), "not given yet: tried again")
+    var video = SoundReturn(takenAt: start)
+    check(!look(&video, 60, others: true) && !look(&video, 600, others: true), "another app is playing: never into it")
+}
+
 print("Pages read aloud")
 let first = "어느 마을에 책을 아주 좋아하는 사람이 살았습니다."
 let next = "그 사람은 날마다 저녁이 되면 등불 아래에서 책을 읽었습니다."
@@ -290,8 +308,8 @@ check(lessons.compactMap(\.text).contains { $0.contains(mended) } && !lessons.co
 let fix = learning.notes[0]
 check(fix.place == nil && fix.spoken.hasPrefix("“그는 당신의 도움을”로 시작하는 문장은 고치면"), "lines that were not marked are not counted: \(fix.spoken)")
 let markedFix = read("P|left\nT|\(first)⏎ \(mended.replacingOccurrences(of: "받았기 때문에", with: "받았기 때⏎문에"))⏎\nE|\(broken)|\(mended)|주어가 두 번 겹쳐요.\nP|right\nT|\(next)⏎").reader.notes.first
-check(markedFix?.lead(after: nil) == "왼쪽 위에서 두 번째 줄, “그는 당신의 도움을”로 시작하는 문장은 고쳐 읽었어요. 앞 문장은 ‘\(ReadingPlace.start(of: first)!)’로 시작해요.", markedFix?.lead(after: nil) ?? "no place")
-check(markedFix?.spoken.hasPrefix("왼쪽 위에서 두 번째 줄에서 시작하는 문장은 고쳐 읽었어요. 책에는 ‘그는") == true && fix.kept.contains(broken) && fix.kept.contains(mended), markedFix?.spoken ?? "-")
+check(markedFix?.lead(after: nil) == "왼쪽 위에서 두 번째 줄, “그는 당신의 도움을”로 시작하는 문장은 고쳐 읽었어요. 앞 문장은 ‘\(ReadingPlace.start(of: first)!)’\(ReadingPlanner.ro(ReadingPlace.start(of: first)!)) 시작해요.", markedFix?.lead(after: nil) ?? "no place")
+check(markedFix?.spoken.hasPrefix("왼쪽 위에서 두 번째 줄에서 시작하는 문장은 고쳐 읽었어요. 책에는 ‘그는’이라고") == true && fix.kept.contains(broken) && fix.kept.contains(mended), markedFix?.spoken ?? "-")
 check(ReadingPlanner.difference("나는 밥을 먹는다.", "나는 밥을 먹었다.") == ("밥을 먹는다", "밥을 먹었다") && ReadingPlanner.difference("가 나 다 라", "가 나 다 더 라") == ("다 라", "다 더 라") && ReadingPlanner.difference("가 가 나", "가 나") == ("가 가 나", "가 나"), "only the words that differ: \(ReadingPlanner.difference("가 나 다 라", "가 나 다 더 라"))")
 check(read("T|\(broken)\nE|\(broken)|\(mended)|주어가 두 번 겹쳐요.").reader.notes.isEmpty, "said to be corrected but read as printed: not claimed")
 check(read("T|\(mended)\nE|\(mended)|\(mended)|같아요.\nE|[?] 말|고친 말|몰라요.").reader.notes.isEmpty, "nothing changed, or not legible")
@@ -323,12 +341,12 @@ let streamed = placing.completed(arrived)
 let places = streamed.compactMap(\.note).map(\.place)
 check(leftLines.count == 10 && places.map { $0?.line } == [4, 6, 9, 2, 3] && places.map { $0?.lines } == [10, 10, 10, 3, 3], "counted by the ends of the printed lines: \(places.map { "\($0?.line ?? 0)/\($0?.lines ?? 0)" })")
 check(places.map { $0?.spoken } == ["118쪽 위에서 네 번째 줄", "118쪽 아래에서 다섯 번째 줄", "118쪽 아래에서 두 번째 줄", "119쪽 위에서 두 번째 줄", "119쪽 맨 아래 줄"], "from the nearer end: \(places.map { $0?.spoken ?? "-" })")
-check(places[0]?.neighbours == "앞 문장은 ‘사람들은 군주를’, 뒤 문장은 ‘그러나 백성은’로 시작해요." && places[1]?.before == "그러나 백성은" && places[2]?.after == "왕은 달아나고" && places[3]?.before == "그날 뒤로" && places[3]?.after == nil, "the sentences around it: \(places.map { $0?.neighbours ?? "-" })")
+check(places[0]?.neighbours == "앞 문장은 ‘사람들은 군주를’, 뒤 문장은 ‘그러나 백성은’으로 시작해요." && places[1]?.before == "그러나 백성은" && places[2]?.after == "왕은 달아나고" && places[3]?.before == "그날 뒤로" && places[3]?.after == nil, "the sentences around it: \(places.map { $0?.neighbours ?? "-" })")
 check(!streamed.contains { $0.shown.contains("⏎") } && streamed.compactMap(\.text).joined(separator: " ").contains("군주를 따랐다. 그는 모두를 기만했다. 그러나 백성은 알고 있었다."), "the marks are neither read nor shown, a divided word is one word")
 let later = ReadingStep.order(streamed, notes: .afterPage, complete: true)
 check(later.last?.piece == .nextPage && later.dropLast().map(\.piece.isNote).drop { !$0 }.allSatisfy { $0 } && later.filter(\.piece.isNote).count == 3, "the text first, then the explanations, then the question")
 let leads = later.compactMap(\.lead)
-check(leads.first == "118쪽 위에서 네 번째 줄, 기만하다. 앞 문장은 ‘사람들은 군주를’, 뒤 문장은 ‘그러나 백성은’로 시작해요." && later.first(where: \.piece.isNote)?.spoken == "남을 속이는 일이에요." && leads.last?.hasPrefix("118쪽 아래에서 두 번째 줄, “군대가 들어왔다”로 시작하는 문장이에요.") == true, leads.joined(separator: " / "))
+check(leads.first == "118쪽 위에서 네 번째 줄, 기만하다. 앞 문장은 ‘사람들은 군주를’, 뒤 문장은 ‘그러나 백성은’으로 시작해요." && later.first(where: \.piece.isNote)?.spoken == "남을 속이는 일이에요." && leads.last?.hasPrefix("118쪽 아래에서 두 번째 줄, “군대가 들어왔다”로 시작하는 문장이에요.") == true, leads.joined(separator: " / "))
 check(ReadingStep.order(streamed, notes: .between, complete: true).map(\.piece) == Array(streamed.prefix { $0 != .nextPage }) + [.nextPage], "in between: as it was")
 let right = streamed.drop { $0 != .nextPage }.dropFirst()
 check(!ReadingStep.order(right, notes: .afterPage, complete: false).contains { $0.piece.isNote } && ReadingStep.order(right, notes: .afterPage, complete: true).last?.lead?.hasPrefix("119쪽 맨 아래 줄, 흔들리다.") == true, "not before the page is complete")
@@ -343,6 +361,11 @@ for (edge, spoken) in [("bottom", ["위에서 네 번째 줄", "위에서 여섯
     let pieces = cut.completed(all)
     check(pieces.compactMap(\.note).prefix(3).map { $0.place?.counted } == spoken, "cut off (\(edge)): counted only from the side that is on the picture: \(pieces.compactMap(\.note).prefix(3).map { $0.place?.counted ?? "-" })")
 }
+var across = PageReader(last: [], explained: [])
+let acrossAll = across.take("P|left\nT|그들은 떠났⏎다. 만약 대신과⏎‖ 군주가 서⏎로를 믿으면 된다.\nS|만약 대신과|조건이에요.\nP|right\nT|반대로 그들이⏎ 다투면 진다.⏎\nS|반대로 그들이|경고예요.\n") + across.finish(whole: true)
+let acrossPlaces = across.completed(acrossAll).compactMap(\.note).map { $0.place?.spoken }
+check(acrossPlaces == ["왼쪽 맨 아래 줄", "오른쪽 위에서 두 번째 줄"] && acrossAll.compactMap(\.text).first?.contains("대신과 군주가 서로를 믿으면") == true, "a sentence across both pages: every line counts for its own page: \(acrossPlaces)")
+check(["사람들은", "그러나", "말", "‘끝’", "1"].map(ReadingPlanner.ro) == ["으로", "로", "로", "으로", "로"], "으로 or 로")
 let silentAnswer = "N|166|167\nZ|left|1|정도로 타락한\nZ|left|2|나라에서\nZ|left|3|?\nZ|left|4|그는 이미\nZ|left|5|그러나 만일\nZ|right|1|새로운 군주\nW|타락|무너진 나라를 말해요.\n@|left|1|정도로 타락한|?|그는 이미\nS|그러나 만일|앞말을 뒤집어요.\n@|left|4|그러나 만일|그는 이미|?\nW|군주|새 사람이에요.\n@|right|1|새로운|?|?\nK|로마|옛 나라예요."
 if case .notes(let silent) = ReadingPlanner.answer(silentAnswer, explained: []) {
     check(silent.map { $0.place?.spoken } == ["166쪽 맨 위 줄", "166쪽 맨 아래 줄", "167쪽 맨 위 줄", nil], "explaining only: the place, by the words of the line and not by a wrong number: \(silent.map { $0.place?.spoken ?? "-" })")

@@ -64,6 +64,34 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
     private var player: AVAudioPlayer?
     private var completion: (() -> Void)?
     private var next: (data: Data, player: AVAudioPlayer)?
+    /// The last sound was not heard to its end, and starting it again did not help either
+    private(set) var failed = false
+    private static let look: UInt64 = 500_000_000
+    private static let patience = 6
+
+    /// Another app's alert or a change of the route can stop a sound without iOS telling anybody: whoever waits for its end
+    /// would wait for ever. Silent at two looks in a row: from its beginning once more
+    private func watch(_ watched: AVAudioPlayer) {
+        Task { [weak self] in
+            var silent = 0
+            while true {
+                try? await Task.sleep(nanoseconds: Self.look)
+                guard let self, self.player === watched else { return }
+                guard !watched.isPlaying else { silent = 0; continue }
+                silent += 1
+                guard silent > 1 else { continue }
+                guard silent <= Self.patience else {
+                    self.failed = true
+                    self.finish()
+                    return
+                }
+                self.next?.player.stop() // it was to follow at a moment that is no longer right
+                self.next = nil
+                watched.currentTime = 0
+                if (try? AudioSessionManager.shared.configureForVoiceChat()) != nil { watched.play() }
+            }
+        }
+    }
 
     /// Seconds until the sound that is being heard is over; nil: nothing is heard
     var left: TimeInterval? {
@@ -86,21 +114,25 @@ final class AudioDataPlayer: NSObject, AVAudioPlayerDelegate {
         let ready = next?.data == data ? next?.player : nil
         if ready != nil { next = nil }
         stop()
+        failed = false
         do {
             // Lined up behind the last one: it is sounding already, or begins in the right moment by itself
             if let ready, ready.isPlaying {
                 player = ready
                 self.completion = completion
+                watch(ready)
                 return
             }
-            try AudioSessionManager.shared.configureForVoiceChat()
             let player = try ready ?? AVAudioPlayer(data: data)
             player.delegate = self
             self.player = player
             self.completion = completion
-            if !player.play() { finish() }
+            // Not given right now (a call is just ending, an alert sounds): `watch` tries again
+            if (try? AudioSessionManager.shared.configureForVoiceChat()) != nil { player.play() }
+            watch(player)
         } catch {
             print("[Audio] Playback failed: \(error)")
+            failed = true
             completion()
         }
     }
@@ -1663,6 +1695,8 @@ final class SpeechManager: NSObject, ObservableObject {
     private var briefUtteranceId: ObjectIdentifier?
     private var briefToken = 0
     private let briefPlayer = AudioDataPlayer()
+    /// iOS did not let the last notice be heard: a sentence of a book must not count as read
+    var briefWasLost = false
     /// The iPhone's voice takes over when the app's own has not made a sentence after this long
     private static let naturalVoicePatience: TimeInterval = 5
     /// A book is not suddenly read on by another voice because one long sentence took longer to make.
@@ -1687,7 +1721,11 @@ final class SpeechManager: NSObject, ObservableObject {
             briefUtteranceId = ObjectIdentifier(utterance)
             briefSynthesizer.speak(utterance)
         case .sound(let wave):
-            briefPlayer.play(data: wave) { [weak self] in self?.briefEnded(token) }
+            briefPlayer.play(data: wave) { [weak self] in
+                guard let self else { return }
+                if self.briefPlayer.failed, self.briefToken == token { self.briefWasLost = true }
+                self.briefEnded(token)
+            }
         }
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.longestBrief * 1_000_000_000))

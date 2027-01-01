@@ -208,7 +208,7 @@ struct ReadingPlace: Equatable {
     /// "앞 문장은 ‘그는 이미’, 뒤 문장은 ‘그러나 만일’로 시작해요."
     var neighbours: String? {
         let parts = [before.map { "앞 문장은 ‘\($0)’" }, after.map { "뒤 문장은 ‘\($0)’" }].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ") + "로 시작해요."
+        return parts.isEmpty ? nil : parts.joined(separator: ", ") + ReadingPlanner.ro(after ?? before ?? "") + " 시작해요."
     }
 
     /// "160쪽" (user, 2027-01-01: always the number in the book); only without one the side
@@ -310,8 +310,8 @@ struct ReadingNote: Equatable {
         let around = place == last ? "" : place.neighbours.map { " " + $0 } ?? ""
         switch kind {
         case .word, .language, .knowledge: return "\(there), \(term)." + around
-        case .correction: return "\(there), “\(term)”로 시작하는 문장은 고쳐 읽었어요." + around
-        default: return "\(there), “\(term)”로 시작하는 문장이에요." + around
+        case .correction: return "\(there), “\(term)”\(ReadingPlanner.ro(term)) 시작하는 문장은 고쳐 읽었어요." + around
+        default: return "\(there), “\(term)”\(ReadingPlanner.ro(term)) 시작하는 문장이에요." + around
         }
     }
 
@@ -321,7 +321,7 @@ struct ReadingNote: Equatable {
     /// Only the words that are different: two long sentences that are nearly the same cannot be compared by ear
     private var change: String {
         let words = ReadingPlanner.difference(printed, corrected)
-        return "책에는 ‘\(words.from)’라고 되어 있는데, ‘\(words.to)’로 고쳤어요."
+        return "책에는 ‘\(words.from)’\(ReadingPlanner.ends(words.from) == 0 ? "라고" : "이라고") 되어 있는데, ‘\(words.to)’\(ReadingPlanner.ro(words.to)) 고쳤어요."
     }
 
     /// For the note that is kept
@@ -332,7 +332,7 @@ struct ReadingNote: Equatable {
         case .word, .knowledge: return "\(term). \(explanation)"
         case .language: return "‘\(term)’, 우리말 규칙이에요. \(explanation)"
         case .sentence: return "“\(term)” 이 문장은요, \(explanation)"
-        case .correction: return (place?.spoken.map { "\($0)에서 시작하는 문장은 고쳐 읽었어요." } ?? "“\(term)”로 시작하는 문장은 고치면 더 잘 읽혀요.") + " \(change) \(explanation)"
+        case .correction: return (place?.spoken.map { "\($0)에서 시작하는 문장은 고쳐 읽었어요." } ?? "“\(term)”\(ReadingPlanner.ro(term)) 시작하는 문장은 고치면 더 잘 읽혀요.") + " \(change) \(explanation)"
         case .gist: return (term == Self.chapter ? "이 장을 정리할게요. " : "\(pageName)을 정리할게요. ") + explanation
         case .question: return "생각해 볼 물음이에요. " + explanation
         }
@@ -865,9 +865,12 @@ enum ReadingPlanner {
         The text (T):
         - Word for word as printed: no summary, no modernizing, no comment. The only exception is a broken sentence, see E: there the T line has \
         the corrected sentence and the E line behind it the printed one. Printed lines are joined; a word divided \
-        at the end of a line is written as one word. A sentence that goes on across the two pages is written as one, on the left page.
+        at the end of a line is written as one word. A sentence that goes on across the two pages is written as one, on the left page, \
+        with \(pageEnd) instead of \(lineEnd) at the place where the left page ends and the right one begins, and with \
+        the space behind it unless it divides a word (만약\(pageEnd) 그들이, 떨\(pageEnd)어졌다).
         - Mark every printed line end inside of a T, BT or HT line with \(lineEnd), at exactly the place where the line ends in the book, also inside of a word \
-        (떨\(lineEnd)어졌다) and behind the last letter of a line with which the T line ends. As many \(lineEnd) as there are printed lines: they are counted, so that the \
+        (떨\(lineEnd)어졌다) and behind the last letter of a line with which the T line ends. A T line that ends in the middle of a printed line, because the \
+        next sentence begins in the same line, has none at its end. As many \(lineEnd) as there are printed lines: they are counted, so that the \
         listener can be told in which line something stands. They are not read out.
         - Before you begin, go around both pages: are the first and the last line of the running text there, and the beginning and the end of \
         the lines? If not, a C line. No C line for a missing margin, a heading in it, page number, running title or footnote, and none for the fold.
@@ -968,6 +971,14 @@ enum ReadingPlanner {
         return page.filter { !$0.isNote } + unread.dropFirst(page.count)
     }
 
+    /// "사람들은"으로, "그러나"로, "말"로
+    static func ro(_ word: String) -> String { [0, 8].contains(ends(word)) ? "로" : "으로" }
+    /// The final consonant of its last syllable, 0 = none (also for everything that is not Hangul), 8 = ㄹ
+    static func ends(_ word: String) -> Int {
+        guard let last = word.last(where: { $0.isLetter || $0.isNumber })?.unicodeScalars.first?.value, (0xAC00...0xD7A3).contains(last) else { return 0 }
+        return Int(last - 0xAC00) % 28
+    }
+
     static let unreadMark = "[?]"
     /// In front of a page that begins in the middle of a word
     static let wordGoesOn = "~"
@@ -980,6 +991,8 @@ enum ReadingPlanner {
 
     /// Where a printed line ends
     static let lineEnd = "⏎"
+    /// … and the page with it, in the middle of a sentence
+    static let pageEnd = "‖"
 
     /// - Parameter last: the last sentences that were read aloud
     static func aloudQuestion(photos: Int, folds: Int = 0, coarse: Bool, explained: [String], last: [String], openEnd: String? = nil, balance: String = "") -> String {
@@ -1471,6 +1484,8 @@ struct PageReader {
     private(set) var notes: [ReadingNote] = []
     /// Printed line ends so far on this page; nil = the answer began in the middle of the page, nothing can be counted
     private var lineEnds: Int? = 0
+    /// Lines of the right page that were read already as the end of a sentence of the left one
+    private var carried = 0
     private var side: ReadingPlace.Page?
     /// Every sentence with the line it begins in and the letters behind which a line ends
     private struct Printed {
@@ -1478,6 +1493,8 @@ struct PageReader {
         let page: ReadingPlace.Page?
         let line: Int?
         let ends: [Int]
+        /// Behind so many letters the next page begins
+        let turn: Int?
         let isHeading: Bool
     }
     private var printed: [Printed] = []
@@ -1504,6 +1521,7 @@ struct PageReader {
         let sentence = printed[hit.index]
         // Not one line end was marked so far: whether they are marked at all is not known
         guard (sentence.page == side && (lineEnds ?? 0) > 0) || totals.contains(where: { $0.page == sentence.page }) else { return nil }
+        if let turn = sentence.turn, hit.letters >= turn { return nil }
         return finished(ReadingPlace(page: sentence.page, number: number(of: sentence.page), line: line + sentence.ends.filter { $0 <= hit.letters }.count), sentence: hit.index)
     }
     private static let sureStem = 2
@@ -1637,7 +1655,8 @@ struct PageReader {
             let page: ReadingPlace.Page = isRight ? .right : .left
             closeLines()
             side = page
-            lineEnds = 0
+            lineEnds = isRight ? carried : 0
+            carried = 0
             marks.append((page, letters, gaps))
             return []
         }
@@ -1675,20 +1694,28 @@ struct PageReader {
 
     /// Takes the line ends out of the text and remembers where they were. Every printed sentence counts, also one that is not read out
     private mutating func counted(_ marked: String, heading: Bool) -> [String] {
-        let mark = Character(ReadingPlanner.lineEnd)
+        let (mark, pageMark) = (Character(ReadingPlanner.lineEnd), Character(ReadingPlanner.pageEnd))
+        var turn: Int?
         var letters = 0
-        let ends = marked.reduce(into: [Int]()) { found, letter in
-            if letter == mark { found.append(letters) } else if letter.isLetter || letter.isNumber { letters += 1 }
+        // Both marks for one place count once
+        let marked = marked.replacingOccurrences(of: "\\s*\(ReadingPlanner.lineEnd)?\\s*\(ReadingPlanner.pageEnd)\(ReadingPlanner.lineEnd)?", with: ReadingPlanner.pageEnd, options: .regularExpression)
+        let all = marked.reduce(into: [Int]()) { found, letter in
+            if letter == pageMark { turn = turn ?? letters }
+            if letter == mark || letter == pageMark { found.append(letters) } else if letter.isLetter || letter.isNumber { letters += 1 }
         }
-        let text = marked.filter { $0 != mark }.split(separator: " ").joined(separator: " ")
+        // What stands behind the end of the page belongs to the lines of the next one
+        let ends = all.filter { end in turn.map { end <= $0 } ?? true }
+        if turn != nil { carried = all.count - ends.count }
+        let text = marked.filter { $0 != mark && $0 != pageMark }.split(separator: " ").joined(separator: " ")
         let sentences = ReadingPlanner.sentences(text)
         var before = 0
         for sentence in sentences {
             let count = ReadingPlanner.compact(sentence).count
             let start = before
             let inside = ends.filter { $0 > start && $0 < start + count }.map { $0 - start }
-            let line = lineEnds.map { $0 + ends.filter { $0 <= start }.count + 1 }
-            printed.append(Printed(text: Self.withoutMarks(sentence), page: side, line: ends.isEmpty && printed.isEmpty && letters > Self.oneLine ? nil : line, ends: inside, isHeading: heading))
+            let turned = turn.map { $0 <= start } ?? false
+            let line = turned ? nil : lineEnds.map { $0 + ends.filter { $0 <= start }.count + 1 }
+            printed.append(Printed(text: Self.withoutMarks(sentence), page: side, line: ends.isEmpty && printed.isEmpty && letters > Self.oneLine ? nil : line, ends: inside, turn: turn.map { $0 - start }, isHeading: heading))
             before += count
         }
         lineEnds = lineEnds.map { $0 + ends.count }

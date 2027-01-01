@@ -129,6 +129,9 @@ struct CallPause {
     /// What had not been spoken yet
     var rest: String
     let wasListening: Bool
+    /// In the middle of a book: a short sound must not end an answer either
+    var readsBook = false
+    private var waitsForSound: Bool { wasListening || readsBook }
     private(set) var callSeen = false
     private(set) var answered = false
     /// It was no call, and the sound is free again (Siri has closed, a short sound is over)
@@ -141,10 +144,11 @@ struct CallPause {
     /// After this long nobody waits for the rest of an old answer
     static let maxAge: TimeInterval = 150
 
-    init(startedAt: Date, rest: String, wasListening: Bool) {
+    init(startedAt: Date, rest: String, wasListening: Bool, readsBook: Bool = false) {
         self.startedAt = startedAt
         self.rest = rest
         self.wasListening = wasListening
+        self.readsBook = readsBook
     }
 
     mutating func noteCalls(ringingOrActive: Bool, connected: Bool) {
@@ -152,8 +156,8 @@ struct CallPause {
         if connected { answered = true }
     }
 
-    /// Only counts while the user was being listened to: an answer never talks into another app
-    mutating func noteSoundBack() { if wasListening, !callSeen { soundIsBack = true } }
+    /// Only counts while the user was being listened to, or during a book: an answer never talks into another app
+    mutating func noteSoundBack() { if waitsForSound, !callSeen { soundIsBack = true } }
 
     func step(callInProgress: Bool, now: Date) -> Step {
         let age = now.timeIntervalSince(startedAt)
@@ -161,7 +165,7 @@ struct CallPause {
         if callInProgress { return .wait }
         guard callSeen else {
             if soundIsBack { return .resume }
-            return age < (wasListening ? Self.listeningReturnsWithin : Self.callAppearsWithin) ? .wait : .release
+            return age < (waitsForSound ? Self.listeningReturnsWithin : Self.callAppearsWithin) ? .wait : .release
         }
         return age < Self.maxAge ? .resume : .release
     }

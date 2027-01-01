@@ -350,6 +350,14 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
   - The reading that is running could be deleted in 다시 듣기, which lost the rest of the page.
   - Sound files left unfinished when the app ended in the middle of a page stayed on the iPhone unseen; they are removed at the next start of a reading (`ReadingArchive.sweep`).
 
+## Bug hunt through every function (branch `claude/all-features-bugs`, 2027-01-02, user: "새파일 만들기 전까지 독서만 말고 전기능에 대한 100가지 버그를 찾아 수정해"; not in 202701020012)
+- 96 bugs outside the reading and 1 at its start, besides the 19 of `claude/reading-aide`; the list for the user is a document of the project. All found by reading the code, none seen on the iPhone. What the user has decided was not touched.
+- New pieces: `YesNo.swift` (the one place for "네" / "아니요"; a word that only begins like a yes does not count), `StoredList.swift` (one unreadable entry no longer costs the whole list; a copy of the file is kept), `PlacePlanner.samePlace`, `WeatherQuestion.answered(by:)`, `InterpretLanguage.answer(in:)`.
+- A yes by voice counts for two minutes (route, monthly limit). `dropTurn()` is the one way to end a question: "그만", stop button, cancel gesture, new conversation.
+- During a meeting or a reading a late answer is only announced, never asked about ("종료할까요?"): a "네" in the room ended the meeting.
+- `outputIsPrivate` is true only for glasses, earphones and headsets: nothing of a meeting is said through a Bluetooth speaker or a car.
+- Checks: `ios/Checks/Conversation`, new cases in Weather, Places, Calendar, Fresh, Voice and the meeting checks. Known, not fixed: the conversation jumps to the end at each new line.
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

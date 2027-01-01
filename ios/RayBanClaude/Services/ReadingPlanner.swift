@@ -287,15 +287,10 @@ struct ReadingPlace: Equatable {
         counted.map { (Self.name(page, number).map { $0 + " " } ?? "") + $0 }
     }
 
-    /// "앞 문장은 ‘그는 이미’, 뒤 문장은 ‘그러나 만일’로 시작해요."
-    var neighbours: String? {
-        let parts = [before.map { "앞 문장은 ‘\($0)’" }, after.map { "뒤 문장은 ‘\($0)’" }].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ") + ReadingPlanner.ro(after ?? before ?? "") + " 시작해요."
-    }
-
     /// "160쪽" (user, 2027-01-01: always the number in the book); only without one the side
     static func name(_ page: Page?, _ number: Int?) -> String? { number.map { "\($0)쪽" } ?? page.map { $0 == .left ? "왼쪽" : "오른쪽" } }
 
+    /// The sentences around it only to be read, never said (user, 2027-01-01 22:04: "시작해요. 끝나요와 같이 이런건 오히려 듣기 불편해")
     var written: String? {
         spoken.map { $0 + (before.map { " · 앞 ‘\($0) …’" } ?? "") + (after.map { " · 뒤 ‘\($0) …’" } ?? "") }
     }
@@ -395,11 +390,10 @@ struct ReadingNote: Equatable {
     func lead(after last: ReadingPlace?) -> String? {
         guard let place, let counted = place.spoken, kind != .gist, kind != .question else { return nil }
         let there = place == last ? "같은 줄" : counted
-        let around = place == last ? "" : place.neighbours.map { " " + $0 } ?? ""
         switch kind {
-        case .word, .language, .knowledge: return "\(there), \(term)." + around
-        case .correction: return "\(there), “\(term)”\(ReadingPlanner.ro(term)) 시작하는 문장은 비문이에요." + around
-        default: return "\(there), “\(term)”\(ReadingPlanner.ro(term)) 시작하는 문장이에요." + around
+        case .word, .language, .knowledge: return "\(there), \(term)."
+        case .correction: return "\(there), “\(term)”, 비문이에요."
+        default: return "\(there), “\(term)”."
         }
     }
 
@@ -420,7 +414,7 @@ struct ReadingNote: Equatable {
         case .word, .knowledge: return "\(term). \(classSaid)\(explanation)"
         case .language: return "‘\(term)’, 우리말 규칙이에요. \(classSaid)\(explanation)"
         case .sentence: return "“\(term)” 이 문장은요, \(explanation)"
-        case .correction: return (place?.spoken.map { "\($0)에서 시작하는 문장은 비문이에요." } ?? "“\(term)”\(ReadingPlanner.ro(term)) 시작하는 문장은 비문이에요.") + " \(change) \(explanation)"
+        case .correction: return (place?.spoken.map { "\($0), 비문이에요." } ?? "“\(term)”, 이 문장은 비문이에요.") + " \(change) \(explanation)"
         case .gist: return (term == Self.chapter ? "이 장을 정리할게요. " : "\(pageName)을 정리할게요. ") + explanation
         case .question: return "생각해 볼 물음이에요. " + explanation
         }

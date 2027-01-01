@@ -197,7 +197,7 @@ struct RecallList: Codable, Equatable {
         let days = passed(since: item.at, now, calendar)
         let when = days == 1 ? "어제" : "\(days)일 전에"
         return "책을 펴시는 동안 하나만 물어볼게요. \(when) 읽은 \(item.page.map { "\($0)쪽에 나온 " } ?? "")“\(item.term)”, "
-            + (item.isSentence ? "이렇게 시작하는 문장에서 저자가 하려던 말이 기억나세요?" : "무슨 뜻이었는지 기억나세요?")
+            + (item.isSentence ? "이 문장에서 저자가 하려던 말이 기억나세요?" : "무슨 뜻이었는지 기억나세요?")
     }
 
     static let instructions = """

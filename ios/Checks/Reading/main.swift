@@ -343,13 +343,19 @@ check((try? JSONDecoder().decode(ReadingBookmark.self, from: Data("{\"sentences\
 check(ReadingRecord.note(startedAt: Date(timeIntervalSince1970: 0), levels: [.middle], parts: [ReadingRecordPart(time: Date(timeIntervalSince1970: 0), notes: learning.notes)]).contains("분야별로 모아 보기\n독해: 그가 당신의 도움을\n문법·맞춤법: 때문에\n배경지식: 격퇴"), "the note by fields")
 print("Kinds that are switched off (user, 2027-01-01 22:12: background knowledge came although only words and grammar were chosen)")
 let chosen: Set<ReadingField> = [.vocabulary, .language]
-for level in ReadingLevel.allCases {
-    for text in [ReadingPlanner.instructions(level: level, fields: chosen), ReadingPlanner.aloudInstructions(level: level, fields: chosen), ReadingPlanner.newLevelInstructions(level: level, fields: chosen)] {
-        check(!text.contains("S or K") && !text.contains("K line") && !text.contains("S line") && !text.contains("K|") && !text.contains("S|the") && text.contains("these kinds only: W, L"), "\(level): none of the others is asked for")
+for mask in 0..<16 {
+    let fields = Set(ReadingField.allCases.enumerated().filter { mask & (1 << $0.offset) != 0 }.map(\.element))
+    for level in ReadingLevel.allCases {
+        for text in [ReadingPlanner.instructions(level: level, fields: fields), ReadingPlanner.aloudInstructions(level: level, fields: fields), ReadingPlanner.newLevelInstructions(level: level, fields: fields)] {
+            func has(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+            // A line of this kind shown or demanded (examples: "K|a name" and "one S or K line", https://regex101.com)
+            for field in ReadingField.allCases {
+                let letter = field.letter, asked = has("(^|[^A-Z])\(letter)\\|") || has("\(letter) (or [A-Z] )?lines? (also|of a page)") || has("(?m)^- \(letter), ")
+                check(asked == fields.contains(field), "\(level) \(fields.map(\.letter).sorted()): \(letter) \(asked ? "asked for" : "missing")")
+            }
+        }
     }
-    check(!ReadingPlanner.instructions(level: level).contains("these kinds only"), "all chosen: as it was")
 }
-check(ReadingPlanner.instructions(level: .middle, fields: [.knowledge]).contains("At least one K line"), "only one of the two")
 let unordered = """
     N|166|167
     Z|left|1|정도로 타락한
@@ -369,7 +375,8 @@ let unordered = """
     G|page|저자는 아끼라고 해요.
     """
 if case .notes(let all) = ReadingPlanner.answer(unordered, explained: []), case .notes(let some) = ReadingPlanner.answer(unordered, explained: [], fields: chosen, gist: false) {
-    check(all.map(\.term) == ["자타", "고혈", "군주된", "카이사르라는 반론", "악덕", "page"], "in the order of the book: \(all.map(\.term))")
+    check(ReadingPlanner.inOrder(all).map(\.term) == ["자타", "고혈", "군주된", "카이사르라는 반론", "악덕", "page"], "in the order of the book: \(all.map(\.term))")
+    let some = ReadingPlanner.inOrder(some)
     check(some.map(\.term) == ["자타", "고혈", "군주된", "악덕"] && some[3].place?.spoken == "167쪽 맨 아래 줄", "what is switched off is left out, and its place goes to no other: \(some.map(\.term))")
     check(some[1].place?.after == nil && some[2].place?.after == nil && some[1].place?.before == "오늘날" && some[0].place?.after == "왜냐하면", "two different sentences behind the same one: none is named")
 } else { check(false, "no notes") }

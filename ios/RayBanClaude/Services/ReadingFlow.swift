@@ -338,13 +338,17 @@ enum ReadingGuess: Int, Codable, CaseIterable, Identifiable {
     static let wait: TimeInterval = 15
 
     /// A sentence is worth thinking about. A word only when there is room for two, or when sentences are not explained at all
-    /// - Parameter asked: so often on this page already
-    func asks(about note: ReadingNote, asked: Int, fields: Set<ReadingField>) -> Bool {
+    /// What was chosen has to come true on every page: with no sentence on it a word is asked about, and where neither is explained, what there is
+    /// - Parameters:
+    ///   - asked: so often on this page already
+    ///   - ahead: a sentence is explained later on this page
+    func asks(about note: ReadingNote, asked: Int, fields: Set<ReadingField>, sentenceAhead ahead: Bool) -> Bool {
         guard asked < rawValue else { return false }
         switch note.kind {
         case .sentence: return true
-        case .word: return self == .twice || !fields.contains(.comprehension)
-        case .language, .knowledge, .correction, .gist, .question: return false
+        case .word: return self == .twice || !ahead
+        case .language, .knowledge: return fields.isDisjoint(with: [.comprehension, .vocabulary])
+        case .correction, .gist, .question: return false
         }
     }
 
@@ -353,7 +357,7 @@ enum ReadingGuess: Int, Codable, CaseIterable, Identifiable {
     ///   - first: of this reading; says how to get on without an answer
     static func question(_ note: ReadingNote, placed: Bool, first: Bool) -> String {
         (placed ? "" : note.kind == .sentence ? "방금 들은 “\(note.term)”, 이 문장은요. " : "“\(note.term)”. ")
-            + "어떤 뜻일 것 같으세요?" + (first ? " 모르겠다고 하시면 바로 설명할게요." : "")
+            + (note.kind == .language ? "왜 이렇게 쓸까요?" : note.kind == .knowledge ? "저자가 이 이야기를 왜 꺼냈을까요?" : "어떤 뜻일 것 같으세요?") + (first ? " 모르겠다고 하시면 바로 설명할게요." : "")
     }
 
     enum Heard: Equatable {
@@ -392,7 +396,7 @@ enum ReadingGuess: Int, Codable, CaseIterable, Identifiable {
     static let maxTokens = 300
 
     static let instructions = """
-        Someone reads a book together with you. Before you explained a passage you asked 어떤 뜻일 것 같으세요?, and they said what they think. \
+        Someone reads a book together with you. Before you explained a passage you asked what they think it means (or why it is written so, or why the author brings it up), and they said what they think. \
         You get the text, the passage, the explanation that is read to them right after your reply, and what speech recognition heard: take misheard words by their sound.
 
         Answer with exactly one line, nothing else:

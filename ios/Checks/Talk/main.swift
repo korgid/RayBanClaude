@@ -104,8 +104,12 @@ print("What do you think it means?")
 do {
     let sentence = ReadingNote(kind: .sentence, term: "그 결과 그들은", explanation: "원인을 신하에게서 찾는 문장이에요."), word = ReadingNote(kind: .word, term: "혜안", explanation: "꿰뚫어 보는 눈이에요.")
     let all = Set(ReadingField.allCases)
-    check(!ReadingGuess.off.asks(about: sentence, asked: 0, fields: all) && ReadingGuess.once.asks(about: sentence, asked: 0, fields: all) && !ReadingGuess.once.asks(about: sentence, asked: 1, fields: all)
-          && ReadingGuess.twice.asks(about: word, asked: 1, fields: all) && !ReadingGuess.once.asks(about: word, asked: 0, fields: all) && ReadingGuess.once.asks(about: word, asked: 0, fields: [.vocabulary]), "as often as chosen")
+    let rule = ReadingNote(kind: .language, term: "오랫동안", explanation: "오래와 동안이 만난 말이에요."), story = ReadingNote(kind: .knowledge, term: "로마", explanation: "옛 나라예요.")
+    func asks(_ guess: ReadingGuess, _ note: ReadingNote, _ asked: Int, _ fields: Set<ReadingField>, ahead: Bool = false) -> Bool { guess.asks(about: note, asked: asked, fields: fields, sentenceAhead: ahead) }
+    check(!asks(.off, sentence, 0, all) && asks(.once, sentence, 0, all) && !asks(.once, sentence, 1, all) && asks(.twice, word, 1, all) && !asks(.once, word, 0, all, ahead: true), "as often as chosen")
+    check(asks(.once, word, 0, all) && asks(.once, word, 0, [.vocabulary, .language]), "no sentence on this page: a word, so that the question comes at all")
+    check(asks(.once, rule, 0, [.language]) && asks(.once, story, 0, [.knowledge, .language]) && !asks(.once, rule, 0, [.vocabulary, .language]), "only grammar or background chosen: about these")
+    check(ReadingGuess.question(rule, placed: true, first: false) == "왜 이렇게 쓸까요?", "asked so that it can be answered")
     check(ReadingGuess.question(word, placed: true, first: false) == "어떤 뜻일 것 같으세요?" && ReadingGuess.question(sentence, placed: false, first: true).contains("그 결과 그들은"), "the question names the place when nobody has")
     for text in ["몰라", "잘 모르겠어", "글쎄요", "그냥 설명해 줘", "패스", "음 모르겠는데요", "바로 알려 줘", "무슨 뜻이야"] { check(ReadingGuess.heard(text) == .explain, "explain: \(text)") }
     for text in ["백성은 몰라도 된다는 뜻 같아", "운이 중요하다는 뜻인가", "신하를 잘 뽑으라는 말", "천천히 다가가라는 뜻 같아요", "전쟁을 그만두라는 얘기"] { check(ReadingGuess.heard(text) == .guess(text), "guess: \(text) \(ReadingGuess.heard(text))") }

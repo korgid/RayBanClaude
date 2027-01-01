@@ -848,7 +848,8 @@ enum ReadingPlanner {
     private static func explanationLines(_ fields: Set<ReadingField>) -> String { ReadingField.allCases.filter(fields.contains).map(\.line).joined(separator: "\n") }
 
     private static func explanationRules(_ level: ReadingLevel, _ fields: Set<ReadingField>) -> String {
-        guard !fields.isEmpty else { return "- None are wanted." }
+        guard !fields.isEmpty else { return "- None are wanted: no W, S, L or K line at all." }
+        let sample = fields.contains(.vocabulary) ? "W|등대|명사|" : "(등대) "
         return """
         - The listener reads to understand what the author thinks and why, to think along, and to become a better reader. Before you write, find the point \
         of these pages and how each paragraph serves it. The test for every explanation: does the author's thought become clearer by it, or can the \
@@ -860,8 +861,8 @@ enum ReadingPlanner {
         it supports or limits; how it follows from what came before. The bare meaning at most in half a sentence.
         - Never an entry of a dictionary or an encyclopaedia. Who a people or a person was, in which century and where, is said only as far \
         as the argument needs it. If your explanation (other than an L line) would fit the same word in any other book, it is wrong.
-          Wrong: W|등대|명사|바닷가에서 불빛으로 뱃길을 알려 주는 탑이에요.
-          Right: W|등대|명사|바로 앞에서 말한 흔들리지 않는 원칙을 눈에 보이게 바꾼 말이에요. 파도는 움직여도 등대는 제자리라서, 지도자도 그래야 한다는 주장을 받쳐 줘요.
+          Wrong: \(sample)바닷가에서 불빛으로 뱃길을 알려 주는 탑이에요.
+          Right: \(sample)바로 앞에서 말한 흔들리지 않는 원칙을 눈에 보이게 바꾼 말이에요. 파도는 움직여도 등대는 제자리라서, 지도자도 그래야 한다는 주장을 받쳐 줘요.
         - Only what these pages, the text read before or well-established facts bear out. The author's own claim is given as 저자는 …라고 해요; where you \
         interpret, say so: …로 볼 수 있어요. When the reason is not clear from the text, do not invent one.
         - Korean, words that \(level.reader) knows, but do not talk down. Two short sentences, three at most, together at most \(level.longestNote) letters, \
@@ -898,7 +899,7 @@ enum ReadingPlanner {
     }
 
     /// As the eye goes through the book. One without a place stays behind the one it came after, what the author says at the end
-    private static func inOrder(_ notes: [ReadingNote]) -> [ReadingNote] {
+    static func inOrder(_ notes: [ReadingNote]) -> [ReadingNote] {
         var last = (0, 0)
         return notes.enumerated().map { index, note -> (note: ReadingNote, key: (Int, Int, Int)) in
             if note.kind == .gist || note.kind == .question { return (note, (2, 0, index)) }
@@ -1047,7 +1048,7 @@ enum ReadingPlanner {
 
         The explanations (\(ReadingField.allCases.filter(fields.contains).map(\.letter).joined(separator: ", "))):
         - They follow a BT or HT line in the same way as a T line.
-        - At most 3 on a page and the difficult words, most T lines have none. Never for a word you could not read clearly.
+        - At most 3 on a page\(fields.contains(.vocabulary) ? " and the difficult words" : ""), most T lines have none. Never for a word you could not read clearly.
         \(explanationRules(level, fields))
 
         Broken sentences (E):
@@ -1313,7 +1314,7 @@ enum ReadingPlanner {
             guard let own = notes[index].place, let before = own.before, let after = own.after else { continue }
             if places.contains(where: { $0 == own && $0.before == before && $0.after.map { $0 != after } == true }) { notes[index].place?.after = nil }
         }
-        if !notes.isEmpty { return .notes(inOrder(notes)) }
+        if !notes.isEmpty { return .notes(notes) }
         if repeated { return .nothingNew }
         let words = text.uppercased()
         if words.contains("UNREADABLE") { return .unreadable }

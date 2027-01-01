@@ -128,6 +128,8 @@ struct ClaudeConfig: Codable, Equatable {
     var readingRecalls: Bool = false
     /// Reading aloud: when the explanations come
     var readingNotes: ReadingNotes = .between
+    /// "전체 읽기만" is the one way without them
+    var readingExplains: Bool { readingMode != .aloud || readingNotes != .none }
     var readingStyle: ReadingStyle {
         get { ReadingStyle(mode: readingMode, notes: readingNotes) }
         set {

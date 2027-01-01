@@ -5958,6 +5958,8 @@ final class SessionViewModel: ObservableObject {
         practises = false
         readsRenewed = false
         guard let session = reading else { return }
+        // The button instead of an answer to "다시 읽을까요?"
+        if asksGoingOn { (asksGoingOn, afterTalk) = (false, nil) }
         if readsOwn {
             Task { await sendText("설명 시작") } // the same way as by voice
             return

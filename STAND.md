@@ -323,7 +323,13 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
   - **A stop was lifted by "저장"** in Settings (other fields, other way of reading). Now only the user lifts it.
   - **Drive:** one file that Google refused kept back all the ones after it. Now the others go on, and it is tried again when the app is opened.
   - **Records switched off and on during a reading:** the sound so far was lost. Now it is closed first.
+- Compiled on a Mac, all checks passed (run 53158037856, 36f2d67).
 - Known, not fixed: a page turned within the seconds before its text has arrived is missing in "원문"; iOS restarting its sound service (`mediaServicesWereReset`, rare) is not handled.
+
+## Reading screen and the line about the microphone (branch `claude/reading-aide`, 2027-01-02 from 00:41, both asked for by the user; not in 202701020012)
+- The player filled the screen of the iPhone SE. Now it is folded into one thin row (`SmallReadingPlayer`; "펼치기" / "접기", remembered), and the screen shows the text that was read in large letters (`ReadingPageView.swift`, pages kept in `ReadingText`): the sentence being said is marked and followed, not while the user scrolls ("지금 읽는 곳으로" goes back), size 18 to 36 points (22 unless changed), a tap on a sentence of the open page reads from there, "대화" shows the conversation.
+- The line on top said "준비됨 · 부르면 들어요" with the microphone off. Now it follows the recording itself (`Hearing` in `ReadingTalk.swift`, `SpeechManager.hearing`, looked at twice a second): "지금은 안 들어요 · 눌러서 말하기", and a tap on it starts listening. During a reading it says whether the name has to come first. Add new states there, never a fixed text.
+- Checks: `ios/Checks/Reading`, `ios/Checks/Talk`. Not tested on the iPhone.
 
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.

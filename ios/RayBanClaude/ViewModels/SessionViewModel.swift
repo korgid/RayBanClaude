@@ -1054,15 +1054,19 @@ final class SessionViewModel: ObservableObject {
         if DemoMode.showReading || DemoMode.showBookCamera {
             var session = ReadingSession(startedAt: Date())
             session.isByHand = DemoMode.showBookCamera
-            talkSign = .thinking("은혜가 무슨 뜻이야")
+            if DemoMode.showReadingOpen { talkSign = .thinking("은혜가 무슨 뜻이야") }
+            session.isByHand = session.isByHand || !DemoMode.showReadingOpen
             reading = session
             config.readingStyle = .aloudBetween
             (1...3).forEach { stack.add([URL(fileURLWithPath: "/\($0)")], takenAt: Date()) }
             let lines = ["사람들은 오래된 길을 따라 걸었다.", "그 길은 강을 끼고 산 아래로 이어졌다.", "강가에는 이름 모를 꽃이 피어 있었다.", "아이들은 꽃을 꺾지 않고 바라보기만 했다."]
-            pagePlace = PagePlace(step: 6, all: (0..<20).map { PagePlace.Step(text: lines[$0 % lines.count], isNote: $0 % 6 == 3) }, page: 161)
+            hearing = .reading(needsName: false)
+            let note = "💡 끼고 (동사): 강을 곁에 두고 나란히 간다는 말이에요."
+            (160...161).forEach { page in pagePlace = PagePlace(step: 6, all: (0..<20).map { PagePlace.Step(text: $0 % 6 == 3 ? note : lines[$0 % lines.count], isNote: $0 % 6 == 3) }, page: page) }
             if DemoMode.showBookCamera { (collects, takesSeveral, wantsBookCamera) = (true, true, true) } else { _ = stack.next() }
         }
         if DemoMode.showMeeting {
+            hearing = .meeting
             meetingActive = true
             meetingHeardCount = 12
             meetingLastHeard = tr("The limit for this area is 50 ppm.", "이 구역 기준은 50ppm입니다.")
@@ -3134,6 +3138,8 @@ final class SessionViewModel: ObservableObject {
     private func startReading() async {
         wakeFromPowerSave()
         speechManager.stopListening()
+        readingText = ReadingText()
+        followsText = true
         var session = ReadingSession(startedAt: Date())
         session.isByHand = activeFrameSource == .iPhone || !rayBanManager.isRegistered
         if goesOnFromBookmark, let bookmark { session.goOn(from: bookmark) }
@@ -5638,7 +5644,27 @@ final class SessionViewModel: ObservableObject {
     private var openPages: [Int] = []
     /// The user has turned the page since
     private var hasTurned = false { didSet { if hasTurned { kept = nil } } }
-    @Published private(set) var pagePlace: PagePlace?
+    @Published private(set) var pagePlace: PagePlace? {
+        didSet {
+            var text = readingText
+            text.follow(pagePlace)
+            if text != readingText { readingText = text }
+        }
+    }
+    /// Looked at twice a second while the screen is on: iOS, a call or another app may switch the microphone off without a word
+    @Published private(set) var hearing = Hearing.off
+    func refreshHearing() {
+        guard !DemoMode.isActive else { return }
+        var now = speechManager.hearing
+        if meetingActive { now = now == .meeting ? interpretingOnly ? .translation : .meeting : .resting }
+        // Beside a book one's own reading needs no name: nothing is being read aloud
+        if case .reading = now, readsOwn { now = .reading(needsName: false) }
+        if hearing != now { hearing = now }
+    }
+    /// Everything read so far, for the screen
+    @Published private(set) var readingText = ReadingText()
+    /// The text moves with the voice, until the user moves it
+    @Published var followsText = true
     /// Moved while a sentence was being said: it does not count as heard
     private var hasMoved = false
     private var heard: Set<String> = []
@@ -5728,6 +5754,7 @@ final class SessionViewModel: ObservableObject {
     /// The slider and the buttons of the player, or "다시 읽기" (0)
     func movePage(to index: Int) {
         practises = false
+        followsText = true
         guard let session = reading, let place = pagePlace, !takesPictures else { return }
         defer { if pagePlace == place { pagePlace = place.moved(to: index) } }
         moves += 1

@@ -529,6 +529,32 @@ do {
     check([.previous, .next, .previousNote, .nextNote].allSatisfy { none.target($0) == nil } && !none.hasText, "nothing there yet")
 }
 
+print("The text on the screen")
+do {
+    func page(_ number: Int?, _ texts: [String], notes: [String] = [], at step: Int = 0) -> PagePlace {
+        PagePlace(step: step, all: texts.map { .init(text: $0, isNote: false) } + notes.map { .init(text: $0, isNote: true) }, page: number)
+    }
+    var text = ReadingText()
+    text.follow(nil)
+    check(text.pages.isEmpty && text.now == nil, "nothing read yet")
+    text.follow(page(nil, ["가"]))
+    text.follow(page(160, ["가", "나"], at: 1))
+    text.follow(page(160, ["가", "나", "다"], notes: ["뜻"], at: 2))
+    check(text.pages.count == 1 && text.pages[0].steps.count == 4 && text.pages[0].number == 160 && text.now?.step == 2, "a page grows while its text arrives")
+    text.follow(nil)
+    check(text.pages.count == 1 && text.now == nil, "the text stays while the next page is photographed")
+    text.follow(page(161, ["다"]))
+    text.follow(page(161, ["다", "라", "마"], at: 1))
+    check(text.pages.map(\.number) == [160, 161] && text.now?.page == text.pages[1].id, "the same short sentence on two pages")
+    text.follow(page(160, ["가", "나", "다"], notes: ["다른 뜻", "새 뜻"], at: 0))
+    check(text.pages.count == 2 && text.pages[0].steps.count == 5 && text.now?.page == text.pages[0].id, "heard again with new explanations: not there twice")
+    text.follow(page(nil, [], notes: ["설명 하나"]))
+    text.follow(page(nil, [], notes: ["설명 하나", "설명 둘"], at: 1))
+    check(text.pages.count == 3 && text.pages[2].steps.count == 2, "explanations only")
+    for number in 200..<260 { text.follow(page(number, ["\(number)쪽"])) }
+    check(text.pages.count == 40 && text.pages.last?.number == 259 && Set(text.pages.map(\.id)).count == 40, "not without end")
+}
+
 print("Speed and pauses of the voice")
 for text in ["조금 천천히 읽어 줘", "천천히 읽어 줘", "더 천천히", "천천히", "책 좀 더 천천히 읽어 줘", "읽는 속도 느리게 해 줘", "읽는 속도를 좀 줄여 줘"] {
     check(ReadingPlanner.speed(askedBy: text, reading: true) == .slower && ReadingPlanner.reply(text) == nil, text)

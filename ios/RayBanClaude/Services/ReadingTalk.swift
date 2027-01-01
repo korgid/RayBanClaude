@@ -22,6 +22,52 @@ enum TalkSign: Equatable {
     }
 }
 
+/// What the microphone is really doing, for the line on top of the screen. "준비됨 · 부르면 들어요" looked as if the app heard
+/// whatever was said, with the microphone switched off (user, 2027-01-02: "이상태에서 그냥 말하면 들어? 듣지 않지")
+enum Hearing: Equatable {
+    case off
+    /// It was asked to listen, and no sound arrives yet
+    case starting
+    /// A command or an answer
+    case command
+    case meeting, translation
+    /// A meeting or a translation runs, but a call or another app has the microphone
+    case resting
+    /// Beside a book; through a loudspeaker the name has to come first
+    case reading(needsName: Bool)
+    /// "AI 클로드"
+    case wakeWord
+
+    var isOn: Bool { ![.off, .starting, .resting].contains(self) }
+
+    func korean(name: String) -> String {
+        switch self {
+        case .off: return "지금은 안 들어요 · 눌러서 말하기"
+        case .starting: return "마이크 켜는 중"
+        case .command: return "듣고 있어요 · 말씀하세요"
+        case .meeting: return "회의를 듣고 있어요"
+        case .translation: return "번역할 말을 듣고 있어요"
+        case .resting: return "지금은 안 들어요 · 잠시 쉬는 중"
+        case .reading(needsName: true): return "듣고 있어요 · “\(name)”부터 말해요"
+        case .reading: return "듣고 있어요 · 그냥 말씀하세요"
+        case .wakeWord: return "“AI 클로드”라고 부르세요"
+        }
+    }
+    func english(name: String) -> String {
+        switch self {
+        case .off: return "Not listening · tap to speak"
+        case .starting: return "Starting the microphone"
+        case .command: return "Listening · go ahead"
+        case .meeting: return "Listening to the meeting"
+        case .translation: return "Listening for the translation"
+        case .resting: return "Not listening · paused"
+        case .reading(needsName: true): return "Listening · say “\(name)” first"
+        case .reading: return "Listening · just speak"
+        case .wakeWord: return "Say \"Hey Claude\""
+        }
+    }
+}
+
 /// Somebody has begun to speak and the book has stopped: what happens next, until words show whether it was for the app
 struct TalkHold {
     enum Step: Equatable { case wait, goOn, take(String), askAgain }

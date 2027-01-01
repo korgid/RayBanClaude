@@ -36,6 +36,8 @@ enum DemoMode {
     static var fetchesEngines: Bool { isActive && arguments.contains("-demoEngines") }
     /// A book is being read, three pages photographed in advance
     static var showReading: Bool { isActive && arguments.contains("-demoReading") }
+    /// The same with all buttons of the player
+    static var showReadingOpen: Bool { isActive && arguments.contains("-demoReadingOpen") }
     /// The page with the shutter while several pages are being photographed
     static var showBookCamera: Bool { isActive && arguments.contains("-demoBookCamera") }
     static var showPowerSave: Bool { isActive && arguments.contains("-demoPowerSave") }

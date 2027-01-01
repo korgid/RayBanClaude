@@ -9,6 +9,14 @@ struct ContentView: View {
     @ObservedObject private var playlists = YouTubePlaylists.shared
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// All buttons of the reading's player, or one row of them
+    @AppStorage("RayBanClaudeReadingPlayerOpen") private var storedPlayerOpen = false
+    private var playerOpen: Bool {
+        get { DemoMode.isActive ? DemoMode.showReadingOpen : storedPlayerOpen }
+        nonmutating set { storedPlayerOpen = newValue }
+    }
+    /// The conversation instead of the text, while a book is read
+    @State private var showsChat = false
     @State private var page: AppPage?
     @State private var menuOpen = false
     @State private var textInput = ""
@@ -18,6 +26,7 @@ struct ContentView: View {
     /// "Somewhere else": the field asks for a destination, and what is typed is sent as a route
     @State private var askingDestination = false
     @FocusState private var fieldFocused: Bool
+    private let hearingClock = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
     private let appearanceClock = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -62,6 +71,8 @@ struct ContentView: View {
             .onChange(of: viewModel.config.appearanceMode) { _, _ in AppearanceController.apply(viewModel.config) }
             .onChange(of: viewModel.config.lightFromMinutes) { _, _ in AppearanceController.apply(viewModel.config) }
             .onChange(of: viewModel.config.darkFromMinutes) { _, _ in AppearanceController.apply(viewModel.config) }
+            .onReceive(hearingClock) { _ in viewModel.refreshHearing() }
+            .onChange(of: viewModel.state) { viewModel.refreshHearing() }
             .onReceive(appearanceClock) { _ in AppearanceController.apply(viewModel.config) }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
             .task { await requestPermissionsAndConnect() }
@@ -102,6 +113,13 @@ struct ContentView: View {
         .background(Color.hudBackground.ignoresSafeArea())
     }
 
+    /// The text of the book instead of the conversation
+    private var showsPage: Bool {
+        viewModel.reading != nil && viewModel.config.readingMode != .own && !viewModel.readingText.pages.isEmpty && !showsChat
+    }
+    /// One row of buttons below the text, nothing else
+    private var isReadingOnly: Bool { showsPage && !playerOpen && !fieldFocused }
+
     private func setMenu(_ open: Bool) {
         fieldFocused = false
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { menuOpen = open }
@@ -119,8 +137,8 @@ struct ContentView: View {
             }
             promptCards
             bannerStack
-            inputBar.padding(.horizontal, 16).padding(.top, 10)
-            if !fieldFocused { functionButtons.padding(.top, 12) }
+            if !isReadingOnly { inputBar.padding(.horizontal, 16).padding(.top, 10) }
+            if !fieldFocused, !isReadingOnly { functionButtons.padding(.top, 12) }
         }
         .padding(.bottom, 8)
         .animation(.easeInOut(duration: 0.2), value: viewModel.state)
@@ -132,7 +150,8 @@ struct ContentView: View {
 
     private var topBar: some View {
         ZStack {
-            statusLine.padding(.horizontal, 96)
+            // Between the menu on the left and the two buttons on the right
+            statusLine.padding(.leading, 50).padding(.trailing, 94)
             HStack(spacing: 0) {
                 Button {
                     haptic()
@@ -207,29 +226,65 @@ struct ContentView: View {
     }
 
     private var statusLine: some View {
+        Button(action: micTapped) { statusText }
+            .buttonStyle(.press)
+            .disabled(!canTapStatus)
+    }
+
+    /// The line says "눌러서 말하기" only when a tap does that
+    private var canTapStatus: Bool {
+        switch viewModel.state {
+        case .idle, .standby: return viewModel.hearing == .off && !viewModel.config.powerSave
+        case .disconnected: return true
+        default: return false
+        }
+    }
+
+    private var statusText: some View {
         HStack(spacing: 5) {
-            Circle().fill(stateColor).frame(width: 6, height: 6)
+            if let sign = stateSign {
+                Image(systemName: sign).font(.system(size: 12, weight: .semibold)).foregroundStyle(stateColor)
+            } else {
+                Circle().fill(stateColor).frame(width: 6, height: 6)
+            }
             Text(stateText).lineLimit(1).minimumScaleFactor(0.7)
             if viewModel.activeFrameSource == .rayBan {
                 BatteryBadge(rayBanManager: viewModel.rayBanManager)
             }
         }
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(Color.hudMuted)
+        .font(.system(size: 14, weight: .medium))
+        .foregroundStyle(viewModel.hearing.isOn ? Color.hudInk : Color.hudMuted)
+        .frame(minHeight: HUDMetrics.button)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    /// Whether the microphone is on is seen without reading
+    private var stateSign: String? {
+        guard !viewModel.config.powerSave, !viewModel.musicYield else { return nil }
+        switch viewModel.state {
+        case .idle, .standby, .listening: return viewModel.hearing.isOn ? "mic.fill" : "mic.slash.fill"
+        default: return nil
+        }
     }
 
     private var stateText: String {
         if viewModel.config.powerSave { return tr("Power save", "절전 중") }
         if viewModel.musicYield { return tr("Music – resting", "음악 재생 중 · 쉬는 중") }
-        if viewModel.state == .idle || viewModel.state == .standby, let work = viewModel.readingWork { return tr(work.english, work.korean) }
-        return viewModel.state.label
+        switch viewModel.state {
+        case .idle, .standby:
+            return tr(viewModel.hearing.english(name: CallNames.current.own), viewModel.hearing.korean(name: CallNames.current.own))
+        case .listening:
+            let hearing = viewModel.hearing.isOn ? viewModel.hearing : .starting
+            return tr(hearing.english(name: CallNames.current.own), hearing.korean(name: CallNames.current.own))
+        default: return viewModel.state.label
+        }
     }
 
     private var stateColor: Color {
         switch viewModel.state {
-        case .disconnected, .listening: return .hudBad
-        case .idle, .standby: return .hudOK
+        case .disconnected: return .hudBad
+        case .idle, .standby, .listening: return viewModel.hearing.isOn ? .hudOK : .hudMuted
         case .thinking: return .hudWarn
         case .speaking: return .hudSwitch
         }
@@ -239,7 +294,9 @@ struct ContentView: View {
 
     @ViewBuilder
     private var conversation: some View {
-        if viewModel.transcript.isEmpty, viewModel.currentTranscription.isEmpty {
+        if showsPage {
+            ReadingPageView(viewModel: viewModel, showsChat: $showsChat)
+        } else if viewModel.transcript.isEmpty, viewModel.currentTranscription.isEmpty {
             ScrollView(.vertical, showsIndicators: false) { welcome }
                 .scrollDismissesKeyboard(.interactively)
         } else {
@@ -649,9 +706,11 @@ struct ContentView: View {
                     .font(.hudMono(11, weight: .medium))
                     .foregroundStyle(Color.hudInk)
                 Spacer()
-                Button(tr("End", "끝내기")) { viewModel.toggleReading() }
-                    .font(.hudMono(11, weight: .medium))
-                    .foregroundStyle(Color.hudViolet)
+                if showsChat, !viewModel.readingText.pages.isEmpty, viewModel.config.readingMode != .own {
+                    bannerButton(tr("Text", "글 보기")) { showsChat = false }
+                }
+                bannerButton(tr("End", "끝내기")) { viewModel.toggleReading() }
+                if playerOpen, viewModel.config.readingMode != .own { bannerButton(tr("Fold", "접기")) { playerOpen = false } }
             }
             // So large that it is seen from the book (user, 2027-01-01)
             if let sign = viewModel.talkSign ?? (viewModel.state == .listening ? .hearing : nil) {
@@ -687,7 +746,10 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             let isOwn = viewModel.config.readingMode == .own
-            if !isOwn { ReadingPlayer(viewModel: viewModel) }
+            if !isOwn, !playerOpen {
+                SmallReadingPlayer(viewModel: viewModel, isByHand: reading.isByHand) { playerOpen = true }
+            } else {
+            if !isOwn { ReadingPlayer(viewModel: viewModel, showsText: !showsPage) }
             HStack(spacing: 6) {
                 readingButton(reading.isByHand ? "camera" : "doc.text.viewfinder", reading.isByHand ? tr("Take picture", "촬영") : tr("Analyze page", "페이지 분석")) { viewModel.analyzePage() }
                     .disabled(viewModel.takesPictures)
@@ -706,11 +768,19 @@ struct ContentView: View {
                     }
                 }
             }
+            }
         }
         .buttonStyle(.press)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .hudPanel(border: .hudViolet)
+    }
+
+    private func bannerButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Color.hudViolet)
+            .frame(minWidth: 48, minHeight: 36)
     }
 
     private func readingButton(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {

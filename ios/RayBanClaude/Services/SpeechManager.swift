@@ -918,6 +918,17 @@ final class SpeechManager: NSObject, ObservableObject {
     /// The iPhone's microphone records and goes on doing so behind a locked screen
     var hearsReader: Bool { AudioSessionManager.shared.hearsReader && audioEngine.isRunning }
 
+    /// Not what was asked for, but what is: the recording runs, and somebody makes use of it
+    var hearing: Hearing {
+        let runs = audioEngine.isRunning && tapInstalled
+        switch listenMode {
+        case .meeting: return runs ? .meeting : .resting
+        case .command: return runs ? .command : .starting
+        case .standby: return runs ? .wakeWord : .off
+        default: return runs && hearsTalk ? .reading(needsName: !AudioSessionManager.shared.soundIsOnEars) : .off
+        }
+    }
+
     /// Only possible while this app is in front. false: it can speak, but hears nothing
     func hearReader() -> Bool {
         stopListening()

@@ -5,6 +5,8 @@ import SwiftUI
 /// (user, 2027-01-01: "멈추기 재생 등 일반 재생 플레이어처럼")
 struct ReadingPlayer: View {
     @ObservedObject var viewModel: SessionViewModel
+    /// The page above shows the text already
+    var showsText = true
     /// While the finger is on it, the voice does not move it
     @State private var held: Double?
 
@@ -15,7 +17,7 @@ struct ReadingPlayer: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let text = held.flatMap({ place?.moved(to: Int($0)).text }) ?? place?.text {
+            if showsText || held != nil, let text = held.flatMap({ place?.moved(to: Int($0)).text }) ?? place?.text {
                 Text(text)
                     .font(.system(size: 18))
                     .foregroundStyle(Color.hudInk)
@@ -110,6 +112,48 @@ struct ReadingPlayer: View {
                 .background(Color.hudBubble, in: Capsule())
         }
         .accessibilityLabel(tr("Speed", "재생 속도"))
+    }
+}
+
+/// The same in one row, so that the screen belongs to the text (user, 2027-01-02); "펼치기" shows everything
+struct SmallReadingPlayer: View {
+    @ObservedObject var viewModel: SessionViewModel
+    let isByHand: Bool
+    let onOpen: () -> Void
+
+    private var place: PagePlace? { viewModel.pagePlace }
+    private var share: Double { place.map { Double(min($0.step + 1, $0.steps)) / Double(max($0.steps, 1)) } ?? 0 }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ProgressView(value: share).tint(Color.hudViolet).accessibilityHidden(true)
+            HStack(spacing: 0) {
+                item("backward.end.fill", tr("Back", "이전")) { viewModel.jump(.previous) }
+                    .disabled(place?.target(.previous) == nil || viewModel.takesPictures)
+                item(viewModel.readingStands ? "play.fill" : "pause.fill", viewModel.readingStands ? tr("Play", "재생") : tr("Stop", "멈춤"), isMain: true) { viewModel.playOrPause() }
+                item("forward.end.fill", tr("Next", "다음")) { viewModel.jump(.next) }
+                    .disabled(place?.target(.next) == nil || viewModel.takesPictures)
+                item("lightbulb", tr("Explain", "설명")) { viewModel.explainNow() }
+                // Needed after every page
+                if isByHand {
+                    item("camera", tr("Picture", "촬영")) { viewModel.analyzePage() }.disabled(viewModel.takesPictures)
+                }
+                item("chevron.up", tr("More", "펼치기"), action: onOpen)
+            }
+        }
+        .buttonStyle(.press)
+    }
+
+    private func item(_ icon: String, _ title: String, isMain: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: isMain ? 26 : 20, weight: .semibold)).frame(height: 27)
+                Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(Color.hudInk)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .contentShape(Rectangle())
+        }
     }
 }
 

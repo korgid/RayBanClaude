@@ -183,5 +183,12 @@ do {
     check(MendFirst.question(ReadingNote(kind: .correction, term: "군주는", explanation: "", printed: "군주는 백성이 사랑받는다.", corrected: ""), placed: true).hasPrefix("책에는 “군주는 백성이 사랑받는다.”"), "the broken sentence is named")
 }
 
+print("What the line on top says about the microphone")
+let signs: [Hearing] = [.off, .starting, .command, .meeting, .translation, .resting, .reading(needsName: true), .reading(needsName: false), .wakeWord]
+check(Hearing.off.korean(name: "민자") == "지금은 안 들어요 · 눌러서 말하기", "switched off: said so, and what a tap does")
+check(signs.filter { !$0.isOn } == [.off, .starting, .resting], "on only when sound arrives")
+check(signs.allSatisfy { $0.korean(name: "민자").contains("듣고 있어요") == ($0.isOn && $0 != .wakeWord) }, "never claims to listen with the microphone off")
+check(Hearing.reading(needsName: true).korean(name: "민자").contains("민자"), "through a loudspeaker the name comes first")
+
 print(failures == 0 ? "All talk checks passed" : "\(failures) talk checks FAILED")
 exit(failures == 0 ? 0 : 1)

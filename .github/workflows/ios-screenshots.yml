@@ -160,6 +160,7 @@ jobs:
           NAME=28-settings-voices shoot -demoSettings -demoSettingsPage voices "${KO[@]}"
           NAME=29-settings-advanced-page shoot -demoSettings -demoSettingsPage advanced "${KO[@]}"
           NAME=21-reading shoot -demoReading "${KO[@]}"
+          NAME=32-reading-open shoot -demoReading -demoReadingOpen "${KO[@]}"
           NAME=22-book-camera shoot -demoBookCamera "${KO[@]}"
           xcrun simctl ui "$UDID" appearance dark
           NAME=14-conversation-dark shoot "${KO[@]}"

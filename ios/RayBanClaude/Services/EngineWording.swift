@@ -40,7 +40,7 @@ extension EngineStore {
             status.offersMobileData = true
             status.isWaiting = true
         } else if now.contains(.failed), !now.contains(where: isMoving) {
-            status.line = tr("The voice and speech models could not be fetched. \(inTheMeantime)", "엔진을 받지 못했어요. 인터넷을 확인하고 다시 받아 주세요. \(inTheMeantime)")
+            status.line = tr("The voice and speech models could not be fetched. \(inTheMeantime)", "엔진을 받지 못했어요. 인터넷을 확인하고 다시 받아 주세요. \(inTheMeantime)") + (problem.map { " (\($0))" } ?? "")
             status.offersAgain = true
         } else if now.allSatisfy({ $0 == .checking }) {
             status.line = tr("Checking the voice and speech models. One moment.", "엔진이 온전한지 확인하고 있어요. 잠시면 돼요.")

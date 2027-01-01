@@ -179,6 +179,7 @@ do {
     check(wait(5) { if case .failed? = away.states[.voice] { return true }; if case .loading? = away.states[.voice] { return true }; return false }, "no server at all: it waits or stops, nothing else happens")
     #else
     check(wait(5) { away.states[.voice] == .failed }, "no server at all: it stops")
+    check(away.fetchesItself && away.problem != nil, "iOS's own download never brought anything: the app tried it itself, and says why (\(away.problem ?? "-"))")
     #endif
 }
 

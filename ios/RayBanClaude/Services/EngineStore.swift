@@ -60,7 +60,12 @@ final class EngineStore: NSObject, @unchecked Sendable {
     private var damages: [EnginePack.Kind: Int] = [:]
     private var lastByteAt: [EnginePack.Kind: Date] = [:]
     private var retries: [EnginePack.Kind: Int] = [:]
-    private var fetchesItself = false
+    private(set) var fetchesItself = false
+    /// iOS's background download has brought something at least once
+    private var hasComeIn = false
+    /// What went wrong the last time, in the words of iOS: shown with the button, so that a picture of the screen tells it
+    private(set) var problem: String?
+    private static let missesInBackground = 2
     private var hasBegun = false
     private var isConnecting = false
     private var isWatching = false
@@ -318,6 +323,9 @@ final class EngineStore: NSObject, @unchecked Sendable {
             onChange?()
             return
         }
+        // iOS refuses its background download every time although there is a network (seen on a simulated iPhone): the app
+        // fetches it itself then, instead of trying the same way to the end
+        if count >= Self.missesInBackground, !hasComeIn, !waitsForWifi { fetchesItself = true }
         states[pack.kind] = .queued
         // Not before its pause is over, and only if nothing else has begun it since
         let ticket = (retries[pack.kind] ?? 0) + 1
@@ -421,6 +429,8 @@ final class EngineStore: NSObject, @unchecked Sendable {
 extension EngineStore: URLSessionDownloadDelegate {
     private func pack(of task: URLSessionTask) -> EnginePack? { setup.packs.first { $0.id == task.taskDescription } }
 
+    private static func named(_ error: Error) -> String { "\((error as NSError).domain) \((error as NSError).code)" }
+
     /// A task that was replaced has nothing to say any more; one from before the app was started has
     private func counts(_ task: URLSessionTask, of session: URLSession, _ pack: EnginePack) -> Bool {
         guard let current = tasks[pack.kind] else { return !settled }
@@ -431,6 +441,7 @@ extension EngineStore: URLSessionDownloadDelegate {
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard let pack = pack(of: downloadTask), tasks[pack.kind] != nil, counts(downloadTask, of: session, pack) else { return }
         lastByteAt[pack.kind] = Date()
+        hasComeIn = true
         let state = State.loading(percent: Int(min(100, totalBytesWritten * 100 / max(totalBytesExpectedToWrite, pack.archiveBytes))))
         guard states[pack.kind] != state else { return }
         states[pack.kind] = state
@@ -443,10 +454,17 @@ extension EngineStore: URLSessionDownloadDelegate {
         let code = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
         let size = (try? FileManager.default.attributesOfItem(atPath: location.path)[.size] as? NSNumber)?.int64Value
         // A page that says something went wrong is no model. `didCompleteWithError` finds no archive and tries again
-        guard (200...206).contains(code), size == pack.archiveBytes else { return }
+        guard (200...206).contains(code), size == pack.archiveBytes else {
+            problem = "HTTP \(code), \(size ?? 0) bytes"
+            return
+        }
         let place = archive(of: pack)
         try? FileManager.default.removeItem(at: place)
-        try? FileManager.default.moveItem(at: location, to: place)
+        do { try FileManager.default.moveItem(at: location, to: place) } catch {
+            // The folder may be missing: without it nothing could ever be kept
+            prepareFolder()
+            do { try FileManager.default.moveItem(at: location, to: place) } catch { problem = Self.named(error) }
+        }
         #if os(iOS)
         if let attributes = EngineArchive.attributes { try? FileManager.default.setAttributes(attributes, ofItemAtPath: place.path) }
         #endif
@@ -456,6 +474,7 @@ extension EngineStore: URLSessionDownloadDelegate {
         guard let pack = pack(of: task), counts(task, of: session, pack), !isReady(pack.kind) else { return }
         let isOld = tasks[pack.kind] == nil
         tasks[pack.kind] = nil
+        if let error { problem = Self.named(error) }
         #if canImport(Darwin)
         if let error { resumeData[pack.kind] = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data }
         #endif

@@ -175,7 +175,7 @@ jobs:
             if [ "$(files)" != "sensevoice-2024-07-17 supertonic-3-2026-05-11 " ]; then
               echo "Data: $(data)"; find "$(data)/Library" -type f -size +100k -exec ls -la {} + || true
               limited 100 xcrun simctl spawn "$UDID" log show --last 11m --style compact --predicate 'process == "RayBanClaude" OR process == "nsurlsessiond"' > "$RUNNER_TEMP/log" || true
-              grep -iE "error|finished|failed|redirect|engines|response|resum|cancel" "$RUNNER_TEMP/log" | cut -c1-260 | tail -120 || true
+              grep -v "gateway.icloud" "$RUNNER_TEMP/log" | grep -iE "error|finished|failed|redirect|engines|response|resum|cancel" | cut -c1-260 | tail -120 || true
             fi
             [ "$(files)" = "sensevoice-2024-07-17 supertonic-3-2026-05-11 " ]
             (cd "$(data)/Library/Application Support/Engines" && shasum -a 256 */*) | tee "$RUNNER_TEMP/sums"

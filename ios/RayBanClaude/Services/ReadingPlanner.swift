@@ -855,7 +855,7 @@ enum ReadingPlanner {
         listener use it when reading and writing? If not, leave it out.
         \(ReadingField.allCases.filter(fields.contains).map { "- " + $0.rule }.joined(separator: "\n"))
         - Choose the 2 or 3 most valuable for a page, not one of each kind by force. If you are told how often each kind has come so far, prefer the ones that are behind, \
-        provided the page really offers something.\(fields.contains(.vocabulary) ? difficultWords(level) : "")\(level.depth.map(depthRules) ?? "")
+        provided the page really offers something.\(fields.contains(.vocabulary) ? difficultWords(level) : "")\(level.depth.map { depthRules($0, fields) } ?? "")\(onlyThese(fields))
         - Say what the word or sentence does here: why the author brings up exactly this example, or chooses this word, at this point; which claim \
         it supports or limits; how it follows from what came before. The bare meaning at most in half a sentence.
         - Never an entry of a dictionary or an encyclopaedia. Who a people or a person was, in which century and where, is said only as far \
@@ -870,13 +870,41 @@ enum ReadingPlanner {
     }
 
     /// The higher the level, the greater the temptation to invent a scholar, an original word or a quotation
-    private static func depthRules(_ depth: String) -> String {
-        "\n" + """
-        - This reader does not need the sentence retold. At least one S or K line of a page is about: \(depth). Show it on the words of this page.
+    private static func depthRules(_ depth: String, _ fields: Set<ReadingField>) -> String {
+        // Only kinds that are wanted (user, 2027-01-01 22:12: background knowledge came although it had been switched off; it was demanded here)
+        let carriers = [ReadingField.comprehension, .knowledge].filter(fields.contains).map(\.letter)
+        let task = carriers.isEmpty ? "Where a word really bears it, its explanation shows" : "At least one \(carriers.joined(separator: " or ")) line of a page is about"
+        return "\n" + """
+        - This reader does not need the sentence retold. \(task): \(depth). Show it on the words of this page.
         - Everything from outside these pages must be common knowledge about this book that you are certain of. No name of a scholar, no school, no quotation, \
         no word of the original language, no year and no other edition unless you are certain of it; otherwise say it without the name, from the text alone, \
         or leave it out. Nothing invented, no "학계에서는" without knowing it. An interpretation of your own is marked: …로 볼 수 있어요.
         """
+    }
+
+    /// Said as well, so that nothing is written for the waste-paper basket; what comes all the same is left out by `isWanted`
+    private static func onlyThese(_ fields: Set<ReadingField>) -> String {
+        guard fields.count < ReadingField.allCases.count else { return "" }
+        return "\n- Explanations of these kinds only: \(ReadingField.allCases.filter(fields.contains).map(\.letter).joined(separator: ", ")). The listener has switched every other kind off. Fewer explanations, or none, are better than one of another kind in disguise."
+    }
+
+    /// Chosen in Settings. A corrected sentence belongs to no field and always stays
+    static func isWanted(_ note: ReadingNote, fields: Set<ReadingField>, gist: Bool) -> Bool {
+        switch note.kind {
+        case .gist, .question: return gist
+        case .correction: return true
+        default: return note.field.map(fields.contains) ?? true
+        }
+    }
+
+    /// As the eye goes through the book. One without a place stays behind the one it came after, what the author says at the end
+    private static func inOrder(_ notes: [ReadingNote]) -> [ReadingNote] {
+        var last = (0, 0)
+        return notes.enumerated().map { index, note -> (note: ReadingNote, key: (Int, Int, Int)) in
+            if note.kind == .gist || note.kind == .question { return (note, (2, 0, index)) }
+            if let place = note.place, let line = place.line { last = (place.page == .right ? 1 : 0, line) }
+            return (note, (last.0, last.1, index))
+        }.sorted { $0.key < $1.key }.map(\.note)
     }
 
     /// Besides the 2 or 3 explanations, which stay as they are (user, 2027-01-01: "어려운 단어는 넘어가지 말고", above all those
@@ -899,7 +927,7 @@ enum ReadingPlanner {
         Z|left|1|the first two or three words of the first printed line of the left page
         Z|left|2|those of the second line, and so on for every line, then Z|right|1| and so on for the right page; with only one page open, left
         """
-    private static let placeLine = "@|left|7|the first words of line 7|the first two words of the sentence before|the first two words of the sentence after: directly behind every W, S, L, K and E line"
+    private static let placeLine = "@|left|7|the first words of line 7|the first two words of the sentence before|the first two words of the sentence after: directly behind every explanation and every E line"
     private static let placeRules = """
         - Count only the lines of the running text and the headings between the paragraphs. Not counted, and without a Z line: page number, running title, \
         footnotes, headings in the margin beside the text, lines that are not on the photo.
@@ -1017,7 +1045,7 @@ enum ReadingPlanner {
         \(unreadMark), once for each place, and go on right behind it. Never make up a whole sentence, and if you recognize the book, do not \
         fill anything in from memory.
 
-        The explanations (\(ReadingField.allCases.map(\.letter).joined(separator: ", "))):
+        The explanations (\(ReadingField.allCases.filter(fields.contains).map(\.letter).joined(separator: ", "))):
         - They follow a BT or HT line in the same way as a T line.
         - At most 3 on a page and the difficult words, most T lines have none. Never for a word you could not read clearly.
         \(explanationRules(level, fields))
@@ -1058,7 +1086,7 @@ enum ReadingPlanner {
     }
 
     /// - Returns: the explanations for each passage, counted from 0
-    static func newLevelNotes(_ answer: String, passages: Int, explained: [String]) -> [Int: [ReadingNote]] {
+    static func newLevelNotes(_ answer: String, passages: Int, explained: [String], fields: Set<ReadingField> = Set(ReadingField.allCases)) -> [Int: [ReadingNote]] {
         var known = Set(explained.map(compact))
         var current: Int?
         return answer.split(whereSeparator: \.isNewline).reduce(into: [:]) { found, line in
@@ -1067,7 +1095,7 @@ enum ReadingPlanner {
                 current = Int(parts[1]).flatMap { (1...max(passages, 1)).contains($0) && passages > 0 ? $0 - 1 : nil }
                 return
             }
-            guard let current, let note = note(String(line)), note.isExplanation, known.insert(compact(note.term)).inserted else { return }
+            guard let current, let note = note(String(line)), note.isExplanation, isWanted(note, fields: fields, gist: false), known.insert(compact(note.term)).inserted else { return }
             found[current, default: []].append(note)
         }
     }
@@ -1246,7 +1274,7 @@ enum ReadingPlanner {
         case broken
     }
 
-    static func answer(_ text: String, explained: [String]) -> Answer {
+    static func answer(_ text: String, explained: [String], fields: Set<ReadingField> = Set(ReadingField.allCases), gist: Bool = true) -> Answer {
         var known = Set(explained.map(compact))
         var repeated = false
         var lines = PrintedLines()
@@ -1260,6 +1288,10 @@ enum ReadingPlanner {
                 continue
             }
             guard let note = note(line) else { continue }
+            guard isWanted(note, fields: fields, gist: gist) else {
+                (isKnown, repeated) = (true, true)
+                continue
+            }
             isKnown = !known.insert(compact(note.key)).inserted
             if isKnown { repeated = true } else { notes.append(note) }
         }
@@ -1275,7 +1307,13 @@ enum ReadingPlanner {
             note.place = place
             return note
         }
-        if !notes.isEmpty { return .notes(notes) }
+        // The same sentence can have only one behind it: named differently, none is written down (seen in the user's note of 2027-01-01)
+        let places = notes.compactMap(\.place)
+        for index in notes.indices {
+            guard let own = notes[index].place, let before = own.before, let after = own.after else { continue }
+            if places.contains(where: { $0 == own && $0.before == before && $0.after.map { $0 != after } == true }) { notes[index].place?.after = nil }
+        }
+        if !notes.isEmpty { return .notes(inOrder(notes)) }
         if repeated { return .nothingNew }
         let words = text.uppercased()
         if words.contains("UNREADABLE") { return .unreadable }
@@ -2309,7 +2347,7 @@ struct ReadingSession: Equatable {
         return (fields + (counts[.correction].map { ["비문 \($0)개"] } ?? [])).joined(separator: ", ")
     }
     /// For the question, so that no field is forgotten over the pages
-    var balance: String { ReadingField.allCases.map { "\($0.letter) \(counts[$0.kind] ?? 0)" }.joined(separator: ", ") }
+    func balance(of fields: Set<ReadingField>) -> String { ReadingField.allCases.filter(fields.contains).map { "\($0.letter) \(counts[$0.kind] ?? 0)" }.joined(separator: ", ") }
     private(set) var rounds = 0
     private var terms: [String] = []
     /// Times that pages were read aloud

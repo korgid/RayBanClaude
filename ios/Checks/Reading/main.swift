@@ -338,9 +338,43 @@ check(ReadingPlanner.withoutNotes(lessons).compactMap(\.note).map(\.kind) == [.c
 var learned = ReadingSession(startedAt: Date(timeIntervalSince1970: 0))
 learned.beginRound(at: Date(timeIntervalSince1970: 0))
 _ = learned.finishRound(.pages(learning.notes), at: Date(timeIntervalSince1970: 1))
-check(learned.tally == "독해 1개, 문법·맞춤법 1개, 배경지식 1개, 비문 1개" && learned.balance == "S 1, W 0, L 1, K 1" && learned.explained.count == 4 && learned.recap == "저자는 동맹이 힘이라고 해요.", learned.tally)
+check(learned.tally == "독해 1개, 문법·맞춤법 1개, 배경지식 1개, 비문 1개" && learned.balance(of: Set(ReadingField.allCases)) == "S 1, W 0, L 1, K 1" && learned.balance(of: [.vocabulary, .language]) == "W 0, L 1" && learned.explained.count == 4 && learned.recap == "저자는 동맹이 힘이라고 해요.", learned.tally)
 check((try? JSONDecoder().decode(ReadingBookmark.self, from: Data("{\"sentences\":[],\"terms\":[],\"read\":[],\"last\":[1]}".utf8)))?.last == [1], "a bookmark of an older version")
 check(ReadingRecord.note(startedAt: Date(timeIntervalSince1970: 0), levels: [.middle], parts: [ReadingRecordPart(time: Date(timeIntervalSince1970: 0), notes: learning.notes)]).contains("분야별로 모아 보기\n독해: 그가 당신의 도움을\n문법·맞춤법: 때문에\n배경지식: 격퇴"), "the note by fields")
+print("Kinds that are switched off (user, 2027-01-01 22:12: background knowledge came although only words and grammar were chosen)")
+let chosen: Set<ReadingField> = [.vocabulary, .language]
+for level in ReadingLevel.allCases {
+    for text in [ReadingPlanner.instructions(level: level, fields: chosen), ReadingPlanner.aloudInstructions(level: level, fields: chosen), ReadingPlanner.newLevelInstructions(level: level, fields: chosen)] {
+        check(!text.contains("S or K") && !text.contains("K line") && !text.contains("S line") && !text.contains("K|") && !text.contains("S|the") && text.contains("these kinds only: W, L"), "\(level): none of the others is asked for")
+    }
+    check(!ReadingPlanner.instructions(level: level).contains("these kinds only"), "all chosen: as it was")
+}
+check(ReadingPlanner.instructions(level: .middle, fields: [.knowledge]).contains("At least one K line"), "only one of the two")
+let unordered = """
+    N|166|167
+    Z|left|1|정도로 타락한
+    Z|left|2|무릇 군주된
+    Z|right|1|새로운 군주
+    Z|right|2|악덕이라도
+    W|고혈|명사|애써 모은 재산이에요.
+    @|left|2|무릇 군주된|오늘날|통치자의
+    K|카이사르라는 반론|반론에 답해요.
+    @|right|1|새로운|저는|전자의
+    W|악덕|명사|나쁜 버릇이에요.
+    @|right|2|악덕이라도|그리고|어떤
+    L|군주된|-|띄어 써요.
+    @|left|2|무릇 군주된|오늘날|그리고
+    W|자타|명사|자기와 남이에요.
+    @|left|1|정도로|?|왜냐하면
+    G|page|저자는 아끼라고 해요.
+    """
+if case .notes(let all) = ReadingPlanner.answer(unordered, explained: []), case .notes(let some) = ReadingPlanner.answer(unordered, explained: [], fields: chosen, gist: false) {
+    check(all.map(\.term) == ["자타", "고혈", "군주된", "카이사르라는 반론", "악덕", "page"], "in the order of the book: \(all.map(\.term))")
+    check(some.map(\.term) == ["자타", "고혈", "군주된", "악덕"] && some[3].place?.spoken == "167쪽 맨 아래 줄", "what is switched off is left out, and its place goes to no other: \(some.map(\.term))")
+    check(some[1].place?.after == nil && some[2].place?.after == nil && some[1].place?.before == "오늘날" && some[0].place?.after == "왜냐하면", "two different sentences behind the same one: none is named")
+} else { check(false, "no notes") }
+check(ReadingPlanner.answer("K|로마|옛 나라예요.", explained: [], fields: chosen) == .nothingNew, "only what is switched off: nothing to explain")
+check(ReadingPlanner.newLevelNotes("N|1\nK|로마|옛 나라예요.\nW|등불|등이에요.", passages: 1, explained: [], fields: chosen)[0]?.map(\.term) == ["등불"], "also with the text alone")
 let onlyWords = ReadingPlanner.aloudInstructions(level: .middle, gist: false, fields: [.vocabulary])
 check(onlyWords.contains("W|a word") && !onlyWords.contains("L|the word") && !onlyWords.contains("G|page") && ReadingPlanner.aloudInstructions(level: .middle, gist: true).contains("G|page") && !ReadingPlanner.aloudInstructions(level: .middle, notes: .none, gist: true).contains("G|page|"), "switched off in Settings: not asked for")
 check(ReadingPlanner.aloudQuestion(photos: 1, coarse: false, explained: [], last: [first], balance: "S 1").contains("Read aloud before") && ReadingPlanner.aloudQuestion(photos: 1, coarse: false, explained: [], last: [], balance: "S 1").hasSuffix("so far: S 1"), "earlier text and balance go along")

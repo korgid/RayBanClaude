@@ -67,7 +67,7 @@ final class SessionViewModel: ObservableObject {
             if config.wakeWordEnabled != oldValue.wakeWordEnabled, state == .idle || state == .standby { goIdle() }
             if config.memoryEnabled != oldValue.memoryEnabled { syncMemory() }
             // Fields and level: what was not said yet is explained the new way
-            if config.readingLevel != oldValue.readingLevel || config.readingFields != oldValue.readingFields { readingLevelChanged() }
+            if config.readingLevel != oldValue.readingLevel || config.readingFields != oldValue.readingFields || config.readingGist != oldValue.readingGist { readingLevelChanged(from: oldValue) }
             explanationSettingsChanged(from: oldValue)
             applyWhileRunning(from: oldValue)
             if config.readingPace != oldValue.readingPace || config.readingNotePace != oldValue.readingNotePace || config.readingNoticePace != oldValue.readingNoticePace { readingSpeedChanged() }
@@ -2627,7 +2627,7 @@ final class SessionViewModel: ObservableObject {
         guard config.readingMode == .aloud, config.readingNotes != .none else { return }
         if askedWithoutNotes {
             askedWithoutNotes = false
-            readingLevelChanged()
+            readingLevelChanged(from: nil)
         }
         guard !heldNotes.isEmpty else { return }
         if pageReader == nil || unread.first == .nextPage {
@@ -2970,9 +2970,16 @@ final class SessionViewModel: ObservableObject {
 
     /// Chosen in Settings or by voice in the middle of a reading: counts from the next explanation on. What was worked out for
     /// the old level and not said yet is taken out, and new explanations are asked for while the text is read on
-    private func readingLevelChanged() {
+    private func readingLevelChanged(from old: ClaudeConfig?) {
         guard reading != nil else { return }
         ReadingArchive.shared.change(to: config.readingLevel)
+        // Something was only switched off: the rest is there already, nothing has to be asked for again
+        unread.removeAll { $0 != sayingNow && !isWanted($0) }
+        heldNotes.removeAll { !isWanted($0) }
+        if let old {
+            let before = ExplainKey(level: old.readingLevel, fields: old.readingFields, gist: old.readingGist)
+            guard !before.covers(explainKey), config.readingLevel != old.readingLevel || config.readingFields != old.readingFields else { return }
+        }
         guard pageReader != nil else { return } // explaining sees it by itself (`explain`), the next page anyway
         unread = ReadingPlanner.withoutNotes(unread, saying: sayingNow)
         heldNotes = []
@@ -3011,7 +3018,7 @@ final class SessionViewModel: ObservableObject {
                                                                   apiKey: self.config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokens)
                 // Another page, another level or the end meanwhile
                 guard self.reading?.id == id, self.levelRequest == request else { return }
-                var found = ReadingPlanner.newLevelNotes(answer, passages: passages.count, explained: known + self.notesSaid.map(\.term))
+                var found = ReadingPlanner.newLevelNotes(answer, passages: passages.count, explained: known + self.notesSaid.map(\.term), fields: self.config.readingFields)
                 // The page they belong to is over
                 if self.reading?.question != nil { found = found.filter { $0.key >= late.count } }
                 found = found.reduce(into: [:]) { placed, entry in
@@ -3595,7 +3602,12 @@ final class SessionViewModel: ObservableObject {
         let level: ReadingLevel
         let fields: Set<ReadingField>
         let gist: Bool
+        /// Everything that is wanted now was asked for then
+        func covers(_ other: ExplainKey) -> Bool { level == other.level && fields.isSuperset(of: other.fields) && (gist || !other.gist) }
     }
+    /// What was switched off is neither said nor written down, however long ago it was worked out (user, 2027-01-01 22:12)
+    private func isWanted(_ note: ReadingNote) -> Bool { ReadingPlanner.isWanted(note, fields: config.readingFields, gist: config.readingGist) }
+    private func isWanted(_ piece: ReadingPiece) -> Bool { piece.note.map { isWanted($0) } ?? true }
     private var explainKey: ExplainKey { ExplainKey(level: config.readingLevel, fields: config.readingFields, gist: config.readingGist) }
 
     /// One picture and what is said about it
@@ -3660,7 +3672,7 @@ final class SessionViewModel: ObservableObject {
             toldWaiting = nil
         }
         let changesNotes = config.readingLevel != old.readingLevel || config.readingFields != old.readingFields || config.readingGist != old.readingGist
-        if config.readingMode == .explain, old.readingMode == .explain, shelfRuns, changesNotes || waitsAgain {
+        if config.readingMode == .explain, old.readingMode == .explain, shelfRuns, changesNotes && !goesOnUnchanged || waitsAgain {
             hasMoved = true
             speechManager.dropBriefs()
         }
@@ -3669,6 +3681,12 @@ final class SessionViewModel: ObservableObject {
             if hearsWhileReading, engines.isReady(.meeting) { speechManager.prepareAnswers() }
             if hearsWhileReading != speechManager.hearsReader { restForReading() }
         }
+    }
+
+    /// Something was switched off, but not what is being said right now: it need not begin again
+    private var goesOnUnchanged: Bool {
+        guard let page = shelfPage, page.key.covers(explainKey), shelf.indices.contains(shelfAt) else { return false }
+        return isWanted(shelf[shelfAt].piece)
     }
 
     /// Another time was chosen while this page is being explained, and it has not come yet
@@ -3681,7 +3699,7 @@ final class SessionViewModel: ObservableObject {
         while true {
             let key = explainKey
             let reply = try await directClient.complete(system: ReadingPlanner.instructions(level: key.level, gist: key.gist, fields: key.fields),
-                                                        user: ReadingPlanner.question(photos: page.photos, folds: page.folds, coarse: page.coarse, explained: known, balance: reading?.balance ?? ""),
+                                                        user: ReadingPlanner.question(photos: page.photos, folds: page.folds, coarse: page.coarse, explained: known, balance: reading?.balance(of: config.readingFields) ?? ""),
                                                         images: page.images, model: ReadingPlanner.model(careful: config.readingCareful),
                                                         apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokens)
             guard reading != nil, key != explainKey else { return (reply, key) }
@@ -3705,7 +3723,7 @@ final class SessionViewModel: ObservableObject {
         while shelfRuns, reading?.id == id { try? await Task.sleep(nanoseconds: Self.noticeStep) }
         guard reading?.id == id else { return }
         let numbers = ReadingPages.numbers(inAnswer: reply)
-        let answer = ReadingPlanner.answer(reply, explained: known)
+        let answer = ReadingPlanner.answer(reply, explained: known, fields: page.key.fields, gist: page.key.gist)
         if case .notes(let notes) = answer {
             page.notes = notes.map(polite)
             page.pages = numbers
@@ -3806,7 +3824,7 @@ final class SessionViewModel: ObservableObject {
     /// Has the text of the page written out; `page` collects it while it comes
     private func writeOut(_ page: KeptPage, withNotes: Bool) {
         let (client, config, last) = (directClient, config, reading?.lastSpoken ?? [])
-        let (openEnd, balance) = (withNotes ? reading?.openEnd : nil, reading?.balance ?? "")
+        let (openEnd, balance) = (withNotes ? reading?.openEnd : nil, reading?.balance(of: config.readingFields) ?? "")
         page.writtenFor = withNotes ? explainKey : nil
         let work = BackgroundWork()
         work.begin()
@@ -3910,7 +3928,14 @@ final class SessionViewModel: ObservableObject {
         await sayReading(line)
     }
 
-    private func explain(_ page: PageExplanation, for id: UUID) async {
+    private func explain(_ worked: PageExplanation, for id: UUID) async {
+        var page = worked
+        page.notes.removeAll { !isWanted($0) }
+        guard !page.notes.isEmpty || worked.notes.isEmpty else {
+            await sayNothingWanted()
+            listenAfterExplaining(id)
+            return
+        }
         if page.hasWaited, !page.pages.isEmpty {
             await sayReading(tr("About \(ReadingPages.named(page.pages)).", "\(ReadingPages.named(page.pages))을 설명할게요."))
             guard readingGoesOn(id) else {
@@ -3923,6 +3948,10 @@ final class SessionViewModel: ObservableObject {
         await runShelf(id)
     }
 
+    private func sayNothingWanted() async {
+        await sayReading(tr("Nothing to explain here of the kinds you have chosen.", "고르신 분야로는 여기에 설명할 말이 없어요."))
+    }
+
     private func write(_ notes: [ReadingNote]) {
         transcript.append(TranscriptMessage(role: .assistant, text: "📖 " + notes.map(\.kept).joined(separator: "\n\n")))
         noteFreeTurn(tr("(reading a book, the app explained difficult words)", "(책을 읽는 중, 앱이 어려운 말을 설명함)"), notes.map(\.shown).joined(separator: "\n"))
@@ -3930,7 +3959,11 @@ final class SessionViewModel: ObservableObject {
 
     /// The reading ended or went on before it was asked for: written down instead of lost
     private func dropHeld() {
-        let pages = waiting
+        let pages = waiting.map { page in
+            var page = page
+            page.notes.removeAll { !isWanted($0) }
+            return page
+        }.filter { !$0.notes.isEmpty }
         waiting = []
         toldWaiting = pages.isEmpty ? toldWaiting : nil
         for page in pages {
@@ -3999,9 +4032,19 @@ final class SessionViewModel: ObservableObject {
                     await putOff(page)
                     return
                 }
-                // Another level, other fields: the rest in the new way
                 if page.key != explainKey {
-                    await renew(page, for: id)
+                    let covered = page.key.covers(explainKey)
+                    shelf = Array(shelf.prefix(shelfAt)) + shelf.dropFirst(shelfAt).filter { isWanted($0.piece) }
+                    shelfRest.removeAll { !isWanted($0) }
+                    shelfPage?.notes = shelf.compactMap(\.piece.note) + shelfRest
+                    if covered {
+                        // Only switched off: the others were worked out with them, no second request
+                        shelfPage?.key = explainKey
+                        if shelf.isEmpty, shelfRest.isEmpty { await sayNothingWanted() }
+                    } else {
+                        // Another level, more fields: the rest in the new way
+                        await renew(shelfPage ?? page, for: id)
+                    }
                     continue
                 }
             }
@@ -4060,7 +4103,7 @@ final class SessionViewModel: ObservableObject {
         while speechManager.isBriefSpeaking, reading?.id == id { try? await Task.sleep(nanoseconds: Self.noticeStep) }
         guard reading?.id == id, shelfPage?.id == page.id, shelfAt == at else { return }
         var found: [ReadingNote] = []
-        if let answer, case .notes(let notes) = ReadingPlanner.answer(answer.reply, explained: known) { found = notes.map(polite) }
+        if let answer, case .notes(let notes) = ReadingPlanner.answer(answer.reply, explained: known, fields: answer.key.fields, gist: answer.key.gist) { found = notes.map(polite) }
         guard let answer, !found.isEmpty else {
             // Better the old explanation than none
             shelfPage?.key = answer?.key ?? explainKey
@@ -4213,13 +4256,13 @@ final class SessionViewModel: ObservableObject {
             if let page {
                 self.kept = page
                 if page.writtenFor == nil {
-                    if let explained = page.explained, page.explainedFor == self.explainKey { notes = explained } else if self.config.readingNotes == .none {
+                    if let explained = page.explained, page.explainedFor?.covers(self.explainKey) == true { notes = explained } else if self.config.readingNotes == .none {
                         self.askedWithoutNotes = true
                     } else {
                         self.dropsOldNotes = true
                         self.levelRequest = UUID()
                     }
-                } else if again, page.writtenFor != self.explainKey {
+                } else if again, page.writtenFor?.covers(self.explainKey) != true {
                     // Written for another level
                     self.dropsOldNotes = true
                     self.levelRequest = UUID()
@@ -4275,7 +4318,7 @@ final class SessionViewModel: ObservableObject {
     private func gotPages(_ pieces: [ReadingPiece]) {
         let new = pieces.compactMap { piece -> ReadingPiece? in
             guard case .note(let note, let opens) = piece else { return piece }
-            return dropsOldNotes && note.isExplanation ? nil : .note(polite(note), opens: opens)
+            return dropsOldNotes && note.isExplanation || !isWanted(note) ? nil : .note(polite(note), opens: opens)
         }
         guard !new.isEmpty else { return }
         // The right page is written down when it is read: above the question it looked as if it had been left out
@@ -5560,7 +5603,7 @@ final class SessionViewModel: ObservableObject {
 
     /// The text goes on afterwards at the sentence that was cut off, or the question is asked again
     private func sayNotesNow(_ id: UUID) async {
-        var pieces = ReadingPlanner.notesNow(read: pageRead.map(\.piece), unread: heldNotes + unread)
+        var pieces = ReadingPlanner.notesNow(read: pageRead.map(\.piece), unread: heldNotes + unread).filter { isWanted($0) }
         if pieces.isEmpty {
             let passages = (pageRead.map(\.piece) + unread.prefix(1)).compactMap(\.text)
             guard !passages.isEmpty else {
@@ -5627,7 +5670,7 @@ final class SessionViewModel: ObservableObject {
             await sayReading(tr("No explanation came.", "설명을 받지 못했어요. 잠시 뒤에 “설명 시작”이라고 다시 말해 주세요."))
             return nil
         }
-        let found = ReadingPlanner.newLevelNotes(answer, passages: passages.count, explained: known).sorted { $0.key < $1.key }
+        let found = ReadingPlanner.newLevelNotes(answer, passages: passages.count, explained: known, fields: config.readingFields).sorted { $0.key < $1.key }
         let pieces = found.flatMap { entry in
             entry.value.map { note -> ReadingPiece in
                 var note = polite(note)
@@ -5923,7 +5966,7 @@ final class SessionViewModel: ObservableObject {
         let (key, config, client) = (aheadKey, config, directClient)
         let known = (reading?.explained ?? []) + reader.notes.map(\.term)
         let last = (reading?.lastSpoken ?? []) + unread.compactMap(\.text)
-        let (openEnd, balance) = (reader.openEnd, reading?.balance ?? "")
+        let (openEnd, balance) = (reader.openEnd, reading?.balance(of: config.readingFields) ?? "")
         let work = BackgroundWork()
         work.begin()
         ahead = (next.number, key, Task {

@@ -94,7 +94,7 @@ print("What Claude chooses ends in a command the app knows")
 ReadingWish.allCases.filter { ![.start, .pause, .level, .pictureWait, .showPicture, .resumeBook, .pagesDone].contains($0) }.forEach { wish in
     check(wish.command().map(ReadingPlanner.isExactCommand) == true, "\(wish.rawValue): \(wish.command() ?? "-")")
 }
-check(ReadingLevel.allCases.allSatisfy { level in ReadingWish.level.command(value: level.korean).flatMap(ReadingPlanner.level) == level }, "every level by its name")
+check(ReadingLevel.allCases.allSatisfy { level in ReadingWish.level.command(value: level.korean).flatMap { ReadingPlanner.level(askedBy: $0) } == level }, "every level by its name")
 check(ReadingWish.level.command(value: "우주인") == nil && ReadingWish.level.command() == nil && ReadingWish.pictureWait.command() == nil, "an unknown level, a missing value: asked back")
 check(ReadingWish.explainDelay.command(value: "5").flatMap(ReadingPlanner.delay) == 5 && ReadingWish.explainDelay.command().flatMap(ReadingPlanner.delay) == ReadingPlanner.onRequest
       && ReadingWish.pictureWait.command(value: "5초").flatMap { ReadingPlanner.wait(askedBy: $0, reading: true) } == .seconds(5), "minutes and seconds")
@@ -172,11 +172,16 @@ do {
     let morning = evening.addingTimeInterval(9 * 3600)
     let item = list.due(at: morning, calendar: calendar)
     check(item?.term == "그 결과 그들은" && RecallList.question(item!, at: morning, calendar: calendar).contains("어제 읽은"), "read in the evening, asked the next morning")
-    list.wasAsked(item!)
+    list.wasAsked(item!, at: morning)
     check(list.due(at: morning, calendar: calendar)?.term == "은혜", "then the other one")
-    list.wasAsked(list.due(at: morning, calendar: calendar)!)
+    list.wasAsked(list.due(at: morning, calendar: calendar)!, at: morning)
     check(list.due(at: morning.addingTimeInterval(day), calendar: calendar) == nil && list.due(at: morning.addingTimeInterval(2 * day), calendar: calendar) != nil, "the second time after three days")
-    for _ in 0..<2 { list.wasAsked(list.items[0]) }
+    for _ in 0..<2 { list.wasAsked(list.items[0], at: morning.addingTimeInterval(2 * day)) }
+    var late = RecallList()
+    late.add([ReadingNote(kind: .word, term: "궤휼", explanation: "속임수예요.")], at: evening)
+    let weeks = evening.addingTimeInterval(20 * day)
+    late.wasAsked(late.due(at: weeks, calendar: calendar)!, at: weeks)
+    check(late.due(at: weeks, calendar: calendar) == nil && late.due(at: weeks.addingTimeInterval(2 * day), calendar: calendar) != nil, "after weeks without the book not all questions on one day")
     check(list.items.count == 1, "forgotten after the third time")
     check((try? JSONDecoder().decode(RecallList.self, from: JSONEncoder().encode(list))) == list, "kept")
     check(PageText.sentences("N|118|119\nBT|군주는⏎ 백성을‖\nT|살핀다.\nS|군주|뜻이에요.") == ["군주는 백성을", "살핀다."], "the text without the marks")
@@ -244,6 +249,23 @@ check(Hearing.off.korean(name: "민자") == "지금은 안 들어요 · 눌러�
 check(signs.filter { !$0.isOn } == [.off, .starting, .resting, .answersOnly, .deaf], "on only when sound arrives")
 check(signs.allSatisfy { $0.korean(name: "민자").contains("듣고 있어요") == ($0.isOn && $0 != .wakeWord) }, "never claims to listen with the microphone off")
 check(Hearing.reading(needsName: true).korean(name: "민자").contains("민자"), "through a loudspeaker the name comes first")
+
+print("Second look, 2027-01-02")
+for text in ["볼륨 좀 줄여 줘", "소리 좀 올려 줘", "말소리 좀 높여 줘", "설명 수준 올려 줘", "설명 좀 줄여 줘", "설명 난이도 낮춰 줘"] { check(ReadingWish.of(text) != .slower && ReadingWish.of(text) != .faster && ReadingWish.of(text) != .explainSlower && ReadingWish.of(text) != .explainFaster, "not the speed: " + text) }
+check(ReadingWish.of("속도 좀 줄여 줘") == .slower && ReadingWish.of("속도를 높여 봐") == .faster, "the speed by name")
+for text in ["안 넘겼어", "아직 안 넘겼어", "못 넘겼어요"] { check(ReadingPlanner.readsAgain(text) == nil && !ReadingPlanner.saysTurned(text) && !ReadingPlanner.asksToPhotograph(text) && ReadingWish.of(text) == .pause, text) }
+check(ReadingPlanner.readsAgain("아니 넘겼어") == false && ReadingPlanner.saysTurned("방금 넘겼어"), "turned all the same")
+for text in ["독서 시작해 주세요", "독서 시작합시다", "책 읽어 주세요", "책 읽어 주시겠어요"] { check(ReadingPlanner.asksToStart(text), text) }
+for text in ["독서 종료해 주세요", "독서 그만해 주세요", "독서 끝내 주세요"] { check(ReadingPlanner.asksToStop(text), text) }
+check(ReadingPlanner.asksToGoOn("계속 읽어 주세요") && ReadingPlanner.asksToPhotograph("다시 찍어 주세요") && ReadingPlanner.asksToShowPicture("찍은 사진 보여 주세요") && ReadingPlanner.saysCollected("다 찍었습니다"), "polite")
+check(ReadingPlanner.level(askedBy: "대학생 수준으로 설명해 주세요") == .university, "polite level")
+check(ReadingPlanner.level(askedBy: "초등학생 수준으로 설명해 줘", reading: false) == nil && ReadingPlanner.level(askedBy: "설명 수준 고1로 바꿔 줘", reading: false) == .high1 && ReadingPlanner.level(askedBy: "초등학생 수준으로 설명해 줘") == .elementary, "the level outside a reading only by name")
+for (text, reply) in [("그럼요", ReadingPlanner.Reply.yes), ("물론이지", .yes), ("당연하지", .yes), ("네 부탁해요", .yes), ("아뇨 괜찮아요", .no), ("아니 됐어", .no), ("아니 잠깐만", .wait), ("네", .yes), ("아니요", .no)] { check(ReadingPlanner.reply(text) == reply, text) }
+for text in ["멈춰", "정지", "일시정지"] { check(ReadingPlanner.goesOn(text) == false, "never goes on after " + text) }
+for text in ["설명해 줘", "필사하자", "필사할래", "페이지 사진"] { check(ReadingPlanner.isCommand(text), "short, and a command: " + text) }
+for (text, rate) in [("1.25배로 읽어 줘", 130), ("1.2배로 읽어 줘", 120), ("10배로 읽어 줘", 200), ("두 배 빠르게 읽어 줘", 200), ("일 점 오배로 읽어 줘", 150), ("0.8배속으로", 80)] { check(ReadingPlanner.speed(askedBy: text, reading: true) == .set(ReadingSpeed(rawValue: rate)!) || rate == 130 && ReadingPlanner.speed(askedBy: text, reading: true) == .set(ReadingSpeed(rawValue: 120)!), text) }
+check(ReadingSpeed.least.changed(by: .muchSlower) == nil && ReadingSpeed(rawValue: 60)!.changed(by: .muchSlower) == .least && ReadingSpeed.normal.changed(by: .muchSlower) == .slowest && ReadingSpeed.most.changed(by: .set(.most)) == nil && ReadingPlanner.speed(askedBy: "제일 빨리 읽어 줘", reading: true) == .set(.most), "never faster when slower was asked for")
+check(ReadingWish.explainDelay.command(value: "삼십") == nil && ReadingWish.explainDelay.command() != nil && ReadingWish.explainDelay.command(value: "10") != nil, "a value that is no number")
 
 print(failures == 0 ? "All talk checks passed" : "\(failures) talk checks FAILED")
 exit(failures == 0 ? 0 : 1)

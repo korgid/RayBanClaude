@@ -2785,10 +2785,10 @@ final class SessionViewModel: ObservableObject {
         if !stallAnswerPending, let wait = ReadingPlanner.wait(askedBy: text, reading: reading != nil) {
             heldQuestion = nil
             transcript.append(TranscriptMessage(role: .user, text: text))
-            changeReadingWait(to: wait)
+            await changeReadingWait(to: wait)
             return true
         }
-        if !stallAnswerPending, let level = ReadingPlanner.level(askedBy: text) {
+        if !stallAnswerPending, let level = ReadingPlanner.level(askedBy: text, reading: reading != nil) {
             heldQuestion = nil
             transcript.append(TranscriptMessage(role: .user, text: text))
             config.readingLevel = level
@@ -2939,19 +2939,19 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// "촬영 시간 5초로 바꿔 줘", before or during a reading; Settings remember it
-    private func changeReadingWait(to wait: ReadingPlanner.Wait) {
+    private func changeReadingWait(to wait: ReadingPlanner.Wait) async {
         guard case .seconds(let seconds) = wait else {
-            sayHere(tr("I can wait between 3 and 60 seconds.", "촬영 시간은 3초에서 60초 사이로 정할 수 있어요."))
+            await confirmReading(tr("I can wait between 3 and 60 seconds.", "촬영 시간은 3초에서 60초 사이로 정할 수 있어요."))
             return
         }
         config.readingWait = seconds
-        sayHere(tr("When reading aloud I now take the picture after \(seconds) seconds.", "이제 책을 읽어 줄 때 \(seconds)초 뒤에 찍을게요."))
+        await confirmReading(tr("When reading aloud I now take the picture after \(seconds) seconds.", "이제 책을 읽어 줄 때 \(seconds)초 뒤에 찍을게요."))
     }
 
     /// "조금 천천히 읽어 줘": one step; Settings remember it
     private func changeReadingSpeed(_ wish: ReadingPlanner.SpeedWish) async {
         guard let speed = config.readingSpeed.changed(by: wish) else {
-            await confirmReading(wish == .slower
+            await confirmReading(wish.isSlower || wish == .set(.least)
                 ? tr("I am already reading as slowly as I can.", "지금이 가장 느린 속도예요.")
                 : tr("I am already reading as fast as I can.", "지금이 가장 빠른 속도예요."))
             return
@@ -2963,7 +2963,7 @@ final class SessionViewModel: ObservableObject {
     /// "설명은 더 천천히 해 줘": only the explanations
     private func changeNoteSpeed(_ wish: ReadingPlanner.SpeedWish) async {
         guard let speed = config.readingNoteRate.changed(by: wish) else {
-            await confirmReading(wish == .slower
+            await confirmReading(wish.isSlower || wish == .set(.least)
                 ? tr("This is the slowest I explain.", "설명은 지금이 가장 느린 속도예요.")
                 : tr("This is the fastest I explain.", "설명은 지금이 가장 빠른 속도예요."))
             return
@@ -3032,9 +3032,12 @@ final class SessionViewModel: ObservableObject {
     /// Counts the pages that were put away, and the moves of the slider: whoever waited for an answer meanwhile must not bring the old state back
     private var pageTurns = 0
     private var moves = 0
-    private func dropPages() {
-        // The next picture was taken during the explanations: the text was read to its end, and an unfinished sentence goes on overleaf
+    /// The text was read to its end, whatever is still to be explained
+    private func bookPage() {
         if let reader = pageReader, pageRequest == nil, !pageRead.isEmpty, unread.allSatisfy(\.isNote), !reader.isBroken { reading?.finished(reader.numbers, openEnd: reader.openEnd) }
+    }
+    private func dropPages() {
+        bookPage() // the next picture was taken during the explanations: an unfinished sentence goes on overleaf
         remember(pageRead + repeated)
         readingLegibility = nil // belongs to the page before (user's picture of 2027-01-01: "167쪽" stood there while explaining)
         pageRequest?.cancel()
@@ -3396,6 +3399,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Ends it without a word; whoever calls this lets go of the sound or goes on using it
     private func forgetReading() {
+        bookPage() // ended during the last explanations: the page was read, and its unfinished sentence goes on another day
         guard let ended = reading else { return }
         if !ended.bookmark.isEmpty { bookmark = ended.bookmark }
         dropHeld() // while the archive is still open
@@ -4235,7 +4239,7 @@ final class SessionViewModel: ObservableObject {
     private func dropHeld() {
         let pages = waiting.map { page in
             var page = page
-            page.notes.removeAll { !isWanted($0) }
+            page.notes = ReadingPlanner.inOrder(page.notes.filter { isWanted($0) })
             return page
         }.filter { !$0.notes.isEmpty }
         waiting = []
@@ -4473,8 +4477,26 @@ final class SessionViewModel: ObservableObject {
     /// The book is quiet as long as it plays, and goes on afterwards where it was
     private(set) var readsRecord = false
     func recordPlays(_ plays: Bool) {
-        guard reading != nil || !plays, readsRecord != plays else { return }
+        guard readsRecord != plays else { return }
         readsRecord = plays
+        // No book is open: an answer or a listening that is still running would fight with the record for the sound
+        guard reading != nil || meeting.isActive else {
+            if plays {
+                dropTurn()
+                Chime.shared.stopWorkingBeep()
+                if speechManager.isSpeaking { speechManager.stopSpeaking() }
+                speechManager.stopListening()
+                speechManager.releaseMicrophone()
+                state = canTalk ? .idle : .disconnected
+            } else {
+                // The player gives the sound back first; then the wake word may listen again
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.reading == nil, self.state == .idle, !self.readsRecord, !self.isProcessing, !self.callWatch.inProgress, !self.meeting.isActive else { return }
+                    self.goIdle()
+                }
+            }
+            return
+        }
         if plays {
             speechManager.dropBriefs()
             if state != .idle || reading?.isPaused == true { restForReading() }
@@ -4938,12 +4960,17 @@ final class SessionViewModel: ObservableObject {
     /// The book waits meanwhile, and a button that goes on with it ends the practice
     private func practise(_ work: (_ goesOn: () -> Bool) async -> Void) async {
         guard let id = reading?.id else { return }
-        let held = takesTalk
+        let held = takesTalk, stopped = readingHeld
         takesTalk = true
         readingWaitsUntil = .distantPast
         practises = true
         // … and so does a call to Meta AI
         await work { practises && reading?.id == id && reading?.isPaused == false && !callWatch.inProgress && takesTalk && readingWaitsUntil == .distantPast }
+        // Asked for while the book was stopped: it stays stopped, unless a button has let it go on meanwhile
+        if stopped, practises, reading?.id == id, readingWaitsUntil == .distantPast {
+            readingHeld = true
+            readingWaitsUntil = .distantFuture
+        }
         practises = false
         if !held, reading == nil || reading?.id == id { takesTalk = false }
     }
@@ -5061,7 +5088,8 @@ final class SessionViewModel: ObservableObject {
                     case .said(let heard):
                         let words = CallNames.current.withoutOwn(heard)
                         if AuthorTalk.ends(words) { return await sayPractice("저자와의 이야기는 여기까지 할게요.", pace: notice) }
-                        if ReadingPlanner.isExactCommand(words), AuthorTalk.asks(words) == nil { return handOver(.command(words), heard: words) }
+                        // "멈춰" went to the author as a question
+                        if ReadingPlanner.isExactCommand(words) || ReadingWish.asksToHold(words) || ReadingWish.asksToStopHearing(words), AuthorTalk.asks(words) == nil { return handOver(.command(words), heard: words) }
                         transcript.append(TranscriptMessage(role: .user, text: heard))
                         question = words
                         Chime.shared.playHeard()
@@ -5093,7 +5121,7 @@ final class SessionViewModel: ObservableObject {
         await practise { goesOn in
             let line = RecallList.question(item, at: Date())
             guard await discuss(line, shown: line, system: RecallList.instructions, goesOn: goesOn, request: { RecallList.request($0, item: item) }), goesOn() else { return }
-            recalls.wasAsked(item)
+            recalls.wasAsked(item, at: Date())
             await sayPractice("그때 설명은 이랬어요. \(item.explanation)", pace: config.readingNotePace)
         }
     }
@@ -5201,6 +5229,13 @@ final class SessionViewModel: ObservableObject {
             await takeWords(text)
             return
         }
+        // Everywhere else these words stop the voice and keep the page; here they ended the whole reading
+        if ReadingWish.asksToHold(CallNames.current.withoutOwn(text)) {
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            reading?.askAfresh()
+            await waitForUser()
+            return
+        }
         if question == .readAgain, let again = ReadingPlanner.readsAgain(CallNames.current.withoutOwn(text)) {
             transcript.append(TranscriptMessage(role: .user, text: text))
             reading?.answered()
@@ -5248,7 +5283,7 @@ final class SessionViewModel: ObservableObject {
             restForReading()
             await repeatPage(session.id, then: question)
         case nil:
-            if ReadingPlanner.isUnclear(text), !Self.isEndCommand(text), ReadingPlanner.speed(askedBy: text, reading: true) == nil, ReadingPlanner.gap(askedBy: text, reading: true) == nil, ReadingPlanner.style(askedBy: text, reading: true) == nil, !ReadingPlanner.asksToStop(text), RestCommand.command(in: text) == nil {
+            if ReadingPlanner.isUnclear(text), !Self.isEndCommand(text), !ReadingPlanner.isCommand(CallNames.current.withoutOwn(text)), RestCommand.command(in: text) == nil {
                 await readerSaidNothing()
             } else {
                 reading?.askAfresh()
@@ -5586,7 +5621,7 @@ final class SessionViewModel: ObservableObject {
         case false?:
             transcript.append(TranscriptMessage(role: .user, text: text))
             await waitForUser()
-        case nil where ReadingPlanner.isUnclear(words) && !Self.isEndCommand(words):
+        case nil where ReadingPlanner.isUnclear(words) && !Self.isEndCommand(words) && !ReadingPlanner.isCommand(words) && RestCommand.command(in: words) == nil:
             readOnAfterTalk()
         case nil:
             afterTalk = ReadingPlanner.isCommand(words) ? .readOn : .ask

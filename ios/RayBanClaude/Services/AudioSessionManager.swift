@@ -106,6 +106,7 @@ final class AudioSessionManager {
             && session.mode == mode
             && session.categoryOptions.isSuperset(of: wanted)
             && (!usesOwnMic || !session.categoryOptions.contains(.allowBluetoothHFP))
+            && (!meetingMic || !session.categoryOptions.contains(.defaultToSpeaker)) // left over from a reading: explanations would go out loud into the room
             && session.categoryOptions.contains(.mixWithOthers) == wanted.contains(.mixWithOthers)
         if !alreadyConfigured {
             try session.setCategory(.playAndRecord, mode: mode, options: wanted)

@@ -43,6 +43,12 @@ final class BookCamera: NSObject, ObservableObject {
     /// - Parameter goesOn: several pages, so the camera stays ready
     func shoot(goesOn: Bool = false, _ done: @escaping (Data?) -> Void) {
         guard state == .ready else { return }
+        // Coming back from another app, or a video call has the camera: without a running picture iOS ends the whole app here
+        guard session.isRunning, let active = output.connection(with: .video), active.isActive, active.isEnabled else {
+            done(nil)
+            Task { await start() }
+            return
+        }
         state = .shooting
         whenShot = done
         staysReady = goesOn

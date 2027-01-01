@@ -533,11 +533,11 @@ enum ReadingPlanner {
     /// The recognition sometimes writes a noise in front of a short word as "그" (measured, 2026-12-31: "그 응?")
     private static let noise = "^(그|어|음|아)?"
     /// (example: 네넘겼어요, https://regex101.com)
-    private static let yesPattern = noise + "((네|넵|넹|예|옙|응|엉|어|내|4|그래|좋아|오케이|ok|okay|yes|자|이제|다|됐어|됐다|어서|빨리|계속|다음|다음쪽|다음장|다음페이지|오른쪽|오른쪽도|[0-9]+쪽(을|도)?|넘겨|넘겼어|넘겼습니다|넘겼다|넘어가|읽어|읽어줘|읽어주세요|읽자|찍어|찍어줘|찍어도돼|해|해줘|준비됐어|준비완료)(요)?){1,4}$"
+    private static let yesPattern = noise + "((네|넵|넹|예|옙|응|엉|어|내|4|그래|좋아|오케이|ok|okay|yes|자|이제|다|됐어|됐다|어서|빨리|계속|다음|다음쪽|다음장|다음페이지|오른쪽|오른쪽도|그럼|그럼요|그러자|물론|물론이지|물론이죠|당연|당연하지|당연하죠|부탁해|부탁해요|부탁합니다|[0-9]+쪽(을|도)?|넘겨|넘겼어|넘겼습니다|넘겼다|넘어가|읽어|읽어줘|읽어주세요|읽자|찍어|찍어줘|찍어도돼|해|해줘|준비됐어|준비완료)(요)?){1,4}$"
     /// Not alone "아": the beginning of anything (example: 아니그만할래, https://regex101.com)
-    private static let noPattern = noise + "(아니|아니야|아냐|아뇨|아니오|안돼|안해|안읽어|됐고|싫어|노|no|그만|그만해|그만해줘|그만할래|그만할게|그만읽어|꺼|꺼줘|끝|끝내|끝내줘|종료|종료해|종료해줘|중지|멈춰|나중에|나중에할게|여기까지|여기까지만|오늘은여기까지){1,3}(요|만)?$"
+    private static let noPattern = noise + "(아니|아니야|아냐|아뇨|아니오|안돼|안해|안읽어|됐고|싫어|노|no|그만|그만해|그만해줘|그만할래|그만할게|그만읽어|꺼|꺼줘|끝|끝내|끝내줘|종료|종료해|종료해줘|중지|멈춰|나중에|나중에할게|여기까지|여기까지만|오늘은여기까지){1,3}(요|만)?$|" + noise + "(아니|아니야|아냐|아뇨|아니오)(요)?(이제|오늘은)?(괜찮아|됐어)(요)?$"
     /// (example: 잠깐만기다려줘, https://regex101.com)
-    private static let waitPatternReply = noise + "(아직|아직이야|잠깐|잠깐만|잠시만|잠시|기다려|기다려줘|기다려봐|조금만|조금만기다려줘|좀만){1,3}(요)?$"
+    private static let waitPatternReply = noise + "(아니|아니요|아뇨)?(아직|아직이야|잠깐|잠깐만|잠시만|잠시|기다려|기다려줘|기다려봐|조금만|조금만기다려줘|좀만){1,3}(요)?$"
     /// (example: 다시읽어줘, https://regex101.com)
     private static let againPattern = noise + "((이쪽|방금|방금거|방금읽은거|방금읽은쪽|못들었어|못들었어요|놓쳤어|놓쳤어요)?(한번더|다시|다시한번)(읽어|읽어줘|들려줘|말해줘|해줘)?|못들었어|놓쳤어)(요)?$"
 
@@ -562,6 +562,7 @@ enum ReadingPlanner {
 
     /// Answer to "이미 읽은 쪽이에요. 다시 읽을까요?": true = again, false = to the next page, nil = none of it
     static func readsAgain(_ text: String) -> Bool? {
+        if saysNotTurned(text) { return nil }
         // (example: 아니넘겼어, https://regex101.com)
         if matches(compact(text), "(넘겼|넘길|넘어가|다음)") { return false }
         switch reply(text) {
@@ -582,7 +583,7 @@ enum ReadingPlanner {
 
     /// "페이지 분석해 줘", "다시 찍어 줘", "다음 페이지" (examples: 페이지분석해줘 and 다음페이지, https://regex101.com)
     static func asksToPhotograph(_ text: String) -> Bool {
-        matches(compact(text), "^(민자야)?(이)?((페이지|쪽|책)(사진)?(를|을)?(다시)?(분석|분석해|분석해줘|찍어|찍어줘|촬영해줘)|다시(찍어|찍어줘|촬영해|촬영해줘|분석해줘)|다음(페이지|쪽|장)(으로|읽어줘|찍어줘|넘어가|넘어가자)?|(책장|페이지|책)?(을|를)?넘겼어)(요)?$")
+        !saysNotTurned(text) && matches(compact(text), "^(민자야)?(이)?((페이지|쪽|책)(사진)?(를|을)?(다시)?(분석|분석해|분석해줘|찍어|찍어줘|촬영해줘)|다시(찍어|찍어줘|촬영해|촬영해줘|분석해줘)|다음(페이지|쪽|장)(으로|읽어줘|찍어줘|넘어가|넘어가자)?|(책장|페이지|책)?(을|를)?넘겼어)(요)?$")
     }
 
     /// "여러 쪽 찍어 줘", "여러 페이지를 한꺼번에 찍어서 읽어 줘"
@@ -600,11 +601,15 @@ enum ReadingPlanner {
     /// The picture asked for is one of the next page
     static func saysTurned(_ text: String) -> Bool {
         let words = compact(text)
-        return words.contains("넘겼") || words.contains("다음")
+        return !saysNotTurned(text) && (words.contains("넘겼") || words.contains("다음"))
     }
+
+    /// "아직 안 넘겼어": the app waits (examples: 아직안넘겼어 and 못넘겼어요, https://regex101.com)
+    static func saysNotTurned(_ text: String) -> Bool { matches(compact(text), "(안|못|아직|덜)(다)?넘(겼|어갔|긴)|넘기지(는)?(않|못|마)") }
 
     /// Answer to "다시 읽을까요?": true = read on, false = wait, nil = something else was said
     static func goesOn(_ text: String) -> Bool? {
+        if ReadingWish.asksToHold(text) { return false }
         if asksToGoOn(text) || matches(compact(text), "^(책)?읽어(줘)?(요)?$") { return true }
         switch reply(text) {
         case .yes, .again: return true
@@ -646,7 +651,7 @@ enum ReadingPlanner {
 
     static func isExactCommand(_ text: String) -> Bool {
         asksToExplain(text, silent: false) || delay(askedBy: text) != nil || asksToGoOn(text) || asksToPhotograph(text) || asksToCollect(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil || noteSpeed(askedBy: text, reading: true) != nil
-            || gap(askedBy: text, reading: true) != nil || style(askedBy: text, reading: true) != nil || level(askedBy: text) != nil
+            || gap(askedBy: text, reading: true) != nil || style(askedBy: text, reading: true) != nil || level(askedBy: text) != nil || asksToShowPicture(text)
             || wait(askedBy: text, reading: true) != nil || ReadingGuess.wanted(by: text) != nil
             || CopySentence.asks(text) || AuthorTalk.asks(text) != nil
     }
@@ -655,8 +660,11 @@ enum ReadingPlanner {
     private static let unclearLetters = 5
 
     /// "설명 수준 고1로 바꿔 줘", "중학교 3학년 수준으로 설명해 줘"
-    static func level(askedBy text: String) -> ReadingLevel? {
+    /// - Parameter reading: in an ordinary conversation "초등학생 수준으로 설명해 줘" is about the answer and not about the book
+    static func level(askedBy text: String, reading: Bool = true) -> ReadingLevel? {
         let words = compact(text)
+        // (examples: 독서설명중3수준으로바꿔줘 and 설명수준을고1로, https://regex101.com)
+        guard reading || matches(words, "(독서|책|설명수준|설명눈높이)") else { return nil }
         return ReadingLevel.spoken.first { entry in
             // (examples: 설명수준고1로바꿔줘 and 중3수준으로설명해줘, https://regex101.com)
             matches(words, "^(민자야)?(독서|책|이제)?(설명)?(수준|눈높이)(을|를|은)?(\(entry.words))(수준)?(으로|로)?(바꿔|바꿔줘|바꿀게|변경해|변경해줘|해|해줘|맞춰|맞춰줘|설정해|설정해줘)?(요)?$")
@@ -668,7 +676,16 @@ enum ReadingPlanner {
 
     enum SpeedWish: Equatable {
         case slower, faster
+        /// "아주 천천히", "아주 빨리"
+        case muchSlower, muchFaster
         case set(ReadingSpeed)
+
+        var isSlower: Bool { self == .slower || self == .muchSlower }
+
+        fileprivate init(_ words: String) {
+            let slower = words.contains("천천히") || words.contains("느리게")
+            if words.contains("제일") || words.contains("가장") { self = .set(slower ? .least : .most) } else if words.contains("아주") { self = slower ? .muchSlower : .muchFaster } else { self = slower ? .slower : .faster }
+        }
     }
 
     /// (example: 조금천천히읽어줘, https://regex101.com)
@@ -680,12 +697,14 @@ enum ReadingPlanner {
 
     /// "1.2배로 읽어 줘", "재생 속도 1.5배속", "두 배로": the speed, and the words with N in its place
     private static func rate(in text: String) -> (ReadingSpeed, String)? {
-        // (examples: 1.2배속, 1 점 5배 and 두 배, https://regex101.com)
-        guard let found = text.range(of: "([0-9](\\s?[.,점]\\s?[0-9])?|[일이](\\s?점\\s?[영일이삼사오육칠팔구])?|영\\s?점\\s?[오육칠팔구]|한|두)\\s?배\\s?속?", options: .regularExpression) else { return nil }
+        // (examples: 1.25배속, 1 점 5배 and 두 배, https://regex101.com)
+        guard let found = text.range(of: "([0-9]{1,2}(\\s?[.,점]\\s?[0-9]{1,2})?|[일이](\\s?점\\s?[영일이삼사오육칠팔구])?|영\\s?점\\s?[오육칠팔구]|한|두)\\s?배\\s?속?", options: .regularExpression) else { return nil }
         let digits = ["영": 0, "일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9, "한": 1, "두": 2]
-        let numbers = text[found].compactMap { digits[String($0)] ?? $0.wholeNumberValue }
-        guard let whole = numbers.first else { return nil }
-        let rate = Double(whole) + (numbers.count > 1 ? Double(numbers[1]) / 10 : 0)
+        var number = ""
+        for letter in text[found] {
+            if ".,점".contains(letter) { number += "." } else if let digit = digits[String(letter)] ?? letter.wholeNumberValue { number += String(digit) }
+        }
+        guard let rate = Double(number) else { return nil }
         return (.nearest(rate), compact(String(text[..<found.lowerBound])) + "N" + compact(String(text[found.upperBound...])))
     }
 
@@ -695,17 +714,15 @@ enum ReadingPlanner {
         if let (rate, rest) = rate(in: text) {
             // (examples: 배로읽어줘 after the number was taken out of "1.2배로 읽어 줘", and 재생속도배로해줘, https://regex101.com)
             let named = matches(rest, "^(민자야)?(이제)?(독서|책)?(을)?\(speedNoun)N(로|으로)?\(readVerb)?\(speedVerb)")
-            return named || (reading && matches(rest, "^(민자야)?(이제)?(독서|책)?(을)?N(로|으로)?\(readVerb)?(재생|재생해|재생해줘|들려줘|들을래|듣고싶어|듣자)?\(speedVerb)")) ? .set(rate) : nil
+            return named || (reading && matches(rest, "^(민자야)?(이제)?(독서|책)?(을)?(속도)?(를)?N(로|으로)?(빠르게|빨리)?\(readVerb)?(재생|재생해|재생해줘|들려줘|들을래|듣고싶어|듣자)?\(speedVerb)")) ? .set(rate) : nil
         }
         let words = compact(text)
         let book = reading ? "^(민자야)?(이제)?(독서|책)?(을)?" : "^(민자야)?(이제)?(독서|책)(을)?"
         if matches(words, "^(민자야)?(이제)?\(speedNoun)(보통|보통으로|보통속도로|원래대로|원래속도로|기본으로)\(speedVerb)")
             || matches(words, "\(book)(보통|원래|기본)(속도로|속도|빠르기로)\(readVerb)?\(speedVerb)") { return .set(.normal) }
-        let slower = words.contains("천천히") || words.contains("느리게")
         if matches(words, "\(book)\(tempo)\(readVerb)(요)?$") || matches(words, "^(민자야)?(이제)?\(speedNoun)\(tempo)\(speedVerb)")
             || (reading && matches(words, "^(민자야)?(조금|조금만|좀|더|좀더|조금더|아주)?(천천히|느리게)(요)?$|^(민자야)?(더|좀더|조금더)(빨리|빠르게)(요)?$")) {
-            if words.contains("아주") || words.contains("제일") || words.contains("가장") { return .set(slower ? .slowest : .fastest) }
-            return slower ? .slower : .faster
+            return SpeedWish(words)
         }
         // (example: 읽는속도좀늦춰줘, https://regex101.com)
         if matches(words, "^(민자야)?(이제)?\(speedNoun)(좀|조금|더|좀더|조금더)?(늦춰|줄여|낮춰)(줘)?(요)?$") { return .slower }
@@ -725,9 +742,7 @@ enum ReadingPlanner {
         let named = matches(words, "^(민자야)?(이제)?(독서|책)?설명(하는)?속도(를|는|은|좀)?\(tempo)\(does)")
         guard named || (reading && (matches(words, "^(민자야)?(이제)?설명(을|은|는|할때|할때는|읽을때|읽을때는|을읽을때는)?(좀)?\(tempo)\(does)")
                                     || matches(words, "^(민자야)?(이제)?\(tempo)설명(해|해줘|해주세요)(요)?$"))) else { return nil }
-        let slower = words.contains("천천히") || words.contains("느리게")
-        if words.contains("아주") || words.contains("제일") || words.contains("가장") { return .set(slower ? .slowest : .fastest) }
-        return slower ? .slower : .faster
+        return SpeedWish(words)
     }
 
     enum GapWish: Equatable {
@@ -799,8 +814,19 @@ enum ReadingPlanner {
     }
 
     private static func matches(_ words: String, _ pattern: String) -> Bool {
-        words.range(of: pattern, options: .regularExpression) != nil
+        if words.range(of: pattern, options: .regularExpression) != nil { return true }
+        let plain = plain(words)
+        return plain != words && plain.range(of: pattern, options: .regularExpression) != nil
     }
+
+    /// Every command is understood in the polite form, too: "책 읽어 주세요", "독서 시작합시다", "다 찍었습니다"
+    /// (examples: 읽어주시겠어요, 시작합시다 and 찍었습니다, https://regex101.com)
+    static func plain(_ words: String) -> String {
+        endings.reduce(words) { $0.replacingOccurrences(of: $1.long, with: $1.short, options: .regularExpression) }
+    }
+    private static let endings: [(long: String, short: String)] = [
+        ("(주세요|주십시오|주시겠어요|주실래요|주실래|줄래요|줄래|줄수있어요|줄수있어|줘요|줘봐요|줘봐)$", "줘"), ("합시다$", "하자"), ("읍시다$", "자"), ("([았었겼했됐])습니다$", "$1어"),
+    ]
 
     static func asksToStop(_ text: String) -> Bool {
         let words = compact(text)
@@ -2151,6 +2177,8 @@ struct ReadingSpeed: RawRepresentable, Codable, Hashable, Identifiable {
     private static let step = 10
     private static let range = 50...200
     static let slowest = ReadingSpeed(70), slow = ReadingSpeed(80), calmer = ReadingSpeed(90), normal = ReadingSpeed(100), quicker = ReadingSpeed(110), fastest = ReadingSpeed(150)
+    /// The ends of the scale
+    static let least = ReadingSpeed(range.lowerBound), most = ReadingSpeed(range.upperBound)
     static let allCases = stride(from: range.lowerBound, through: range.upperBound, by: step).map { ReadingSpeed($0) }
 
     /// "1.24배" becomes 1.2, "3배" becomes 2.0
@@ -2172,9 +2200,12 @@ struct ReadingSpeed: RawRepresentable, Codable, Hashable, Identifiable {
     /// nil: it is already the slowest or the fastest
     func changed(by wish: ReadingPlanner.SpeedWish) -> ReadingSpeed? {
         switch wish {
-        case .set(let speed): return speed
-        case .slower: return ReadingSpeed(rawValue: rawValue - Self.step)
-        case .faster: return ReadingSpeed(rawValue: rawValue + Self.step)
+        case .set(let speed): return speed == self && (speed == .least || speed == .most) ? nil : speed
+        // Slower than that already: one step more, never back
+        case .muchSlower where rawValue > Self.slowest.rawValue: return .slowest
+        case .muchFaster where rawValue < Self.fastest.rawValue: return .fastest
+        case .slower, .muchSlower: return ReadingSpeed(rawValue: rawValue - Self.step)
+        case .faster, .muchFaster: return ReadingSpeed(rawValue: rawValue + Self.step)
         }
     }
 

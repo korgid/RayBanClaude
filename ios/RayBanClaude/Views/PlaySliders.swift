@@ -167,6 +167,9 @@ final class RecordPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var failed: URL?
     /// A book is being read: it is told when a record plays, and the sound stays the way the reading needs it
     var isReading: () -> Bool = { false }
+    /// A meeting or a translation needs the microphone: a record would take it away, and the rest would not be written down
+    var isMeeting: () -> Bool = { false }
+    @Published private(set) var waitsForMeeting: URL?
     var onPlays: (Bool) -> Void = { _ in }
     private var player: AVAudioPlayer?
     private var clock: Timer?
@@ -174,6 +177,11 @@ final class RecordPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     var length: TimeInterval { player?.duration ?? 0 }
 
     func toggle(_ url: URL) {
+        waitsForMeeting = nil
+        guard !isMeeting() else {
+            waitsForMeeting = url
+            return
+        }
         if file == url, let player {
             if isPlaying {
                 player.pause()
@@ -270,6 +278,10 @@ struct RecordRow: View {
             }
             if player.failed == file {
                 Text(tr("This sound cannot be played. It may still be being written.", "이 소리는 지금 열 수 없어요. 아직 저장하는 중일 수 있으니 잠시 뒤에 다시 눌러 주세요."))
+                    .font(.footnote).foregroundStyle(Color.hudBad)
+            }
+            if player.waitsForMeeting == file {
+                Text(tr("Not while a meeting is being listened to.", "회의나 번역을 듣는 동안에는 재생할 수 없어요. 듣기를 마친 뒤에 눌러 주세요."))
                     .font(.footnote).foregroundStyle(Color.hudBad)
             }
             if isOpen {

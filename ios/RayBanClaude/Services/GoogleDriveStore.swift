@@ -16,9 +16,12 @@ final class GoogleDriveStore: NSObject, ObservableObject, ASWebAuthenticationPre
     private var token: (value: String, until: Date)?
     private var session: ASWebAuthenticationSession?
     private var again = false
+    /// The user pressed "연결 끊기": nothing has gone wrong
+    private var leftOnPurpose = false
 
     private static let sentKey = "RayBanClaudeDriveSent"
     private static let folderKey = "RayBanClaudeDriveFolder"
+    private static let accountKey = "RayBanClaudeDriveAccount"
     private static let tokenMargin: TimeInterval = 120
     private static let timeout: TimeInterval = 60
 
@@ -72,6 +75,8 @@ final class GoogleDriveStore: NSObject, ObservableObject, ASWebAuthenticationPre
             guard let refresh = answer["refresh_token"] as? String, keep(answer) else { throw Failure.badAnswer }
             KeychainStore.set(clientID, for: .driveClientID)
             KeychainStore.set(refresh, for: .driveRefreshToken)
+            leftOnPurpose = false
+            await forgetOtherAccount()
             isSignedIn = true
             status = tr("Signed in. New readings go to Google Drive.", "연결됐어요. 독서 기록이 구글 드라이브에 저장돼요.")
             await sync()
@@ -81,7 +86,31 @@ final class GoogleDriveStore: NSObject, ObservableObject, ASWebAuthenticationPre
         }
     }
 
-    func signOut() {
+    /// Another Google account than before has none of the files, although they were sent once
+    private func forgetOtherAccount() async {
+        guard let about = try? await get("https://www.googleapis.com/drive/v3/about?fields=user(permissionId)"),
+              let account = (about["user"] as? [String: Any])?["permissionId"] as? String else { return }
+        let defaults = UserDefaults.standard
+        if let before = defaults.string(forKey: Self.accountKey), before != account {
+            defaults.removeObject(forKey: Self.sentKey)
+            defaults.removeObject(forKey: Self.folderKey)
+        }
+        defaults.set(account, forKey: Self.accountKey)
+    }
+
+    private func get(_ address: String) async throws -> [String: Any] {
+        guard let url = URL(string: address) else { throw Failure.badAnswer }
+        var request = URLRequest(url: url, timeoutInterval: Self.timeout)
+        request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
+        return try await send(request)
+    }
+
+    func disconnect() {
+        leftOnPurpose = true
+        signOut()
+    }
+
+    private func signOut() {
         KeychainStore.set("", for: .driveRefreshToken)
         token = nil
         isSignedIn = false
@@ -132,6 +161,7 @@ final class GoogleDriveStore: NSObject, ObservableObject, ASWebAuthenticationPre
         guard !isBusy else { again = true; return }
         isBusy = true
         defer { isBusy = false }
+        await leaveTrash()
         repeat {
             again = false
             do {
@@ -145,7 +175,7 @@ final class GoogleDriveStore: NSObject, ObservableObject, ASWebAuthenticationPre
                 }
                 status = !isWhole ? tr("Some files could not be sent. I try again with the next page.", "몇 개는 구글 드라이브에 올리지 못했어요. 다음에 다시 올릴게요. 기록은 아이폰에 있어요.") : tr("Everything is in Google Drive.", "독서 기록이 모두 구글 드라이브에 있어요.")
             } catch Failure.signedOut {
-                status = tr("Google wants you to sign in again.", "구글 로그인이 끝났어요. 다시 연결해 주세요. 기록은 아이폰에 그대로 있어요.")
+                status = leftOnPurpose ? nil : tr("Google wants you to sign in again.", "구글 로그인이 끝났어요. 다시 연결해 주세요. 기록은 아이폰에 그대로 있어요.")
                 return
             } catch {
                 print("[Drive] Upload failed: \(error)")
@@ -180,12 +210,21 @@ final class GoogleDriveStore: NSObject, ObservableObject, ASWebAuthenticationPre
         }
     }
 
+    /// The user has put the folder into Drive's trash: what goes in there now would be lost after 30 days, although it says "sent"
+    private func leaveTrash() async {
+        guard let known = UserDefaults.standard.string(forKey: Self.folderKey),
+              let found = try? await get("https://www.googleapis.com/drive/v3/files/\(known)?fields=trashed"), found["trashed"] as? Bool == true else { return }
+        UserDefaults.standard.removeObject(forKey: Self.folderKey)
+    }
+
     private func upload(_ file: URL, path: String, mark: String) async throws {
         let content = try Data(contentsOf: file)
         // Changed (the note grows): the same file in Drive. Deleted there by the user: it is made anew
         if let known = sent[path] {
             do {
                 try await put(content, name: file.lastPathComponent, id: known.id, parent: nil)
+                // In the trash together with the folder
+                if let found = try? await get("https://www.googleapis.com/drive/v3/files/\(known.id)?fields=trashed"), found["trashed"] as? Bool == true { throw Failure.http(404) }
                 sent[path] = Sent(id: known.id, mark: mark)
                 return
             } catch Failure.http(404) {}

@@ -54,13 +54,14 @@ struct ReadingRecordsView: View {
                     // The one that is being read still grows: without its folder the rest of the page would be lost
                     if ReadingArchive.shared.book?.name != reading.folder.lastPathComponent {
                         Button(tr("Delete from the iPhone", "아이폰에서 지우기"), role: .destructive) { delete(reading) }.font(.footnote)
+                            .disabled(renewing == reading.folder) // its new explanations are being written
                     }
                 }
             }
             Section {
                 if drive.isSignedIn {
                     Button(tr("Send now", "지금 올리기")) { Task { await drive.sync() } }.disabled(drive.isBusy)
-                    Button(tr("Disconnect", "연결 끊기"), role: .destructive) { drive.signOut() }
+                    Button(tr("Disconnect", "연결 끊기"), role: .destructive) { drive.disconnect() }
                 } else {
                     TextField(tr("Google iOS client ID", "구글 iOS 클라이언트 ID"), text: $clientID)
                         .textInputAutocapitalization(.never)
@@ -80,6 +81,7 @@ struct ReadingRecordsView: View {
         .quickLookPreview($shown)
         .onAppear {
             player.isReading = { [weak viewModel] in viewModel?.reading != nil }
+            player.isMeeting = { [weak viewModel] in viewModel?.meeting.isActive == true }
             player.onPlays = { [weak viewModel] in viewModel?.recordPlays($0) }
             load()
         }

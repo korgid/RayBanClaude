@@ -425,7 +425,7 @@ check(ReadingPlanner.newLevelNotes("N|1\nK|로마|옛 나라예요.\nW|등불|�
 let onlyWords = ReadingPlanner.aloudInstructions(level: .middle, gist: false, fields: [.vocabulary])
 check(onlyWords.contains("W|a word") && !onlyWords.contains("L|the word") && !onlyWords.contains("G|page") && ReadingPlanner.aloudInstructions(level: .middle, gist: true).contains("G|page") && !ReadingPlanner.aloudInstructions(level: .middle, notes: .none, gist: true).contains("G|page|"), "switched off in Settings: not asked for")
 check(ReadingPlanner.aloudQuestion(photos: 1, coarse: false, explained: [], last: [first], balance: "S 1").contains("Read aloud before") && ReadingPlanner.aloudQuestion(photos: 1, coarse: false, explained: [], last: [], balance: "S 1").hasSuffix("so far: S 1"), "earlier text and balance go along")
-for (text, wish) in [("설명은 좀 더 천천히 해 줘", ReadingPlanner.SpeedWish.slower), ("천천히 설명해 줘", .slower), ("설명 속도 빠르게 해 줘", .faster), ("설명은 아주 천천히 말해 줘", .set(.slowest))] { check(ReadingPlanner.noteSpeed(askedBy: text, reading: true) == wish && ReadingPlanner.isCommand(text), text) }
+for (text, wish) in [("설명은 좀 더 천천히 해 줘", ReadingPlanner.SpeedWish.slower), ("천천히 설명해 줘", .slower), ("설명 속도 빠르게 해 줘", .faster), ("설명은 아주 천천히 말해 줘", .muchSlower)] { check(ReadingPlanner.noteSpeed(askedBy: text, reading: true) == wish && ReadingPlanner.isCommand(text), text) }
 for text in ["조금 천천히 읽어 줘", "설명은 한꺼번에 해 줘", "이 문장 설명해 줘"] { check(ReadingPlanner.noteSpeed(askedBy: text, reading: true) == nil, "not: \(text)") }
 check(ReadingPlanner.noteSpeed(askedBy: "천천히 설명해 줘", reading: false) == nil && ReadingPlanner.noteSpeed(askedBy: "설명 속도 느리게 해 줘", reading: false) == .slower, "outside a reading only by name")
 check(ReadingSpeed.normal.slower(bySteps: 2) == .slow && ReadingSpeed.slowest.slower(bySteps: 3) == .slowest, "what was chosen before as steps")
@@ -562,7 +562,7 @@ for text in ["조금 천천히 읽어 줘", "천천히 읽어 줘", "더 천천�
 for text in ["더 빨리 읽어 줘", "빨리 읽어 줘", "조금 더 빠르게 읽어 줘", "읽는 속도 올려 줘", "더 빨리"] {
     check(ReadingPlanner.speed(askedBy: text, reading: true) == .faster && ReadingPlanner.reply(text) == nil, text)
 }
-check(ReadingPlanner.speed(askedBy: "아주 천천히 읽어 줘", reading: true) == .set(.slowest), "아주 천천히")
+check(ReadingPlanner.speed(askedBy: "아주 천천히 읽어 줘", reading: true) == .muchSlower, "아주 천천히")
 for text in ["보통 속도로 읽어 줘", "읽는 속도 보통으로 해 줘", "원래 속도로"] { check(ReadingPlanner.speed(askedBy: text, reading: true) == .set(.normal), text) }
 for text in ["빨리", "네 읽어 줘", "빨리 넘겨", "다시 읽어 줘", "책 읽어 줘", "빨리 가는 길 알려 줘", "읽는 속도가 얼마야", "제한 속도 알려 줘"] {
     check(ReadingPlanner.speed(askedBy: text, reading: true) == nil, "not: \(text)")

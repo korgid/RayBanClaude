@@ -233,7 +233,8 @@ enum ReadingWish: String, CaseIterable {
         case .explainOnly: return "설명만 해 줘"
         case .readMyself: return "직접 읽기 시작"
         case .level: return value.map { "설명 수준을 \($0)으로 바꿔 줘" }.flatMap { ReadingPlanner.level(askedBy: $0) == nil ? nil : $0 }
-        case .explainDelay: return number.map { $0 == 0 ? "바로 설명해 줘" : "\($0)분 뒤에 설명해 줘" } ?? "내가 원할 때 설명해 줘"
+        // A value that is no number ("삼십") must not silently become "only when asked"
+        case .explainDelay: return number.map { $0 == 0 ? "바로 설명해 줘" : "\($0)분 뒤에 설명해 줘" } ?? (value?.contains(where: \.isLetter) == true ? nil : "내가 원할 때 설명해 줘")
         case .pictureWait: return number.map { "촬영 시간 \($0)초로 바꿔 줘" }
         case .showPicture: return "페이지 사진 보여 줘"
         case .resumeBook: return "이어서 읽어 줘"
@@ -286,13 +287,16 @@ enum ReadingWish: String, CaseIterable {
         // "독서종료" as the recognition writes it when it is not sure
         if has("^(독서|독소|독사|덕서|도서)(를|을|는|은|좀|이제)*(종료|종류|종로|정료|종려|종뇨|종요)(해|할게|할래|하자|시켜|시켜줘|줘|해줘|해주세요|할까|부탁해)?(요)?$") { return .stop }
         let explains = has("(설명|풀이)")
-        if has("(속도|말|읽|너무|좀|조금|더|설명).*(천천히|느리게|느긋|늦춰|줄여)|너무(빨라|빠른|빠르)|^(천천히|느리게)") , !has("(쉬어|쉼|마침표)") { return explains ? .explainSlower : .slower }
-        if has("(속도|말|읽|너무|좀|조금|더|설명).*(빨리|빠르게|올려|높여)|너무(느려|느린|느리)|^빠르게"), !has("(쉬어|쉼|마침표|넘어|넘겨|찍)") { return explains ? .explainFaster : .faster }
+        // Loudness, and how hard or how long the explanations are, is not the speed (examples: 소리좀줄여줘 and 설명수준올려줘, https://regex101.com)
+        if has("(볼륨|음량|소리|수준|난이도|길이|양을|개수).*(줄여|올려|높여|낮춰|키워|크게|작게)") { return nil }
+        if has("속도.*(늦춰|줄여|낮춰)|(속도|말|읽|너무|좀|조금|더|설명).*(천천히|느리게|느긋)|너무(빨라|빠른|빠르)|^(천천히|느리게)") , !has("(쉬어|쉼|마침표)") { return explains ? .explainSlower : .slower }
+        if has("속도.*(올려|높여)|(속도|말|읽|너무|좀|조금|더|설명).*(빨리|빠르게)|너무(느려|느린|느리)|^빠르게"), !has("(쉬어|쉼|마침표|넘어|넘겨|찍)") { return explains ? .explainFaster : .faster }
         // Something is explained: which passage, and whether instead of reading, is for Claude to find out
         if explains {
             return has("^(지금|이제)?(까지)?(이쪽|이페이지|지금까지|여기까지|읽은|방금읽은|이번쪽).*(설명|풀이).*\(please)$") && !has("(말고|없이|그만|빼)") ? .explain : nil
         }
         if has("(사진|페이지|쪽|장|책).*(다시|새로|또).*(찍|촬영).*\(please)$") || has("^(다시|새로|또|한번더|한장더).*(찍|촬영).*\(please)$") { return .photograph }
+        if ReadingPlanner.saysNotTurned(text) { return .pause }
         if has("^(이제|자)?(다음|뒷|뒤)(쪽|장|페이지).*(넘|가|읽|찍|보).*") || has("(책장|페이지|쪽|장|책)(을|를)?(막|방금|이제|다)?넘겼") || has("^(이제|방금|막|다)넘겼") { return .nextPage }
         if has("^(이제|그럼|다시|자)*(계속|이어서|마저|하던대로|진행)(해서|책)?(쭉)?(읽|들|하|해|가|진행).*") && has("\(please)$") { return .goOn }
         if has("^(\(book)(은|는|를|을)?)?(잠깐|잠시|잠깐만|잠시만|조금|좀|조금만|일단)(만|동안)?(\(book)(은|는|를|을)?)?(만)?(멈춰|멈추|중지|정지|쉬|쉴|기다|조용|스톱|있어|그대로)") || has("^(화장실|전화좀|물좀).*(올게|갔다|받|마시)") || has("^(이따가|이따|조금있다|조금있다가)(다시|마저)?(읽|듣|하)") { return .pause }

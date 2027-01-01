@@ -70,7 +70,7 @@ enum CopySentence {
         let page = ReadingPlanner.compact(passages.joined(separator: " "))
         let lines = (answer ?? "").split(whereSeparator: \.isNewline).map { $0.split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) } }
         if let line = lines.first(where: { $0.count == 2 && $0[0] == "D" }), ReadingPlanner.compact(line[1]).count >= fewest, page.contains(ReadingPlanner.compact(line[1])) {
-            return Choice(sentence: line[1], hints: lines.filter { $0.count == 3 && $0[0] == "L" && ReadingPlanner.compact(line[1]).contains(ReadingPlanner.compact($0[1])) }.prefix(2).map { ($0[1], $0[2]) })
+            return Choice(sentence: line[1], hints: lines.filter { $0.count == 3 && $0[0] == "L" && ReadingPlanner.compact(line[1]).contains(ReadingPlanner.compact($0[1])) }.filter { !$0[1].isEmpty && !$0[2].isEmpty }.prefix(2).map { ($0[1], $0[2]) })
         }
         let whole = passages.flatMap(ReadingPlanner.sentences).filter { !$0.contains("?]") && !$0.contains("…") && (fewest...80).contains($0.count) }
         return whole.min { abs($0.count - best) < abs($1.count - best) }.map { Choice(sentence: $0) }
@@ -160,6 +160,8 @@ struct RecallList: Codable, Equatable {
         var at: Date
         /// How often it was asked
         var asked = 0
+        /// The last time; a book that was closed for weeks must not bring all three questions on one day
+        var askedAt: Date?
 
         var note: ReadingNote { ReadingNote(kind: isSentence ? .sentence : .word, term: term, explanation: explanation) }
     }
@@ -179,12 +181,17 @@ struct RecallList: Codable, Equatable {
 
     /// The oldest that has waited long enough
     func due(at now: Date, calendar: Calendar = .current) -> Item? {
-        items.filter { Self.passed(since: $0.at, now, calendar) >= Self.days[min($0.asked, Self.days.count - 1)] }.min { $0.at < $1.at }
+        items.filter { item in
+            let step = min(item.asked, Self.days.count - 1)
+            let gap = step == 0 ? 0 : Self.days[step] - Self.days[step - 1]
+            return Self.passed(since: item.at, now, calendar) >= Self.days[step] && item.askedAt.map { Self.passed(since: $0, now, calendar) >= gap } != false
+        }.min { $0.at < $1.at }
     }
 
-    mutating func wasAsked(_ item: Item) {
+    mutating func wasAsked(_ item: Item, at now: Date) {
         guard let place = items.firstIndex(where: { $0.term == item.term }) else { return }
         items[place].asked += 1
+        items[place].askedAt = now
         if items[place].asked >= Self.days.count { items.remove(at: place) }
     }
 

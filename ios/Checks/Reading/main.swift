@@ -160,7 +160,16 @@ check(ReadingLevel.allCases.filter { $0.depth != nil }.allSatisfy { ReadingPlann
 check(ReadingLevel.middle1.reader.contains("high school pupil in the first year") && ReadingLevel.middle1.wordReader.contains("middle school pupil in the first year")
       && ReadingPlanner.aloudInstructions(level: .middle1).contains(ReadingLevel.middle1.wordReader), "explained deeper, no difficult word less")
 check(Set(ReadingLevel.allCases.map(\.reader)).count == 16 && Set(ReadingLevel.allCases.compactMap(\.depth)).count == 14 && ReadingLevel.elementary.depth == nil
-      && ReadingLevel.critic.wordReader == ReadingLevel.wellRead.wordReader, "sixteen different levels")
+      && Set(ReadingLevel.allCases.map(\.wordReader)).count == 16, "sixteen different levels")
+// "방임 미움 과 같은 단어를 설명해" at the level of a reader of classics (user, 2027-01-01)
+for level in ReadingLevel.allCases {
+    let at = ReadingLevel.allCases.firstIndex(of: level) ?? 0
+    let known = Set(level.words.known.components(separatedBy: ", ")), new = Set(level.words.new.components(separatedBy: ", "))
+    check(known.isDisjoint(with: new) && ReadingLevel.allCases[..<at].allSatisfy { Set($0.words.known.components(separatedBy: ", ")).isDisjoint(with: new) }, "\(level): what is new to it was not known further down")
+    let asked = [ReadingPlanner.instructions(level: level, fields: [.vocabulary, .language]), ReadingPlanner.aloudInstructions(level: level), ReadingPlanner.newLevelInstructions(level: level)]
+    check(asked.allSatisfy { $0.contains(level.words.known) && $0.contains(level.words.new) && $0.contains("never fill up") }, "\(level): every request draws the line")
+}
+check(ReadingLevel.classics.words.known.contains("방임"), "방임 is known to a reader of classics")
 
 print("Another level in the middle of a page")
 let waiting: [ReadingPiece] = [.nextPage, .text(first), .note(lamp, opens: true), .text(next), .note(daily, opens: true)]
@@ -197,6 +206,27 @@ let recordName = ReadingRecord.name(startedAt: begun, in: utc)
 check(recordName == "2027-01-15 08.00.00" && ReadingRecord.soundName(3, of: recordName) == "2027-01-15 08.00.00 소리 03.m4a", "names in order of time")
 let noteText = ReadingRecord.note(startedAt: begun, levels: [.high1, .adult], parts: [ReadingRecordPart(time: begun, notes: [lamp, daily], sound: "a.m4a", pages: [160, 161], legibility: "160쪽 99% 이상"), ReadingRecordPart(time: begun), ReadingRecordPart(time: begun, sound: "b.m4a")], in: utc)
 check(noteText.contains("고등학교 1학년, 그다음 일반 성인") && noteText.contains("[160~161쪽] 08:00 (a.m4a)\n인식률(추정): 160쪽 99% 이상\n- [낱말] 등불: 기름으로") && noteText.hasSuffix("분야별로 모아 보기\n독해: 그 사람은 날마다\n낱말: 등불\n") && !noteText.contains("[1]") && noteText.contains("\n\n08:00 (b.m4a)\n설명한 말이 없어요."), "the note")
+
+print("Two files: the text and the explanations (user, 2027-01-01)")
+let pageAnswer = "N|166|167\nP|left\nHT|군주의 덕\nBT|한니발은\(ReadingPlanner.lineEnd) 강했다.\nW|덕|명사|훌륭함이에요.\nT|그는 이들의 원성을 듣지 않았다.\nE|그는 이들을 원성을 듣지 않았다.|그는 이들의 원성을 듣지 않았다.|조사가 틀렸어요.\nP|right\nT|그러나,\(ReadingPlanner.pageEnd)스키피오는 달랐다.\nBT|끝이다."
+let original = ReadingPlanner.source(pageAnswer)
+check(original == "— 166쪽 —\n\n[군주의 덕]\n\n한니발은 강했다. 그는 이들을 원성을 듣지 않았다.\n\n— 167쪽 —\n\n그러나, 스키피오는 달랐다.\n\n끝이다.", "as printed, without explanations: \(original)")
+check(ReadingPlanner.source("N|1|2\nP|left\nUNREADABLE|DARK").isEmpty && ReadingPlanner.source("T|한 쪽만 폈다.") == "한 쪽만 폈다.", "nothing legible, one page")
+var kept = ReadingRecord.adding(.init(time: begun.addingTimeInterval(60), pages: [168, 169], text: "뒤쪽이다."), to: [])
+kept = ReadingRecord.adding(.init(time: begun, pages: [166, 167], text: original), to: kept)
+kept = ReadingRecord.adding(.init(time: begun.addingTimeInterval(90), pages: [166, 167], text: "짧다."), to: kept)
+let book = ReadingRecord.source(startedAt: begun, kept, in: utc)
+check(kept.map(\.pages) == [[166, 167], [168, 169]] && book.hasPrefix("독서 원문\n2027-01-15 08:00 시작") && book.contains("■ 166~167쪽\n\n— 166쪽 —"), "in the order of the pictures, the fuller text: \(book)")
+let readBack = ReadingRecord.passages(inSource: book)
+check(readBack.map(\.title) == ["166~167쪽", "168~169쪽"] && readBack.first?.sentences.first == "[군주의 덕]" && readBack.first?.sentences.count == 5, "read back: \(readBack)")
+check(ReadingRecord.noteName(of: "a") == "a 설명.txt" && ReadingRecord.sourceName(of: "a") == "a 원문.txt" && ReadingRecord.isSource("a 원문.txt") && !ReadingRecord.isSource("a 설명.txt"), "their names")
+check(ReadingRecord.later([("166~167쪽", [lamp])], at: begun, level: .classics, fields: [.vocabulary, .knowledge], in: utc).contains("고전을 즐겨 읽는 독자, 낱말, 배경지식\n\n[166~167쪽]\n- [낱말] 등불"), "made afterwards")
+print("Other settings when the page was read already (user, 2027-01-01)")
+let rome = ReadingNote(kind: .knowledge, term: "로마", explanation: "옛 나라예요.")
+let wasRead: [ReadingPiece] = [.text("첫 문장이다."), .note(lamp, opens: true), .text("둘째 문장이다.")]
+check(ReadingPlanner.renewed(wasRead, found: [1: [rome]], afterPage: false) { _ in true }.compactMap(\.note).map(\.term) == ["등불", "로마"], "a field was added: what was there stays")
+check(ReadingPlanner.renewed(wasRead, found: [0: [rome]], afterPage: false) { _ in false } == [.text("첫 문장이다."), .note(rome, opens: false), .text("둘째 문장이다.")], "another level: all anew")
+check(ReadingPlanner.renewed(wasRead, found: [0: [rome]], afterPage: true) { _ in true }.map(\.isNote) == [false, false, true, true], "explained behind the page")
 
 print("Google Drive")
 let client = "123456-abc1def.apps.googleusercontent.com"
@@ -338,12 +368,22 @@ check(ReadingPlanner.withoutNotes(lessons).compactMap(\.note).map(\.kind) == [.c
 var learned = ReadingSession(startedAt: Date(timeIntervalSince1970: 0))
 learned.beginRound(at: Date(timeIntervalSince1970: 0))
 _ = learned.finishRound(.pages(learning.notes), at: Date(timeIntervalSince1970: 1))
-check(learned.tally == "독해 1개, 문법·맞춤법 1개, 배경지식 1개, 비문 1개" && learned.balance(of: Set(ReadingField.allCases)) == "S 1, W 0, L 1, K 1" && learned.balance(of: [.vocabulary, .language]) == "W 0, L 1" && learned.explained.count == 4 && learned.recap == "저자는 동맹이 힘이라고 해요.", learned.tally)
+check(learned.tally == "독해 1개, 문법·맞춤법 1개, 배경지식 1개, 비문 1개" && learned.balance(of: Set(ReadingField.allCases)) == "S 1, D 0, W 0, L 1, K 1" && learned.balance(of: [.vocabulary, .language]) == "W 0, L 1" && learned.explained.count == 4 && learned.recap == "저자는 동맹이 힘이라고 해요.", learned.tally)
 check((try? JSONDecoder().decode(ReadingBookmark.self, from: Data("{\"sentences\":[],\"terms\":[],\"read\":[],\"last\":[1]}".utf8)))?.last == [1], "a bookmark of an older version")
 check(ReadingRecord.note(startedAt: Date(timeIntervalSince1970: 0), levels: [.middle], parts: [ReadingRecordPart(time: Date(timeIntervalSince1970: 0), notes: learning.notes)]).contains("분야별로 모아 보기\n독해: 그가 당신의 도움을\n문법·맞춤법: 때문에\n배경지식: 격퇴"), "the note by fields")
+print("Who is meant (user, 2027-01-01: 그가 한니발인지 스키피오인지)")
+if case .notes(let who) = ReadingPlanner.answer("D|그는 병사들에게|‘그’는 스키피오예요.\nD|그는 병사들에게|‘그’는 한니발이에요.\nD|이것은 오로지|‘이것’은 반란을 말해요.", explained: []) {
+    check(who.map(\.kind) == [.reference, .reference, .reference] && who[0].spoken == "“그는 병사들에게”. ‘그’는 스키피오예요.", "the next one may be somebody else: \(who.map(\.spoken))")
+    var session = ReadingSession(startedAt: Date(timeIntervalSince1970: 0))
+    session.learn(who)
+    check(session.explained.isEmpty && session.tally == "대명사 3개", "asked about again on the next page: \(session.tally)")
+} else { check(false, "no pronouns") }
+for level in ReadingLevel.allCases { check(ReadingPlanner.instructions(level: level, fields: [.reference]).contains("at every level"), "\(level): pronouns") }
+check(PageText.sentences("BT|한니발은\(ReadingPlanner.lineEnd) 강했다.\nW|덕|명사|훌륭함이에요.") == ["한니발은 강했다."], "the text alone")
+check(ReadingPlanner.question(photos: 1, coarse: false, explained: [], before: ["한니발은 강했다."]).contains("«한니발은 강했다.»"), "the page before goes along")
 print("Kinds that are switched off (user, 2027-01-01 22:12: background knowledge came although only words and grammar were chosen)")
 let chosen: Set<ReadingField> = [.vocabulary, .language]
-for mask in 0..<16 {
+for mask in 0..<(1 << ReadingField.allCases.count) {
     let fields = Set(ReadingField.allCases.enumerated().filter { mask & (1 << $0.offset) != 0 }.map(\.element))
     for level in ReadingLevel.allCases {
         for text in [ReadingPlanner.instructions(level: level, fields: fields), ReadingPlanner.aloudInstructions(level: level, fields: fields), ReadingPlanner.newLevelInstructions(level: level, fields: fields)] {

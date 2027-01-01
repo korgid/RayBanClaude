@@ -16,6 +16,35 @@ final class ReadingArchive {
         var isOpen = false
     }
 
+    /// The text of the book. Apart from `Running`: it may arrive when the page, or the whole reading, is over already
+    struct Book {
+        let name: String
+        let folder: URL
+        let startedAt: Date
+    }
+    private var sources: [String: [ReadingRecord.Source]] = [:]
+    private var lastName = ""
+    var book: Book? { running.map { Book(name: $0.name, folder: $0.folder, startedAt: $0.startedAt) } }
+
+    func add(source text: String, pages: [Int], time: Date, to book: Book) {
+        guard !text.isEmpty else { return }
+        guard sources[book.name] != nil else { return }
+        let all = ReadingRecord.adding(.init(time: time, pages: pages, text: text), to: sources[book.name] ?? [])
+        sources[book.name] = all
+        let content = ReadingRecord.source(startedAt: book.startedAt, all)
+        let file = book.folder.appendingPathComponent(ReadingRecord.sourceName(of: book.name))
+        do {
+            try FileManager.default.createDirectory(at: book.folder, withIntermediateDirectories: true)
+            try Data(content.utf8).write(to: file, options: .atomic)
+        } catch { print("[Reading] Text not written: \(error)") }
+        let work = BackgroundWork()
+        work.begin()
+        Task {
+            await GoogleDriveStore.shared.sync()
+            work.end()
+        }
+    }
+
     private var running: Running?
     private let writer = ReadingSoundWriter()
     /// Pieces are written one after the other, however long one takes to make
@@ -30,6 +59,9 @@ final class ReadingArchive {
         guard let root = Self.root else { return }
         let now = Date()
         let name = ReadingRecord.name(startedAt: now)
+        sources = sources.filter { $0.key == lastName }
+        sources[name] = []
+        lastName = name
         running = Running(name: name, folder: root.appendingPathComponent(name, isDirectory: true), startedAt: now, levels: [level])
     }
 

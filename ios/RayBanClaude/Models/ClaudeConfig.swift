@@ -120,6 +120,8 @@ struct ClaudeConfig: Codable, Equatable {
     func readingPace(for piece: ReadingPiece) -> ReadingPace { piece.isNote ? readingNotePace : readingPace }
     /// What is explained, and whether each page ends with what the author says on it
     var readingFields: Set<ReadingField> = Set(ReadingField.allCases)
+    /// The fields were stored when pronouns existed already; before, they are switched on once (the user asked for them)
+    private var readingKnowsPronouns = true
     var readingGist: Bool = true
     /// "어떤 뜻일 것 같으세요?" before an explanation
     var readingGuess: ReadingGuess = .off
@@ -222,7 +224,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingButtons, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingPlaceRest, readingNoteRate, readingFields, readingGist, readingGuess, readingMends, readingRecalls
+        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingButtons, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingPlaceRest, readingNoteRate, readingFields, readingKnowsPronouns, readingGist, readingGuess, readingMends, readingRecalls
         case voiceBook, voiceExplain, voiceAnswer, voiceNotice
         case ownName, formerTalkShortcut, formerOwnName
     }
@@ -431,6 +433,7 @@ extension ClaudeConfig {
             readingNoteRate = readingSpeed.slower(bySteps: steps ?? 2)
         }
         readingFields = (try? c.decodeIfPresent(Set<ReadingField>.self, forKey: .readingFields)) ?? defaults.readingFields
+        if (try? c.decodeIfPresent(Bool.self, forKey: .readingKnowsPronouns)) != true { readingFields.insert(.reference) }
         readingGuess = (try? c.decodeIfPresent(ReadingGuess.self, forKey: .readingGuess)) ?? defaults.readingGuess
         readingMends = (try? c.decodeIfPresent(Bool.self, forKey: .readingMends)) ?? defaults.readingMends
         readingRecalls = (try? c.decodeIfPresent(Bool.self, forKey: .readingRecalls)) ?? defaults.readingRecalls

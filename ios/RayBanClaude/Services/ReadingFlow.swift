@@ -347,7 +347,7 @@ enum ReadingGuess: Int, Codable, CaseIterable, Identifiable {
         switch note.kind {
         case .sentence: return true
         case .word: return self == .twice || !ahead
-        case .language, .knowledge: return fields.isDisjoint(with: [.comprehension, .vocabulary])
+        case .reference, .language, .knowledge: return fields.isDisjoint(with: [.comprehension, .vocabulary])
         case .correction, .gist, .question: return false
         }
     }
@@ -357,7 +357,7 @@ enum ReadingGuess: Int, Codable, CaseIterable, Identifiable {
     ///   - first: of this reading; says how to get on without an answer
     static func question(_ note: ReadingNote, placed: Bool, first: Bool) -> String {
         (placed ? "" : note.kind == .sentence ? "방금 들은 “\(note.term)”, 이 문장은요. " : "“\(note.term)”. ")
-            + (note.kind == .language ? "왜 이렇게 쓸까요?" : note.kind == .knowledge ? "저자가 이 이야기를 왜 꺼냈을까요?" : "어떤 뜻일 것 같으세요?") + (first ? " 모르겠다고 하시면 바로 설명할게요." : "")
+            + (note.kind == .language ? "왜 이렇게 쓸까요?" : note.kind == .reference ? "누구를, 또는 무엇을 가리킬까요?" : note.kind == .knowledge ? "저자가 이 이야기를 왜 꺼냈을까요?" : "어떤 뜻일 것 같으세요?") + (first ? " 모르겠다고 하시면 바로 설명할게요." : "")
     }
 
     enum Heard: Equatable {

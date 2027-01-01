@@ -9,6 +9,9 @@ struct ReadingRecordsView: View {
     @ObservedObject private var drive = GoogleDriveStore.shared
     @State private var readings: [Reading] = []
     @State private var shown: URL?
+    /// The reading that is being explained anew, and what came of it
+    @State private var renewing: URL?
+    @State private var renewed: (folder: URL, line: String)?
     @State private var clientID = KeychainStore.get(.driveClientID)
 
     private struct Reading: Identifiable {
@@ -35,6 +38,19 @@ struct ReadingRecordsView: View {
                         }
                         .buttonStyle(.pressTinted)
                     }
+                    // While it is being read the page itself is explained anew ("설명 시작")
+                    if reading.files.contains(where: { ReadingRecord.isSource($0.lastPathComponent) }), ReadingArchive.shared.book?.name != reading.folder.lastPathComponent {
+                        Button(renewing == reading.folder ? tr("Explaining…", "설명을 만들고 있어요…") : tr("Explain anew with the settings of now", "지금 설정으로 설명 새로 만들기")) {
+                            renewing = reading.folder
+                            Task {
+                                renewed = (reading.folder, await viewModel.explainRecord(in: reading.folder))
+                                renewing = nil
+                                load()
+                            }
+                        }
+                        .disabled(renewing != nil)
+                    }
+                    if let renewed, renewed.folder == reading.folder { Text(renewed.line).font(.footnote) }
                     Button(tr("Delete from the iPhone", "아이폰에서 지우기"), role: .destructive) { delete(reading) }.font(.footnote)
                 }
             }

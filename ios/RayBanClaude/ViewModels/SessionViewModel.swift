@@ -2983,6 +2983,11 @@ final class SessionViewModel: ObservableObject {
             let before = ExplainKey(level: old.readingLevel, fields: old.readingFields, gist: old.readingGist)
             guard !before.covers(explainKey), config.readingLevel != old.readingLevel || config.readingFields != old.readingFields else { return }
         }
+        // What was read already keeps its explanations until it is asked for again, unless they are still to come behind the page
+        if pageRead.isEmpty || (pageReader != nil && pageNotes == .afterPage && reading?.question == nil) { readFor = explainKey } else if isStale, old != nil {
+            transcript.append(TranscriptMessage(role: .system, text: tr("The new settings count for the page you have just heard, too: press “Explain” or “Read again”.",
+                                                                        "방금 들은 쪽에도 바뀐 설정을 쓸 수 있어요. “설명 시작”이나 “다시 읽기”를 누르면 사진 없이 새로 설명해요.")))
+        }
         guard pageReader != nil else { return } // explaining sees it by itself (`explain`), the next page anyway
         unread = ReadingPlanner.withoutNotes(unread, saying: sayingNow)
         heldNotes = []
@@ -2992,6 +2997,41 @@ final class SessionViewModel: ObservableObject {
         notesAsked = []
         levelRequest = UUID()
         askNewNotes()
+    }
+
+    // MARK: Settings changed when a page was read already (user, 2027-01-01: "읽기가 끝나고 … 클릭해도 달라지는 것이 없는 거 같아")
+
+    /// What the explanations in `pageRead` were made for
+    private var readFor: ExplainKey?
+    private var isStale: Bool {
+        guard let readFor, !(pageRead.isEmpty && repeated.isEmpty) else { return false }
+        return readFor.level != explainKey.level || !readFor.fields.isSuperset(of: explainKey.fields)
+    }
+    /// "다시 읽기": from the beginning, once the new explanations are there
+    private var readsRenewed = false
+    /// The reader of the page that is over: it knows the lines
+    private var readerBefore: PageReader?
+
+    /// New explanations for the text that was read, without a picture. Only a field was added: what was explained before stays
+    /// - Returns: what is new; nil = none came, and the user was told
+    private func renewRead(_ id: UUID) async -> [ReadingPiece]? {
+        let key = explainKey
+        let read = (pageRead + repeated).map(\.piece)
+        let passages = read.compactMap(\.text)
+        guard !passages.isEmpty, let before = readFor else { return nil }
+        let adds = before.level == key.level
+        let fields = adds ? key.fields.subtracting(before.fields) : key.fields
+        let own = Set(read.compactMap(\.note).map(\.term))
+        guard let found = await notesFor(passages, id: id, fields: fields, leavingOut: adds ? [] : own), key == explainKey else { return nil }
+        let pieces = ReadingPlanner.renewed(read, found: found, afterPage: pageNotes != .between) { [self] in isWanted($0) && (adds || !$0.isExplanation) }
+        pageRead = ReadingStep.order(pieces, notes: pageNotes == .none ? .afterPage : pageNotes, complete: true)
+        repeated = []
+        readFor = key
+        let notes = found.sorted { $0.key < $1.key }.flatMap(\.value)
+        if pageReader == nil { reading?.learn(notes) }
+        let new = notes.map { ReadingPiece.note($0, opens: false) }
+        writePages(new)
+        return new
     }
 
     /// For every passage that has not been read yet, once
@@ -3085,6 +3125,7 @@ final class SessionViewModel: ObservableObject {
         explainsAtOnce = false
         toldWaiting = nil
         kept = nil
+        pagesBefore = []
         energy = ReadingEnergy(startedAt: session.startedAt, battery: Self.battery)
         energySeen = session.startedAt
         ownAsked = []
@@ -3712,7 +3753,8 @@ final class SessionViewModel: ObservableObject {
         while true {
             let key = explainKey
             let reply = try await directClient.complete(system: ReadingPlanner.instructions(level: key.level, gist: key.gist, fields: key.fields),
-                                                        user: ReadingPlanner.question(photos: page.photos, folds: page.folds, coarse: page.coarse, explained: known, balance: reading?.balance(of: config.readingFields) ?? ""),
+                                                        user: ReadingPlanner.question(photos: page.photos, folds: page.folds, coarse: page.coarse, explained: known, balance: reading?.balance(of: config.readingFields) ?? "",
+                                                                                     before: key.fields.contains(.reference) ? pagesBefore : []),
                                                         images: page.images, model: ReadingPlanner.model(careful: config.readingCareful),
                                                         apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokens)
             guard reading != nil, key != explainKey else { return (reply, key) }
@@ -3830,7 +3872,17 @@ final class SessionViewModel: ObservableObject {
         func stop() { work?.cancel() }
     }
 
-    private var kept: KeptPage? { didSet { if oldValue !== kept { oldValue?.stop() } } }
+    private var kept: KeptPage? {
+        didSet {
+            guard oldValue !== kept else { return }
+            // Explained already, so it was legible: its text is still wanted for the file and for the next page
+            if oldValue?.explained == nil || !config.readingKeeps { oldValue?.stop() }
+            let text = PageText.sentences(oldValue?.text ?? "")
+            if !text.isEmpty { pagesBefore = text }
+        }
+    }
+    /// The text of the page before: "그" may be somebody who was named there. Known only when the text was written out in time
+    private var pagesBefore: [String] = []
     /// The way of reading was changed: the kept page comes before any new picture
     private var usesKept = false
 
@@ -3839,24 +3891,80 @@ final class SessionViewModel: ObservableObject {
         let (client, config, last) = (directClient, config, reading?.lastSpoken ?? [])
         let (openEnd, balance) = (withNotes ? reading?.openEnd : nil, reading?.balance(of: config.readingFields) ?? "")
         page.writtenFor = withNotes ? explainKey : nil
+        let book = config.readingKeeps ? ReadingArchive.shared.book : nil
         let work = BackgroundWork()
         work.begin()
         page.begin(Task { [weak self, weak page] in
             defer { work.end() }
             guard let images = page.map({ $0.images + $0.fold }), let counts = page.map({ (photos: $0.images.count, folds: $0.fold.count, isCoarse: $0.isCoarse, known: $0.known) }) else { return }
-            do {
-                _ = try await client.complete(system: ReadingPlanner.aloudInstructions(level: config.readingLevel, notes: withNotes ? .between : .none, gist: config.readingGist, fields: config.readingFields),
-                                              user: ReadingPlanner.aloudQuestion(photos: counts.photos, folds: counts.folds, coarse: counts.isCoarse, explained: withNotes ? counts.known : [], last: withNotes ? last : [], openEnd: openEnd, balance: balance),
-                                              images: images, model: ReadingPlanner.model(careful: config.readingCareful),
-                                              apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokensAloud) { text in page?.add(text) }
-                page?.end(whole: true)
-            } catch {
-                guard !Task.isCancelled, let page else { return }
-                page.end(whole: false)
-                // Only fetched in advance: nobody is waiting for it
-                if self?.kept === page, self?.config.readingMode != .explain { self?.transcript.append(TranscriptMessage(role: .system, text: "⚠️ \(error.localizedDescription)")) }
+            // The file with the original text must not stay empty because the network failed for a moment
+            for attempt in 0...1 {
+                do {
+                    _ = try await client.complete(system: ReadingPlanner.aloudInstructions(level: config.readingLevel, notes: withNotes ? .between : .none, gist: config.readingGist, fields: config.readingFields),
+                                                  user: ReadingPlanner.aloudQuestion(photos: counts.photos, folds: counts.folds, coarse: counts.isCoarse, explained: withNotes ? counts.known : [], last: withNotes ? last : [], openEnd: openEnd, balance: balance),
+                                                  images: images, model: ReadingPlanner.model(careful: config.readingCareful),
+                                                  apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokensAloud) { text in page?.add(text) }
+                    page?.end(whole: true)
+                    if let page, !Task.isCancelled { self?.gotSource(page, for: book) }
+                    return
+                } catch {
+                    guard !Task.isCancelled, let page else { return }
+                    if attempt == 0, !withNotes, page.pieces.isEmpty { continue }
+                    page.end(whole: false)
+                    // Only fetched in advance: nobody is waiting for it
+                    if self?.kept === page, self?.config.readingMode != .explain { self?.transcript.append(TranscriptMessage(role: .system, text: "⚠️ \(error.localizedDescription)")) }
+                    return
+                }
             }
         })
+    }
+
+    /// The whole text of a page is there, in every way of reading
+    private func gotSource(_ page: KeptPage, for book: ReadingArchive.Book?) {
+        // Turned meanwhile: the next page may speak of somebody named here
+        if kept !== page, reading != nil {
+            let text = PageText.sentences(page.text)
+            if !text.isEmpty { pagesBefore = text }
+        }
+        guard let book else { return }
+        ReadingArchive.shared.add(source: ReadingPlanner.source(page.text), pages: ReadingPages.numbers(inAnswer: page.text), time: page.shotAt, to: book)
+    }
+
+    /// A reading that is over: its kept text explained with the settings of now, written behind the explanations (user, 2027-01-01)
+    /// - Returns: what to say about it
+    func explainRecord(in folder: URL) async -> String {
+        let (key, name) = (explainKey, folder.lastPathComponent)
+        guard !key.fields.isEmpty else { return tr("No kind of explanation is switched on.", "설정에서 설명할 것을 하나 이상 켜 주세요.") }
+        guard let text = try? String(contentsOf: folder.appendingPathComponent(ReadingRecord.sourceName(of: name)), encoding: .utf8) else {
+            return tr("This reading has no file with the text.", "이 기록에는 원문 파일이 없어요.")
+        }
+        refreshMonthlyLimit()
+        guard !costTracker.isOverBudget(config.monthlyBudgetUSD) else { return tr("This month's API limit is reached.", "이번 달 API 한도에 닿아서 새 설명은 만들 수 없어요.") }
+        let work = BackgroundWork()
+        work.begin()
+        defer { work.end() }
+        var parts: [(title: String, notes: [ReadingNote])] = []
+        var (known, before): ([String], [String]) = ([], [])
+        do {
+            for part in ReadingRecord.passages(inSource: text) {
+                let answer = try await directClient.complete(system: ReadingPlanner.newLevelInstructions(level: key.level, fields: key.fields),
+                                                             user: ReadingPlanner.newLevelQuestion(part.sentences, explained: known, before: before),
+                                                             model: ReadingPlanner.model(careful: config.readingCareful),
+                                                             apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokens)
+                let notes = ReadingPlanner.newLevelNotes(answer, passages: part.sentences.count, explained: known, fields: key.fields)
+                    .sorted { $0.key < $1.key }.flatMap(\.value).map(polite)
+                known += notes.filter { $0.kind != .reference }.map(\.term)
+                before = part.sentences
+                if !notes.isEmpty { parts.append((part.title, notes)) }
+            }
+            guard !parts.isEmpty else { return tr("Nothing to explain was found.", "지금 설정으로 설명할 말을 찾지 못했어요.") }
+            let file = folder.appendingPathComponent(ReadingRecord.noteName(of: name))
+            let old = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+            try Data((old + ReadingRecord.later(parts, at: Date(), level: key.level, fields: key.fields)).utf8).write(to: file, options: .atomic)
+        } catch { return tr("No explanation came: \(error.localizedDescription)", "설명을 받지 못했어요. 잠시 뒤에 다시 눌러 주세요.") }
+        Task { await GoogleDriveStore.shared.sync() }
+        let count = parts.reduce(0) { $0 + $1.notes.count }
+        return tr("\(count) new explanations are at the end of the file.", "새 설명 \(count)개를 설명 파일 끝에 적었어요.")
     }
 
     private func keptRound(_ id: UUID, _ page: KeptPage) async {
@@ -4072,11 +4180,14 @@ final class SessionViewModel: ObservableObject {
             guard !hasMoved else { continue }
             guard readingGoesOn(id) else { return }
             shelfAt += 1
+            // A page that was read aloud, explained once more with other settings
+            if shelfPage == nil, let note = step.piece.note, heard.insert(step.piece.shown).inserted, config.readingKeeps { ReadingArchive.shared.add([note]) }
             guard shelfPage != nil, let note = step.piece.note, shelfHeard.insert(step.piece.shown).inserted else { continue }
             if config.readingKeeps { ReadingArchive.shared.add([note]) }
             keep(step.spoken, pace: said.pace, pause: said.pause)
         }
         showShelf()
+        if shelfPage == nil, pageReader == nil { ReadingArchive.shared.closePart() }
         guard let page = shelfPage, reading?.id == id else { return }
         let rest = shelfRest
         shelfRest = []
@@ -4178,6 +4289,13 @@ final class SessionViewModel: ObservableObject {
             }
             return
         }
+        // The settings were changed since: first the new explanations, then from the beginning
+        if config.readingMode == .aloud, config.readingNotes != .none, isStale, !readsRenewed, !takesPictures {
+            readsRenewed = true
+            explainNow()
+            return
+        }
+        readsRenewed = false
         let hasPage = pagePlace != nil && !takesPictures && (session.question ?? repeatedBefore != nil || (pageReader != nil && !(pageRead.isEmpty && unread.isEmpty)))
         if config.readingMode == .aloud, hasPage {
             afterTalk = nil
@@ -4249,6 +4367,7 @@ final class SessionViewModel: ObservableObject {
     private func requestPages(known: [String], for id: UUID, again: Bool = false, from source: @escaping @MainActor () async -> KeptPage?) {
         pageReader = PageReader(last: reading?.lastSpoken ?? [], explained: known, refusesCut: !cutRetaken && stack.now == nil && !again, expected: expectedPages())
         isKeptPage = again
+        readFor = explainKey
         firstPieceAt = nil
         heldNotes = []
         readsRight = false
@@ -4469,6 +4588,7 @@ final class SessionViewModel: ObservableObject {
         }
         guard readingGoesOn(id), let reader = pageReader else { return }
         pageReader = nil
+        readerBefore = reader
         await closePages(reader, for: id)
     }
 
@@ -4978,6 +5098,7 @@ final class SessionViewModel: ObservableObject {
         pageRead = []
         heldNotes = []
         readsRight = true
+        readFor = explainKey // what was not read yet has been explained anew already
         guard unread.first == .nextPage else { return }
         unread.removeFirst()
         writePages(unread)
@@ -4998,7 +5119,7 @@ final class SessionViewModel: ObservableObject {
 
     private func repeatPage(_ id: UUID, then question: ReadingSession.Question) async {
         let losses = soundLosses
-        while let step = repeated.first, readingGoesOn(id) {
+        while let step = repeated.first, readingGoesOn(id), !wantsNotesNow {
             prepare(repeated.dropFirst())
             hasMoved = false
             showPlace(rest: repeated)
@@ -5007,6 +5128,20 @@ final class SessionViewModel: ObservableObject {
             guard !hasMoved else { continue }
             repeated.removeFirst()
             pageRead.append(step)
+            // An explanation that was made afterwards
+            if let note = step.piece.note, heard.insert(step.piece.shown).inserted {
+                if pageReader != nil { notesSaid.append(note) }
+                if config.readingKeeps { ReadingArchive.shared.add([note]) }
+            }
+        }
+        if pageReader == nil { ReadingArchive.shared.closePart() }
+        // "설명 시작" in the middle of it: `readingStep` does that first, and asks afterwards
+        if wantsNotesNow, readingGoesOn(id) {
+            pageRead += repeated
+            repeated = []
+            repeatedBefore = nil
+            reading?.expect(question)
+            return
         }
         // By another sound: it goes on at this sentence (`readingStep`)
         if !repeated.isEmpty, readingHeld || losses != soundLosses && reading?.isPaused == true { return }
@@ -5385,7 +5520,7 @@ final class SessionViewModel: ObservableObject {
         work.begin()
         defer { work.end() }
         let reply = try? await directClient.complete(system: OwnReading.instructions(level: config.readingLevel),
-                                                     user: OwnReading.question(words, pages: ownPages, before: ownAsked),
+                                                     user: OwnReading.question(words, pages: ownPages, before: ownAsked, earlier: pagesBefore),
                                                      model: ReadingPlanner.model(careful: config.readingCareful),
                                                      apiKey: config.anthropicAPIKey, maxTokens: OwnReading.maxTokens)
         guard reading?.id == id, readsOwn else { return }
@@ -5644,6 +5779,11 @@ final class SessionViewModel: ObservableObject {
             if state != .idle || session.isPaused { restForReading() }
             return
         }
+        // Said to its end, and then other settings were chosen: the same pictures are explained anew (`runShelf`), none is taken
+        if let page = shelfPage, !page.key.covers(explainKey), !takesPictures, readingWork == nil, !stack.isOn, !collects {
+            moveShelf(to: 0)
+            return
+        }
         explainsAtOnce = true
         // The pictures are taken or worked out already
         guard !takesPictures, readingWork == nil else {
@@ -5669,18 +5809,29 @@ final class SessionViewModel: ObservableObject {
 
     /// The text goes on afterwards at the sentence that was cut off, or the question is asked again
     private func sayNotesNow(_ id: UUID) async {
-        var pieces = ReadingPlanner.notesNow(read: pageRead.map(\.piece), unread: heldNotes + unread).filter { isWanted($0) }
+        let changed = isStale
+        let new = changed ? await renewRead(id) : nil
+        if readsRenewed {
+            // Also when none came: then it is heard as it was
+            if reading?.id == id { readAgain() }
+            readsRenewed = false
+            return
+        }
+        if changed, new?.isEmpty != false { return }
+        var pieces = new ?? ReadingPlanner.notesNow(read: pageRead.map(\.piece), unread: heldNotes + unread).filter { isWanted($0) }
         if pieces.isEmpty {
             let passages = (pageRead.map(\.piece) + unread.prefix(1)).compactMap(\.text)
             guard !passages.isEmpty else {
                 await sayReading(tr("Nothing has been read yet.", "아직 읽은 글이 없어요. 듣다가 필요할 때 “설명 시작”이라고 말해 주세요."))
                 return
             }
-            guard let found = await notesFor(passages, id: id) else { return }
-            pieces = found
+            guard let found = await notesFor(passages, id: id, fields: config.readingFields) else { return }
+            pieces = found.sorted { $0.key < $1.key }.flatMap(\.value).map { .note($0, opens: false) }
+            guard !pieces.isEmpty else { return }
+            readFor = explainKey
             // A second "설명 시작" says them again without asking Claude
-            pageRead += ReadingStep.order(found, notes: .afterPage, complete: true)
-            writePages(found)
+            pageRead += ReadingStep.order(pieces, notes: .afterPage, complete: true)
+            writePages(pieces)
         }
         guard readingGoesOn(id) else { return }
         let steps = ReadingStep.order(pieces, notes: .afterPage, complete: true)
@@ -5715,7 +5866,9 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// Read without explanations, or there were none so far: asked for with the text alone
-    private func notesFor(_ passages: [String], id: UUID) async -> [ReadingPiece]? {
+    /// - Parameter leavingOut: terms that may be explained once more
+    /// - Returns: for each passage, counted from 0; empty = nothing to explain; nil = no answer. The user was told both
+    private func notesFor(_ passages: [String], id: UUID, fields: Set<ReadingField>, leavingOut own: Set<String> = []) async -> [Int: [ReadingNote]]? {
         refreshMonthlyLimit()
         guard !costTracker.isOverBudget(config.monthlyBudgetUSD) else {
             await sayReading(tr("This month's API limit is reached.", "이번 달 API 한도에 닿아서 새 설명은 만들 수 없어요."))
@@ -5725,9 +5878,9 @@ final class SessionViewModel: ObservableObject {
         let work = BackgroundWork()
         work.begin()
         defer { work.end() }
-        let known = (reading?.explained ?? []) + notesSaid.map(\.term)
-        let answer = try? await directClient.complete(system: ReadingPlanner.newLevelInstructions(level: config.readingLevel, fields: config.readingFields),
-                                                      user: ReadingPlanner.newLevelQuestion(passages, explained: known),
+        let known = ((reading?.explained ?? []) + notesSaid.map(\.term)).filter { !own.contains($0) }
+        let answer = try? await directClient.complete(system: ReadingPlanner.newLevelInstructions(level: config.readingLevel, fields: fields),
+                                                      user: ReadingPlanner.newLevelQuestion(passages, explained: known, before: (reading?.lastSpoken ?? []).filter { sentence in !passages.contains { $0.contains(sentence) } }),
                                                       model: ReadingPlanner.model(careful: config.readingCareful),
                                                       apiKey: config.anthropicAPIKey, maxTokens: ReadingPlanner.maxTokens)
         while speechManager.isBriefSpeaking { try? await Task.sleep(nanoseconds: Self.noticeStep) }
@@ -5736,20 +5889,16 @@ final class SessionViewModel: ObservableObject {
             await sayReading(tr("No explanation came.", "설명을 받지 못했어요. 잠시 뒤에 “설명 시작”이라고 다시 말해 주세요."))
             return nil
         }
-        let found = ReadingPlanner.newLevelNotes(answer, passages: passages.count, explained: known, fields: config.readingFields).sorted { $0.key < $1.key }
-        let pieces = found.flatMap { entry in
-            entry.value.map { note -> ReadingPiece in
+        let found = ReadingPlanner.newLevelNotes(answer, passages: passages.count, explained: known, fields: fields).reduce(into: [Int: [ReadingNote]]()) { placed, entry in
+            placed[entry.key] = entry.value.map { note in
                 var note = polite(note)
-                note.place = pageReader?.place(of: note.term, in: passages[entry.key])
+                note.place = (pageReader ?? readerBefore)?.place(of: note.term, in: passages[entry.key])
                 note.page = pageNow
-                return .note(note, opens: false)
+                return note
             }
         }
-        guard !pieces.isEmpty else {
-            await sayReading(tr("I found nothing to explain here.", "지금까지 읽은 글에서는 따로 설명할 말을 찾지 못했어요."))
-            return nil
-        }
-        return pieces
+        if found.isEmpty { await sayReading(tr("I found nothing to explain here.", "이 글에서는 지금 설정으로 새로 설명할 말을 찾지 못했어요.")) }
+        return found
     }
 
     /// The number of the page that is being read

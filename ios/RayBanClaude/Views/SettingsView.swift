@@ -538,7 +538,7 @@ struct SettingsView: View {
             if draft.readingMode != .own {
                 Section(hud: tr("What is explained", "무엇을 설명할지")) {
                     ForEach(ReadingField.allCases) { field in
-                        Toggle(tr(field.english, field.korean), isOn: Binding(
+                        Toggle(field == .reference ? tr("Pronouns (who “he” is)", "대명사 (‘그’가 누구인지)") : tr(field.english, field.korean), isOn: Binding(
                             get: { draft.readingFields.contains(field) },
                             set: { on in if on { draft.readingFields.insert(field) } else { draft.readingFields.remove(field) } }))
                     }

@@ -61,7 +61,7 @@ enum ReadingLevel: String, Codable, CaseIterable, Identifiable {
     }
 
     /// For whom it is explained: two or three steps above the name (user, 2027-01-01: "전체적으로 2,3단계는 올려야 할 것 같아").
-    /// Which words count as difficult still goes by the name (`wordReader`), so none of them is lost
+    /// Which words count as difficult still goes by the name (`wordReader`, `words`)
     var reader: String {
         switch self {
         case .elementaryLower: return "a Korean middle school pupil in the first year (about 12 years old, just out of elementary school)"
@@ -105,13 +105,40 @@ enum ReadingLevel: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Whose words count as difficult. The five highest levels ask for deeper explanations, not for fewer: an old or Sino-Korean
-    /// word is never passed over (user, 2027-01-01)
-    var wordReader: String {
+    /// Whose words count as difficult: the name of the level. Until 2027-01-01 the five highest shared the words of the well-read
+    /// adult (user: "방임 미움 과 같은 단어를 설명해", "수준 설정이 잘못된 것 같아")
+    var wordReader: String { namedReader }
+
+    /// Where the line runs between words this reader knows and words that may be new; for orientation, the model goes on from there
+    var words: (known: String, new: String) {
         switch self {
-        case .classics, .humanities, .graduate, .researcher, .critic: return Self.wellRead.namedReader
-        case .elementaryLower, .elementary, .middle1, .middle, .middle3, .high1, .high, .high3, .university, .adult, .wellRead: return namedReader
+        case .elementaryLower: return ("약속, 마음, 미움", "원칙, 갈등, 존중")
+        case .elementary: return ("약속, 노력, 갈등", "비판, 권위, 신뢰")
+        case .middle1: return ("원칙, 비판, 존중", "관대, 미덕, 간주")
+        case .middle: return ("비판, 권위, 신뢰", "방임, 관용, 위선")
+        case .middle3: return ("권위, 미덕, 위선", "방임, 기만, 옹호")
+        case .high1: return ("관용, 위선, 방임", "혜안, 찬탈, 간언")
+        case .high: return ("방임, 기만, 옹호", "혜안, 간언, 비호")
+        case .high3: return ("방임, 기만, 모순", "간언, 참소, 고혈")
+        case .university: return ("방임, 기만, 찬탈", "간언, 참소, 고혈")
+        case .adult: return ("방임, 기만, 찬탈, 혜안", "참소, 고혈, 전횡")
+        case .wellRead: return ("방임, 기만, 찬탈, 혜안, 간언", "참소, 효수, 참람")
+        case .classics: return ("방임, 혜안, 간언, 참소, 고혈, 전횡", "참람, 궤휼, 부월")
+        case .humanities: return ("방임, 혜안, 간언, 참소, 고혈, 전횡, 참람", "궤휼, 부월, 견벽청야")
+        case .graduate, .researcher, .critic: return ("방임, 혜안, 간언, 참소, 고혈, 전횡, 참람, 효수", "궤휼, 견벽청야, a word that is no longer in use, a word used here in a technical or old sense that differs from today's")
         }
+    }
+    /// Above school a known word explained is the greater nuisance, below it a hard one passed over
+    fileprivate var knowsInDoubt: Bool {
+        switch self {
+        case .university, .adult, .wellRead, .classics, .humanities, .graduate, .researcher, .critic: return true
+        case .elementaryLower, .elementary, .middle1, .middle, .middle3, .high1, .high, .high3: return false
+        }
+    }
+    /// How such a line looks, with a word that is hard for this reader, too
+    fileprivate var wordSample: String {
+        knowsInDoubt ? "W|궤휼|명사|속일 궤, 속일 휼을 써서 간사하게 속이는 꾀라는 뜻이에요. 여기서는 신하들이 겉으로만 충성한다는 점을 가리켜요."
+            : "W|혜안|명사|슬기로울 혜, 눈 안을 써서 꿰뚫어 보는 눈이라는 뜻이에요. 여기서는 겉모습에 속지 않는 지도자의 능력을 가리켜요."
     }
 
     /// What an S and a K line are about; nil = as written for everybody
@@ -304,12 +331,14 @@ struct ReadingPlace: Equatable {
 
 /// What reading is to improve (user, 2026-12-31: "문해력 독해력 문법 맞춤법 지식등을 두루 향상"). Each can be switched off in Settings
 enum ReadingField: String, Codable, CaseIterable, Identifiable {
-    case comprehension, vocabulary, language, knowledge
+    /// `reference`: who "그" is (user, 2027-01-01: "책 읽을 때 헷갈리는게 대명사야", "그가 한니발인지 스키피오인지")
+    case comprehension, reference, vocabulary, language, knowledge
 
     var id: String { rawValue }
     var kind: ReadingNote.Kind {
         switch self {
         case .comprehension: return .sentence
+        case .reference: return .reference
         case .vocabulary: return .word
         case .language: return .language
         case .knowledge: return .knowledge
@@ -319,6 +348,7 @@ enum ReadingField: String, Codable, CaseIterable, Identifiable {
     var letter: String {
         switch self {
         case .comprehension: return "S"
+        case .reference: return "D"
         case .vocabulary: return "W"
         case .language: return "L"
         case .knowledge: return "K"
@@ -327,6 +357,7 @@ enum ReadingField: String, Codable, CaseIterable, Identifiable {
     var korean: String {
         switch self {
         case .comprehension: return "독해"
+        case .reference: return "대명사"
         case .vocabulary: return "낱말"
         case .language: return "문법·맞춤법"
         case .knowledge: return "배경지식"
@@ -335,6 +366,7 @@ enum ReadingField: String, Codable, CaseIterable, Identifiable {
     var english: String {
         switch self {
         case .comprehension: return "Comprehension"
+        case .reference: return "Pronouns"
         case .vocabulary: return "Words"
         case .language: return "Grammar and spelling"
         case .knowledge: return "Background knowledge"
@@ -344,6 +376,7 @@ enum ReadingField: String, Codable, CaseIterable, Identifiable {
     fileprivate var line: String {
         switch self {
         case .comprehension: return "S|the first three to six words of a sentence of the passage, exactly as printed|explanation"
+        case .reference: return "D|a pointing word with the two or three words behind it, exactly as printed|who or what is meant"
         case .vocabulary: return "W|a word of the passage, in its dictionary form|its part of speech|explanation"
         case .language: return "L|the word or words of the passage as printed|its part of speech|explanation"
         case .knowledge: return "K|a name, an event or an idea of the passage|explanation"
@@ -352,7 +385,16 @@ enum ReadingField: String, Codable, CaseIterable, Identifiable {
     fileprivate var rule: String {
         switch self {
         case .comprehension: return "S, comprehension, always comes first: the role of a sentence in the argument that is easy to miss: a reason, a contrast, a condition, an example and what it is an example of, irony."
-        case .vocabulary: return "W, words: one on which the argument hangs. What it means here, its shade of meaning and why the author did not take a more ordinary one; if there is room, a short everyday sentence with it."
+        case .reference: return """
+            D, who or what a pointing word means (그, 그녀, 그들, 이들, 이것, 그것, 이는, 이 점, 전자, 후자, 자신): wherever a reader could take it for another one, because two persons or \
+            things named before would fit, because what it means stands more than one sentence back or on an earlier page, or because it stands for a whole sentence or thought. \
+            This is what the listener stumbles over, at every level: never left out because they are well read, and not counted among the 2 or 3. Up to 4 a page, the most confusing ones; \
+            where only one can be meant at first glance, none; the same person over several sentences only once, where it begins or changes. \
+            The explanation begins with the answer, by the name that the book uses: ‘그’는 스키피오예요. Then, only if it helps, one short sentence on what in the text shows it \
+            or whom one could take it for. No comment on the argument. Decide by the text alone, these pages and what was read before. If that leaves it open, never settle it: \
+            say that it is not clear from this text, between whom, and which is likelier if one is.
+            """
+        case .vocabulary: return "W, words: only one that this listener may well not know for certain, by the measure below. A word they know is never explained, however much hangs on it. What it means here, its shade of meaning and why the author did not take a more ordinary one; if there is room, a short everyday sentence with it."
         case .language: return "L, grammar and spelling: only for something printed on this page that Koreans often get wrong (such as 로서 and 로써, 되 and 돼, 안 and 않, 맞히다 and 맞추다, spacing of a dependent noun). The rule and how to tell the two apart, in plain words. Only a rule of 한글 맞춤법 or 표준어 규정 that you are certain of; where both ways are allowed, do not call one wrong. When in doubt, no L line."
         case .knowledge: return "K, knowledge: only the background without which this passage cannot be understood, tied at once to what the author uses it for."
         }
@@ -362,7 +404,7 @@ enum ReadingField: String, Codable, CaseIterable, Identifiable {
 struct ReadingNote: Equatable {
     /// `correction`: a sentence that is broken in the book (mostly by the translation) and was read corrected.
     /// `gist` and `question`: what the author says on this page or in this chapter, and something to think about (user, 2026-12-31)
-    enum Kind: Hashable { case word, sentence, language, knowledge, correction, gist, question }
+    enum Kind: Hashable { case word, sentence, reference, language, knowledge, correction, gist, question }
     let kind: Kind
     /// The word, or the first words of the sentence; "page" or "chapter" for a gist
     let term: String
@@ -414,6 +456,7 @@ struct ReadingNote: Equatable {
         case .word, .knowledge: return "\(term). \(classSaid)\(explanation)"
         case .language: return "‘\(term)’, 우리말 규칙이에요. \(classSaid)\(explanation)"
         case .sentence: return "“\(term)” 이 문장은요, \(explanation)"
+        case .reference: return "“\(term)”. \(explanation)"
         case .correction: return (place?.spoken.map { "\($0), 비문이에요." } ?? "“\(term)”, 이 문장은 비문이에요.") + " \(change) \(explanation)"
         case .gist: return (term == Self.chapter ? "이 장을 정리할게요. " : "\(pageName)을 정리할게요. ") + explanation
         case .question: return "생각해 볼 물음이에요. " + explanation
@@ -423,7 +466,7 @@ struct ReadingNote: Equatable {
     var shown: String {
         switch kind {
         case .word, .language, .knowledge: return "\(term)\(classShown): \(explanation)"
-        case .sentence: return "“\(term) …” \(explanation)"
+        case .sentence, .reference: return "“\(term) …” \(explanation)"
         case .correction: return "비문\n책: \(printed)\n고침: \(corrected)\n\(explanation)"
         case .gist: return (term == Self.chapter ? "이 장: " : "\(pageName): ") + explanation
         case .question: return "생각해 볼 물음: " + explanation
@@ -435,7 +478,8 @@ struct ReadingNote: Equatable {
     var field: ReadingField? { ReadingField.allCases.first { $0.kind == kind } }
 
     /// Not said twice
-    var key: String { isExplanation || kind == .correction ? term : term + explanation }
+    /// The next "그는" may be somebody else
+    var key: String { kind != .reference && (isExplanation || kind == .correction) ? term : term + explanation }
 }
 
 enum ReadingPlanner {
@@ -875,7 +919,7 @@ enum ReadingPlanner {
         of these pages and how each paragraph serves it. The test for every explanation: does the author's thought become clearer by it, or can the \
         listener use it when reading and writing? If not, leave it out.
         \(ReadingField.allCases.filter(fields.contains).map { "- " + $0.rule }.joined(separator: "\n"))
-        - Choose the 2 or 3 most valuable for a page, not one of each kind by force. If you are told how often each kind has come so far, prefer the ones that are behind, \
+        - At most the 2 or 3 most valuable for a page, not one of each kind by force. Fewer, or none at all, when the page offers no more: never fill up with something the listener knows. If you are told how often each kind has come so far, prefer the ones that are behind, \
         provided the page really offers something.\(fields.contains(.vocabulary) ? difficultWords(level) : "")\(level.depth.map { depthRules($0, fields) } ?? "")\(onlyThese(fields))
         - Say what the word or sentence does here: why the author brings up exactly this example, or chooses this word, at this point; which claim \
         it supports or limits; how it follows from what came before. The bare meaning at most in half a sentence.
@@ -932,11 +976,14 @@ enum ReadingPlanner {
     /// with Chinese characters, and "기준을 완전히 갈아엎지는 마")
     private static func difficultWords(_ level: ReadingLevel) -> String {
         "\n" + """
-        - In addition to these 2 or 3, no difficult word is passed over: a W line also for every word that the listener may well not know for certain (for words, and only for words, think of \(level.wordReader)), above all \
-        one printed with Chinese characters, an uncommon word of Chinese origin (such as 간언 or 혜안), a four-character idiom, an old word. \
-        Not the everyday ones, no names; up to 4 more a page, the hardest when there are more, none when there is none. Here the plain meaning comes first, in one short \
-        sentence, with the meaning of its syllables in Korean letters when you are certain of it, and then what the word does here: \
-        W|혜안|명사|슬기로울 혜, 눈 안을 써서 꿰뚫어 보는 눈이라는 뜻이에요. 여기서는 겉모습에 속지 않는 지도자의 능력을 가리켜요. \
+        - The measure for every W line, among the 2 or 3 as well: think of \(level.wordReader). They know words such as \(level.words.known) and everything as common as these; \
+        words such as \(level.words.new) may be new to them. These are examples for the height of the line, not a list. In doubt whether they know a word, \
+        \(level.knowsInDoubt ? "leave it out" : "explain it"). A feeling, a quality or an action that people talk about every day (미움, 사랑, 두려움, 칭찬) is never a W line\(level == .elementaryLower ? ", unless the word itself is hard for a child" : "").
+        - In addition to the 2 or 3, no word above this line is passed over: a W line also for every one of them, above all \
+        one printed with Chinese characters, an uncommon word of Chinese origin, a four-character idiom, an old word. \
+        No names; up to 4 more a page, the hardest when there are more, none when there is none. Here the plain meaning comes first, in one short \
+        sentence, with the meaning of its syllables in Korean letters when you are certain of it, and then what the word does here (the form only, not the word): \
+        \(level.wordSample) \
         The word itself is written in Korean letters only, too.
         - The part of speech in W and L lines is one of 명사, 대명사, 수사, 동사, 형용사, 관형사, 부사, 조사, 감탄사 (of Korean school grammar; 의존 명사, 어미 and 접사 by these names), \
         for the word as it is used in this sentence; 모든 and 새 are 관형사, 있다 is 형용사 when it means to exist. - when it is an expression of several words or you are not certain. \
@@ -1068,7 +1115,7 @@ enum ReadingPlanner {
 
         The explanations (\(ReadingField.allCases.filter(fields.contains).map(\.letter).joined(separator: ", "))):
         - They follow a BT or HT line in the same way as a T line.
-        - At most 3 on a page\(fields.contains(.vocabulary) ? " and the difficult words" : ""), most T lines have none. Never for a word you could not read clearly.
+        - At most 3 on a page\(fields.contains(.vocabulary) ? ", the difficult words" : "")\(fields.contains(.reference) ? ", the pointing words" : ""), most T lines have none. Never for a word you could not read clearly.
         \(explanationRules(level, fields))
 
         Broken sentences (E):
@@ -1116,7 +1163,7 @@ enum ReadingPlanner {
                 current = Int(parts[1]).flatMap { (1...max(passages, 1)).contains($0) && passages > 0 ? $0 - 1 : nil }
                 return
             }
-            guard let current, let note = note(String(line)), note.isExplanation, isWanted(note, fields: fields, gist: false), known.insert(compact(note.term)).inserted else { return }
+            guard let current, let note = note(String(line)), note.isExplanation, isWanted(note, fields: fields, gist: false), known.insert(compact(note.key)).inserted else { return }
             found[current, default: []].append(note)
         }
     }
@@ -1273,7 +1320,8 @@ enum ReadingPlanner {
 
     /// The part that goes with the pictures
     /// - Parameter folds: enlargements of the fold that follow the photos
-    static func question(photos: Int, folds: Int = 0, coarse: Bool, explained: [String], balance: String = "") -> String {
+    /// - Parameter before: the text of the pages before, when this one may speak of somebody named there
+    static func question(photos: Int, folds: Int = 0, coarse: Bool, explained: [String], balance: String = "", before: [String] = []) -> String {
         var text = photos == 1 ? "One photo of the book." : "\(photos) photos of the book, taken a few seconds apart."
         if folds > 0 {
             text += " The last \(folds) pictures are no further pages: they show the fold between the two pages of one of these photos once more, "
@@ -1282,7 +1330,52 @@ enum ReadingPlanner {
         if coarse { text += " At least one is only a coarse video frame: small print may be illegible." }
         if !explained.isEmpty { text += "\nAlready explained: \(explained.joined(separator: ", "))" }
         if !balance.isEmpty { text += "\nExplanations of each kind so far: \(balance)" }
+        if !before.isEmpty { text += "\nThe pages before, only to know who and what these pages speak of; nothing in it is to be explained:\n«\(before.joined(separator: " ").suffix(earlierLetters))»" }
         return text
+    }
+
+    /// The pages as they are printed, out of an answer, for the file with the original text (user, 2027-01-01: "노트를 원문과 설명으로 구분한
+    /// 파일로 저장"): paragraphs, headings and page numbers, a broken sentence as the book has it, nothing explained
+    static func source(_ answer: String) -> String {
+        var paragraphs: [String] = []
+        let numbers = ReadingPages.numbers(inAnswer: answer)
+        func plain(_ text: String) -> String { spaced([lineEnd, pageEnd, wordGoesOn].reduce(text) { $0.replacingOccurrences(of: $1, with: "") }) }
+        answer.split(whereSeparator: \.isNewline).map(String.init).forEach { line in
+            if let broken = correction(line) {
+                if let last = paragraphs.indices.last { paragraphs[last] = paragraphs[last].replacingOccurrences(of: plain(broken.corrected), with: plain(broken.printed)) }
+                return
+            }
+            let parts = line.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2 else { return }
+            let text = plain(parts[1])
+            switch parts[0].uppercased() {
+            case "P" where numbers.count == 2: paragraphs.append("— \(numbers[parts[1].lowercased() == "right" ? 1 : 0])쪽 —")
+            case "HT" where !text.isEmpty: paragraphs += ["[\(text)]", ""]
+            case "BT" where !text.isEmpty: paragraphs.append(text)
+            case "T" where !text.isEmpty:
+                // Goes on in the paragraph before, unless that is the line with the page number
+                if let last = paragraphs.last, !last.hasPrefix("— ") { paragraphs[paragraphs.count - 1] = last.isEmpty ? text : last + " " + text } else { paragraphs.append(text) }
+            default: break
+            }
+        }
+        let text = paragraphs.filter { !$0.isEmpty }
+        return text.allSatisfy { $0.hasPrefix("— ") } ? "" : text.joined(separator: "\n\n")
+    }
+
+    /// Other fields or another level were chosen after the page had been read: its text with the new explanations
+    /// - Parameters:
+    ///   - found: for each passage, counted from 0
+    ///   - keeps: explanations that stay as they are
+    static func renewed(_ read: [ReadingPiece], found: [Int: [ReadingNote]], afterPage: Bool, keeps: (ReadingNote) -> Bool) -> [ReadingPiece] {
+        var passage = -1
+        let mixed = read.flatMap { piece -> [ReadingPiece] in
+            if let note = piece.note { return keeps(note) ? [piece] : [] }
+            guard piece.text != nil else { return [piece] }
+            passage += 1
+            return [piece] + (found[passage] ?? []).map { .note($0, opens: false) }
+        }
+        guard afterPage else { return mixed }
+        return mixed.filter { !$0.isNote } + inOrder(mixed.compactMap(\.note)).map { .note($0, opens: false) }
     }
 
     // MARK: - Answer
@@ -1528,6 +1621,7 @@ enum ReadingPlanner {
         case "W": return ReadingNote(kind: .word, term: parts[1], explanation: explanation, wordClass: wordClass)
         case "L": return ReadingNote(kind: .language, term: parts[1], explanation: explanation, wordClass: wordClass)
         case "K": return ReadingNote(kind: .knowledge, term: parts[1], explanation: explanation)
+        case "D": return ReadingNote(kind: .reference, term: parts[1].trimmingCharacters(in: CharacterSet(charactersIn: " .…")), explanation: explanation)
         case "G": return ReadingNote(kind: .gist, term: parts[1].lowercased(), explanation: explanation)
         case "Q": return ReadingNote(kind: .question, term: parts[1].lowercased(), explanation: explanation)
         case "S": return ReadingNote(kind: .sentence, term: parts[1].trimmingCharacters(in: CharacterSet(charactersIn: " .…")), explanation: explanation)
@@ -2457,7 +2551,7 @@ struct ReadingSession: Equatable {
     mutating func learn(_ notes: [ReadingNote]) {
         learned = Array((learned + notes.filter { $0.kind == .sentence || $0.kind == .word }).suffix(Self.remembered))
         notes.forEach { counts[$0.kind, default: 0] += 1 }
-        terms = Array((terms + notes.filter { $0.isExplanation || $0.kind == .correction }.map(\.term)).suffix(Self.remembered))
+        terms = Array((terms + notes.filter { ($0.isExplanation && $0.kind != .reference) || $0.kind == .correction }.map(\.term)).suffix(Self.remembered))
         recap = notes.last { $0.kind == .gist }?.explanation ?? notes.last { $0.kind == .sentence }?.explanation ?? recap
     }
 

@@ -39,11 +39,55 @@ enum ReadingRecord {
     }
     /// Pictures of the book are not kept any more (user, 2027-01-01). Those kept earlier stay on the iPhone and are not sent anywhere
     static func isPicture(_ file: String) -> Bool { [".jpg", ".heic"].contains { file.lowercased().hasSuffix($0) } }
-    static func noteName(of reading: String) -> String { "\(reading) 노트.txt" }
+    /// Two files since 2027-01-01 (user): what the book says, and what was explained. "노트.txt" is what older readings have
+    static func noteName(of reading: String) -> String { "\(reading) 설명.txt" }
+    static func sourceName(of reading: String) -> String { "\(reading) 원문.txt" }
+    static func isSource(_ file: String) -> Bool { file.hasSuffix(" 원문.txt") }
+
+    /// The text of one picture
+    struct Source: Equatable {
+        let time: Date
+        let pages: [Int]
+        let text: String
+    }
+
+    /// A page photographed once more: the fuller text stays
+    static func adding(_ new: Source, to sources: [Source]) -> [Source] {
+        guard !new.text.isEmpty else { return sources }
+        guard !new.pages.isEmpty, let index = sources.firstIndex(where: { $0.pages == new.pages }) else { return (sources + [new]).sorted { $0.time < $1.time } }
+        var all = sources
+        if new.text.count >= all[index].text.count { all[index] = Source(time: all[index].time, pages: new.pages, text: new.text) }
+        return all
+    }
+
+    static func source(startedAt date: Date, _ sources: [Source], in zone: TimeZone = .current) -> String {
+        (["독서 원문\n\(stamp(date, "yyyy-MM-dd HH:mm", in: zone)) 시작"] + sources.map { part in
+            (part.pages.isEmpty ? partMark : "\(partMark) \(span(part.pages))") + "\n\n" + part.text
+        }).joined(separator: "\n\n\n") + "\n"
+    }
+    private static let partMark = "■"
+
+    /// The pages in such a file again, sentence by sentence
+    static func passages(inSource file: String) -> [(title: String, sentences: [String])] {
+        file.components(separatedBy: "\n\(partMark)").dropFirst().map { part in
+            let lines = part.components(separatedBy: "\n")
+            return (lines[0].trimmingCharacters(in: .whitespaces),
+                    lines.dropFirst().filter { !$0.isEmpty && !$0.hasPrefix("— ") }.flatMap(ReadingPlanner.sentences))
+        }.filter { !$0.sentences.isEmpty }
+    }
+
+    /// Behind the explanations of the reading: made afterwards from the text that was kept
+    static func later(_ parts: [(title: String, notes: [ReadingNote])], at date: Date, level: ReadingLevel, fields: Set<ReadingField>, in zone: TimeZone = .current) -> String {
+        let chosen = ReadingField.allCases.filter(fields.contains).map(\.korean).joined(separator: ", ")
+        let head = "다시 만든 설명\n\(stamp(date, "yyyy-MM-dd HH:mm", in: zone)), 설명 수준: \(level.korean), \(chosen)"
+        return "\n\n" + ([head] + parts.map { part in
+            ((part.title.isEmpty ? [] : ["[\(part.title)]"]) + part.notes.map { "- " + ($0.field.map { "[\($0.korean)] " } ?? "") + $0.shown }).joined(separator: "\n")
+        }).joined(separator: "\n\n") + "\n"
+    }
 
     /// Written anew after every round, so that an app that was ended loses nothing
     static func note(startedAt date: Date, levels: [ReadingLevel], parts: [ReadingRecordPart], in zone: TimeZone = .current) -> String {
-        let head = "독서 노트\n\(stamp(date, "yyyy-MM-dd HH:mm", in: zone)) 시작, 설명 수준: \(levels.map(\.korean).joined(separator: ", 그다음 "))"
+        let head = "독서 설명\n\(stamp(date, "yyyy-MM-dd HH:mm", in: zone)) 시작, 설명 수준: \(levels.map(\.korean).joined(separator: ", 그다음 "))"
         let body = parts.compactMap { part -> String? in
             guard !part.notes.isEmpty || part.sound != nil else { return nil }
             // The number in the book, never which picture it was (user, 2027-01-01)

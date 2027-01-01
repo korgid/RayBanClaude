@@ -78,6 +78,15 @@ enum InterpretLanguage: String, CaseIterable {
         let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
         return allCases.first { language in language.words.contains { compact.contains($0) } }
     }
+
+    /// The answer to "어떤 언어를 번역할까요?": the language and nothing else. "영어로 메일 써 줘" is something new
+    static func answer(in text: String) -> InterpretLanguage? {
+        guard let language = named(in: text) else { return nil }
+        let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+        let bare = language.words.sorted { $0.count > $1.count }.reduce(compact) { $0.replacingOccurrences(of: $1, with: "") }
+        // Example: "음 일본어로 번역해 줘" leaves "음로번역해줘" – https://regex101.com/?regex=%5E(%EC%9D%8C%7C%EC%96%B4)%3F
+        return bare.range(of: "^(음|어|네|그럼|나는|이번엔|please)*(로|으로|를|을)?(요|이요|예요|이에요)?(실시간)?(번역|통역)?(을|를)?(시작)?(해)?(줘|줘요|주세요|요|부탁해|부탁해요|할게|할게요|please)?$", options: .regularExpression) != nil ? language : nil
+    }
 }
 
 /// During a meeting the iPhone microphone hears the whole room – other people, a video, a loudspeaker. Something that

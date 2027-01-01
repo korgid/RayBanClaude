@@ -369,7 +369,8 @@ final class PlaceStore: ObservableObject {
         case .registered(let kind):
             return registered(kind)
         case .here:
-            if !positionIsFresh, locator.isAllowed { await lookUpHere() }
+            // Behind another app iOS gives no position: the last one counts instead of 15 s of waiting
+            if !positionIsFresh, locator.isAllowed, UIApplication.shared.applicationState != .background { await lookUpHere() }
             guard let here, Date().timeIntervalSince(here.date) < Self.validFor else { return .unknown }
             return .found(point: here.point, name: here.area.map(PlacePlanner.spoken) ?? tr("here", "지금 계신 곳"))
         case .usual:
@@ -379,7 +380,8 @@ final class PlaceStore: ObservableObject {
             case .near(let kind), .byTime(let kind): return registered(kind)
             // On the way somewhere the weather there is meant; only the map search has to ask first
             case .away, .hereOnly: return await spot(for: .here)
-            case .unknown: return .unknown
+            // No home and no work saved: then where the user is
+            case .unknown: return await spot(for: .here)
             }
         }
     }
@@ -387,8 +389,8 @@ final class PlaceStore: ObservableObject {
     // MARK: - File
 
     private func load() {
-        guard let fileURL, let data = try? Data(contentsOf: fileURL),
-              let saved = try? JSONDecoder().decode([String: PlacePlanner.Place].self, from: data) else { return }
+        guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return }
+        guard let saved = try? JSONDecoder().decode([String: PlacePlanner.Place].self, from: data) else { return StoredList.keepAside(fileURL) }
         places = Dictionary(uniqueKeysWithValues: saved.compactMap { key, place in PlacePlanner.Kind(rawValue: key).map { ($0, place) } })
     }
 

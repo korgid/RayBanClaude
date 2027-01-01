@@ -770,7 +770,7 @@ final class SpeechManager: NSObject, ObservableObject {
         utterance.voice = AVSpeechSynthesisVoice(identifier: id) ?? Self.chosenVoice(id: "", code: languageCode)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         dropBriefs()
-        enqueueBrief(.iPhone(utterance))
+        enqueueBrief(.iPhone(utterance), text: text)
         letGoAfterPreview()
     }
 
@@ -1723,7 +1723,7 @@ final class SpeechManager: NSObject, ObservableObject {
         recentlySaid = Array((recentlySaid + [text]).suffix(Self.rememberedBriefs))
         try? AudioSessionManager.shared.configureForVoiceChat()
         guard speaksNaturally, !urgent, !brisk || naturalVoiceInterprets, !KoreanReading.pieces(text).isEmpty else {
-            enqueueBrief(.iPhone(briefUtterance(text, brisk: brisk, pace: pace)))
+            enqueueBrief(.iPhone(briefUtterance(text, brisk: brisk, pace: pace)), text: text)
             return
         }
         let id = UUID()
@@ -1769,7 +1769,7 @@ final class SpeechManager: NSObject, ObservableObject {
         // While it was being made the sound may have gone to a call or been given back, or an answer has begun
         // (or, in a meeting, the user has begun to give a command)
         guard AudioSessionManager.shared.holdsSound, !isSpeaking, !(meetingMode && isTakingCommand) else { return }
-        enqueueBrief(wave.map { .sound($0) } ?? .iPhone(briefUtterance(text, brisk: brisk, pace: pace)))
+        enqueueBrief(wave.map { .sound($0) } ?? .iPhone(briefUtterance(text, brisk: brisk, pace: pace)), text: text)
     }
 
     private func briefUtterance(_ text: String, brisk: Bool, pace: ReadingPace?) -> AVSpeechUtterance {
@@ -1785,7 +1785,9 @@ final class SpeechManager: NSObject, ObservableObject {
         case sound(Data)
     }
 
-    private var briefQueue: [Brief] = []
+    private var briefQueue: [(sound: Brief, text: String)] = []
+    /// What is being said right now: with several notices in a row not the newest one
+    private var playingText = ""
     private var briefJobs: [UUID: NaturalVoice.Job] = [:]
     private var retried: Set<UUID> = []
     private static let retryPause: UInt64 = 1_000_000_000
@@ -1803,18 +1805,20 @@ final class SpeechManager: NSObject, ObservableObject {
     /// No notice lasts this long: whatever never reported its end must not hold up the next one
     private static let longestBrief: TimeInterval = 60
 
-    private func enqueueBrief(_ brief: Brief) {
-        briefQueue.append(brief)
+    private func enqueueBrief(_ brief: Brief, text: String) {
+        briefQueue.append((brief, text))
         pumpBriefs()
     }
 
     private func pumpBriefs() {
-        if briefPlaying, !briefsHeld, briefUtteranceId == nil, case .sound(let wave)? = briefQueue.first { briefPlayer.lineUp(wave) }
+        if briefPlaying, !briefsHeld, briefUtteranceId == nil, case .sound(let wave)? = briefQueue.first?.sound { briefPlayer.lineUp(wave) }
         guard !briefPlaying, !briefQueue.isEmpty, !briefsHeld else { return }
         briefPlaying = true
         briefToken += 1
         let token = briefToken
-        switch briefQueue.removeFirst() {
+        let next = briefQueue.removeFirst()
+        playingText = next.text
+        switch next.sound {
         case .iPhone(let utterance):
             briefUtteranceId = ObjectIdentifier(utterance)
             briefSynthesizer.speak(utterance)
@@ -1835,7 +1839,8 @@ final class SpeechManager: NSObject, ObservableObject {
 
     private func briefEnded(_ token: Int) {
         guard briefPlaying, briefToken == token else { return }
-        noteSpokenToTheEnd(lastBrief)
+        noteSpokenToTheEnd(playingText)
+        lastBriefEnd = Date()
         briefPlaying = false
         briefUtteranceId = nil
         pumpBriefs()
@@ -1969,7 +1974,26 @@ final class SpeechManager: NSObject, ObservableObject {
         return may ? OwnVoice.withoutEnding(heard, last: ending.forms) : heard
     }
 
+    /// What a notice said some time ago is no echo any more: the same words are the user's
+    private func forgetOldNotice() {
+        if !isBriefSpeaking, Date().timeIntervalSince(max(lastBriefAt, lastBriefEnd)) > Self.noticeEchoes { briefVoice = OwnVoice() }
+    }
+    private static let noticeEchoes: TimeInterval = 10
+    private static let bargeRestPause: UInt64 = 500_000_000
+
+    /// Apple ends a recognition after a minute or when nobody speaks: a long answer could not be stopped by voice any more
+    private func renewBargeListening() {
+        stopBargeListening()
+        let session = bargeSession
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.bargeRestPause)
+            guard let self, self.isSpeaking, self.bargeRequest == nil, self.bargeSession == session else { return }
+            self.startBargeListening()
+        }
+    }
+
     private func startBargeListening() {
+        forgetOldNotice()
         // Beside a route or video the other app's voice would cut every answer off
         guard bargeInEnabled, !meetingMode, !AudioSessionManager.shared.beside, !AudioSessionManager.shared.quiet, bargeRequest == nil, listenMode == nil else { return }
         guard let recognizer = speechRecognizer, recognizer.isAvailable else { return }
@@ -1983,11 +2007,14 @@ final class SpeechManager: NSObject, ObservableObject {
         sink.set(request)
         bargeSession += 1
         let session = bargeSession
-        bargeTask = recognizer.recognitionTask(with: request) { [weak self] result, _ in
+        bargeTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
+            let isOver = error != nil || result?.isFinal == true
             Task { @MainActor [weak self] in
-                guard let self, self.bargeSession == session, self.isSpeaking, let text else { return }
-                self.handleBargeTranscript(text)
+                guard let self, self.bargeSession == session, self.isSpeaking else { return }
+                if let text { self.handleBargeTranscript(text) }
+                guard isOver, self.bargeSession == session, self.isSpeaking else { return }
+                self.renewBargeListening()
             }
         }
     }
@@ -2290,6 +2317,11 @@ extension SpeechManager: AVSpeechSynthesizerDelegate {
         Task { @MainActor in
             if self.briefUtteranceId == id { self.briefEnded(self.briefToken) } else { self.utteranceFinished(id) }
         }
+    }
+
+    /// Ended by iOS (this app forgets the sentence before it stops one): without it the app would "speak" for ever
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        speechSynthesizer(synthesizer, didFinish: utterance)
     }
 }
 

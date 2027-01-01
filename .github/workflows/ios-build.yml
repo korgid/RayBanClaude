@@ -160,6 +160,12 @@ jobs:
           xcrun swiftc -swift-version 5 RayBanClaude/Services/FreshQuestion.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/CallNames.swift Checks/Fresh/main.swift -o "$RUNNER_TEMP/fresh-checks"
           "$RUNNER_TEMP/fresh-checks"
 
+      - name: Checks for yes and no, seconds before a photo and the app's own lists
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/YesNo.swift RayBanClaude/Services/CaptureTiming.swift RayBanClaude/Services/SentenceSplitter.swift RayBanClaude/Services/StoredList.swift Checks/Conversation/main.swift -o "$RUNNER_TEMP/conversation-checks"
+          "$RUNNER_TEMP/conversation-checks"
+
       - name: Checks for questions about the latest photo
         working-directory: ios
         run: |

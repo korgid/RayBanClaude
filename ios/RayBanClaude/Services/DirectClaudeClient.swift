@@ -218,6 +218,12 @@ final class DirectClaudeClient {
             case "pause_turn":
                 continue // Server tool (web search) needs another round
             default:
+                // No room left: said, or half a sentence would pass for the whole answer
+                if stopReason == "max_tokens" {
+                    let note = korean ? " … 답이 길어서 여기까지만 말했어요. 이어서 말해 달라고 하면 계속할게요." : " … That is as far as I got. Ask me to go on."
+                    collected.append(note)
+                    onTextDelta?(note)
+                }
                 let text = collected.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
                 return Answer(text: text.isEmpty ? (korean ? "완료했어요." : "Done.") : text, toolsUsed: toolsUsed,
                               streamed: onTextDelta != nil && !text.isEmpty)
@@ -325,7 +331,7 @@ final class DirectClaudeClient {
         do {
             (bytes, response) = try await URLSession.shared.bytes(for: request)
         } catch {
-            throw DirectError.offline
+            throw DirectError.from(error)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
@@ -338,7 +344,7 @@ final class DirectClaudeClient {
                 }
             } catch {}
             print("[Direct] HTTP \(status): \(raw.prefix(errorLogLimit))")
-            throw DirectError.from(status: status)
+            throw DirectError.from(status: status, text: raw)
         }
 
         var assembler = StreamAssembler()
@@ -356,10 +362,10 @@ final class DirectClaudeClient {
         } catch let error as DirectError {
             throw error
         } catch {
-            throw DirectError.offline
+            throw Task.isCancelled ? CancellationError() : DirectError.brokenOff
         }
         DirectClaudeClient.keyWasRefused = false
-        guard let message = assembler.finish() else { throw DirectError.badResponse(status) }
+        guard let message = assembler.finish() else { throw DirectError.brokenOff }
         if assembler.lossy, aside == nil { streamLossy = true }
         return message
     }
@@ -375,14 +381,16 @@ final class DirectClaudeClient {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
-            throw DirectError.offline
+            throw DirectError.from(error)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             // API error text only goes to the log – the user gets an understandable message
-            print("[Direct] HTTP \(status): \(String(data: data, encoding: .utf8)?.prefix(300) ?? "")")
-            throw DirectError.from(status: status)
+            let raw = String(data: data, encoding: .utf8) ?? ""
+            print("[Direct] HTTP \(status): \(raw.prefix(errorLogLimit))")
+            throw DirectError.from(status: status, text: raw)
         }
+        DirectClaudeClient.keyWasRefused = false // a meeting or a reading proves it as well as a question
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw DirectError.badResponse(status)
         }
@@ -411,7 +419,7 @@ final class DirectClaudeClient {
 
     private static let clock: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US")
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "EEEE, MMMM d, yyyy, HH:mm"
         return f
     }()
@@ -1080,9 +1088,29 @@ enum DirectError: LocalizedError {
     case rateLimited
     case overloaded
     case offline
+    /// The line was there and broke in the middle
+    case brokenOff
+    case tooSlow
+    /// The credit bought at Anthropic is used up, or the limit set there is reached
+    case noCredit
+    /// The monthly limit in this app
+    case overLimit
     case badResponse(Int)
 
-    static func from(status: Int) -> DirectError {
+    /// Example: "Your credit balance is too low to access the Anthropic API", "You have reached your specified API usage limits"
+    private static let creditWords = ["credit balance", "usage limits"]
+
+    static func from(_ error: Error) -> Error {
+        guard !Task.isCancelled, let code = (error as? URLError)?.code else { return Task.isCancelled ? CancellationError() : DirectError.offline }
+        switch code {
+        case .timedOut: return DirectError.tooSlow
+        case .networkConnectionLost: return DirectError.brokenOff
+        default: return DirectError.offline
+        }
+    }
+
+    static func from(status: Int, text: String = "") -> DirectError {
+        if (400..<500).contains(status), creditWords.contains(where: { text.lowercased().contains($0) }) { return .noCredit }
         switch status {
         case 401, 403:
             DirectClaudeClient.keyWasRefused = true
@@ -1100,6 +1128,10 @@ enum DirectError: LocalizedError {
         case .rateLimited: return tr("Too many requests – wait a moment", "요청이 너무 많아요 – 잠시 기다려 주세요")
         case .overloaded: return tr("Claude is currently overloaded – try again in a moment", "지금 Claude에 요청이 몰려 있어요 – 잠시 뒤 다시 시도해 주세요")
         case .offline: return tr("No internet connection", "인터넷에 연결되어 있지 않아요")
+        case .brokenOff: return tr("The connection broke off in the middle of the answer – please ask again", "답을 받는 중에 연결이 끊겼어요 – 다시 물어봐 주세요")
+        case .tooSlow: return tr("Claude did not answer in time – please ask again", "클로드의 답이 제때 오지 않았어요 – 다시 물어봐 주세요")
+        case .noCredit: return tr("The API credit at Anthropic is used up – top it up in the Claude Console", "Anthropic에 충전해 둔 API 금액을 다 썼거나 그곳에서 정한 한도에 닿았어요 – Claude Console의 결제 화면에서 채워 주세요")
+        case .overLimit: return tr("This month's API limit in this app is reached", "이 앱에서 정한 이번 달 API 한도에 닿았어요")
         case .badResponse(let code): return tr("Claude API responded with error \(code)", "Claude API 오류 \(code)")
         }
     }

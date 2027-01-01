@@ -147,6 +147,24 @@ enum PlacePlanner {
         return !all.isEmpty && all.allSatisfy { level(of: $0) != nil }
     }
 
+    /// Same place only when the names agree: equal, or the request is the longer, more specific one ("한국댓와일러 성서공장" for
+    /// "한국댓와일러"). A hit that is longer than the request ("스타벅스 성서점" for "스타벅스") is one of many, and a town
+    /// ("왜관읍" for "왜관읍 공장") or a small part of the name ("세븐" for "세븐일레븐 편의점") is another place.
+    static func samePlace(_ found: String, _ asked: String) -> Bool {
+        let a = letters(found), b = letters(asked)
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        return a == b || b.contains(a) && a.count * 2 > b.count && !isRegion(found)
+    }
+
+    private static let companyForms = ["주식회사", "유한회사", "(주)", "㈜"]
+
+    private static func letters(_ name: String) -> String {
+        let plain = companyForms.reduce(name) { $0.replacingOccurrences(of: $1, with: "") }
+        var kept = String.UnicodeScalarView()
+        kept.append(contentsOf: plain.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        return String(kept)
+    }
+
     /// "대구 달서구 성서서로15길 26" → "대구 달서구": enough for weather and restaurants when the map does not know the
     /// street. nil without at least a city or district.
     static func district(of address: String) -> String? {

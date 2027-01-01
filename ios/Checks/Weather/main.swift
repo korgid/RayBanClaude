@@ -103,6 +103,13 @@ let gaps = Data("{\"current\":{\"time\":\"2026-12-25T14:15\",\"temperature_2m\":
 let holes = try? JSONDecoder().decode(WeatherReport.self, from: gaps)
 check(holes != nil && holes.flatMap { WeatherSpeech.answer(WeatherQuestion(topic: .general, area: .usual, days: .day(0)), area: "대구", report: $0, now: now, calendar: calendar) } == nil, "values missing: no invented answer")
 
+let asked = WeatherQuestion(topic: .rain, area: .usual, days: .day(1))
+for (text, name) in [("대구", "대구"), ("대구요", "대구"), ("대구 달서구로 봐 줘", "대구 달서구"), ("서울 강남구 날씨 알려 줘", "서울 강남구"), ("구미", "구미시")] {
+    check(asked.answered(by: text) == WeatherQuestion(topic: .rain, area: .named(name), days: .day(1)), "the area asked for: \(text) -> \(asked.answered(by: text).map { "\($0)" } ?? "nil")")
+}
+check(asked.answered(by: "집") == WeatherQuestion(topic: .rain, area: .registered(.home), days: .day(1)) && asked.answered(by: "여기") == WeatherQuestion(topic: .rain, area: .here, days: .day(1)), "home and here as the area")
+for text in ["아니야", "됐어", "유튜브 틀어 줘", "산업안전보건법 알려 줘", ""] { check(asked.answered(by: text) == nil, "no area: \(text)") }
+
 print("What the API has cost")
 for text in ["이번 달 요금 얼마야", "API 요금 얼마 썼어", "오늘 요금 얼마 나왔어?", "요금 알려 줘", "이번 달 비용 알려 줘"] { check(of(text) == .costs, "free: \(text)") }
 for text in ["전기 요금 얼마야", "택시 요금 얼마야", "요금", "주차 비용 알려 줘"] { check(of(text) == nil, "Claude: \(text)") }

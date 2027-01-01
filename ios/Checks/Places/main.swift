@@ -81,5 +81,10 @@ do {
     check(P.clean("  대구 중구\n공평로  88 ") == "대구 중구 공평로 88" && P.clean(String(repeating: "가", count: 500)).count == P.maxAddress, "one line, limited length")
 }
 
+do { // what the map found is only driven to when it is the place that was asked for
+    for (found, asked) in [("세븐일레븐", "세븐일레븐"), ("한국댓와일러(주)", "한국댓와일러"), ("댓와일러", "한국댓와일러")] { check(P.samePlace(found, asked), "the same place: \(found) for \(asked)") }
+    for (found, asked) in [("스타벅스 성서점", "스타벅스"), ("왜관읍", "왜관읍 공장"), ("세븐", "세븐일레븐 편의점"), ("", "집")] { check(!P.samePlace(found, asked), "another place: \(found) for \(asked)") }
+}
+
 print(failures == 0 ? "ALL PLACE CHECKS PASSED" : "\(failures) PLACE CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

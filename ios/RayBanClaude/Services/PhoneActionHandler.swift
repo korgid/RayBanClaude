@@ -70,9 +70,14 @@ struct ActionConfirmation: Identifiable, Equatable {
     }
 
     let id = UUID()
+    let askedAt = Date()
     let kind: Kind
     let title: String
     let options: [Option]
+
+    /// Later a "네" belongs to something else; the card itself stays for a tap
+    private static let answerTime: TimeInterval = 120
+    var awaitsAnswer: Bool { Date().timeIntervalSince(askedAt) < Self.answerTime }
 
     static func == (lhs: ActionConfirmation, rhs: ActionConfirmation) -> Bool { lhs.id == rhs.id }
 }
@@ -107,27 +112,26 @@ final class PhoneActionHandler: NSObject, ObservableObject {
 
     /// Asked for while the iPhone was locked. Opens by itself once it is unlocked with this app in front – the user does
     /// not touch the screen for it.
-    private var waiting: (askedAt: Date, open: @MainActor () async -> Void)?
+    private var waiting: (askedAt: Date, open: @MainActor () async -> ActionResult?)?
 
     var opensWhenUnlocked: Bool {
         guard let waiting else { return false }
         return Date().timeIntervalSince(waiting.askedAt) < WaitingRequest.lifetime
     }
 
-    private func openWhenUnlocked(_ what: String, _ open: @escaping @MainActor () async -> Void) {
+    private func openWhenUnlocked(_ what: String, _ open: @escaping @MainActor () async -> ActionResult?) {
         waiting = (Date(), open)
         AppNotices.waiting(for: what)
     }
 
-    /// - Returns: false when nothing was waiting (or it is too old: a route's card then stays for a tap)
-    func openWaiting() async -> Bool {
+    /// - Returns: what came of it; nil when nothing was waiting (or it is too old: a route's card then stays for a tap)
+    func openWaiting() async -> ActionResult? {
         guard opensWhenUnlocked, let open = waiting?.open else {
             waiting = nil
-            return false
+            return nil
         }
         waiting = nil
-        await open()
-        return true
+        return await open()
     }
 
     /// A new command counts: nothing opens by itself any more, a route's card stays
@@ -136,8 +140,9 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     /// The card of a route, as if it had been tapped
     private func openCardWhenUnlocked(_ what: String) {
         openWhenUnlocked(what) { [weak self] in
-            guard let self, let card = self.confirmation, card.kind == .navigate, let option = card.options.first else { return }
-            self.confirm(option)
+            guard let self, let card = self.confirmation, card.kind == .navigate, let option = card.options.first else { return nil }
+            self.confirmation = nil
+            return await self.openRoute(chosen: option)
         }
     }
 
@@ -145,8 +150,8 @@ final class PhoneActionHandler: NSObject, ObservableObject {
 
     /// Timer/alarm expired while the app is open → announce it
     var onTimerFired: ((RunningTimer) -> Void)?
-    /// KakaoNavi was opened from the card – it speaks from here on
-    var onNaviStarted: (() -> Void)?
+    /// A route was opened from its card, or could not be opened
+    var onOpenedLater: ((ActionResult) -> Void)?
     enum Neighbour { case route, video }
     /// Right before another app comes to the front with its own sound (this app is still allowed to record then)
     var beforeOpening: ((Neighbour) async -> Void)?
@@ -240,22 +245,9 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             pendingTravelMode = travel
             // App in front: open KakaoMap with the route right away – no question first
             if UIApplication.shared.applicationState == .active {
-                switch await openRoute(to: destination, travel: travel) {
-                case .route:
-                    return ActionResult(ok: true, message: "KakaoMap is now open with the \(travel.rawValue) route to \(destination). Say so briefly; guidance starts with one tap on 안내시작 in KakaoMap.",
-                                 shown: tr("KakaoMap: route to \(destination)", "카카오맵으로 \(destination)까지 길을 열었어요"))
-                case .search:
-                    return ActionResult(ok: true, message: "KakaoMap is now open with the search results for \(destination) – the exact place could not be determined safely. Tell the user to pick the right place there and tap 길찾기.",
-                                 shown: tr("KakaoMap: search for \(destination)", "카카오맵에서 \(destination) 검색 결과를 열었어요"))
-                case .web:
-                    return ActionResult(ok: true, message: "The KakaoMap app did not open, so the KakaoMap web page with the search for \(destination) was opened instead. Tell the user to tap 앱에서 열기 there.",
-                                 shown: tr("KakaoMap web page: \(destination)", "카카오맵 웹 페이지에서 \(destination) 검색 결과를 열었어요"))
-                case .navi, .failed:
-                    return ActionResult(ok: false, message: "KakaoMap could not be opened. Tell the user to check that the KakaoMap app is installed; no other map app was opened.",
-                                 shown: tr("KakaoMap could not be opened", "카카오맵을 열지 못했어요"))
-                }
-            }
-            // iPhone locked or app in the background: iOS does not let the app open KakaoMap – a card waits instead
+                return await open(destination, travel: travel)
+        }
+        // iPhone locked or app in the background: iOS does not let the app open KakaoMap – a card waits instead
             confirmation = ActionConfirmation(
                 kind: .navigate,
                 title: korean ? "“\(destination)”까지 \(travel.koreanName) 길 안내를 시작할까요?" : "Start route to “\(destination)” (\(travel.rawValue))?",
@@ -288,7 +280,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
     /// Only YouTube's own addresses are accepted – nothing else is ever opened from here.
     private func openYouTube(query: String?, link: String?) async -> ActionResult {
         guard UIApplication.shared.applicationState == .active else {
-            openWhenUnlocked(korean ? "유튜브 열기" : "Open YouTube") { [weak self] in _ = await self?.openYouTube(query: query, link: link) }
+            openWhenUnlocked(korean ? "유튜브 열기" : "Open YouTube") { [weak self] in await self?.openYouTube(query: query, link: link) }
             return ActionResult(ok: true, message: Self.youTubeWaits)
         }
         var target: URL?
@@ -329,7 +321,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         }
         guard UIApplication.shared.applicationState == .active else {
             openWhenUnlocked(korean ? "유튜브 \(item.name) 재생" : "Play \(item.name)") { [weak self] in
-                _ = await self?.playPlaylist(named: item.name, shuffle: shuffle)
+                await self?.playPlaylist(named: item.name, shuffle: shuffle)
             }
             return ActionResult(ok: true, message: Self.youTubeWaits,
                                 shown: tr("\(item.name) starts once this app is in front again", "아이폰을 열면 \(item.name) 재생목록을 바로 틀게요"))
@@ -401,7 +393,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
 
     private static let dueFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US")
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "EEEE, MMMM d, HH:mm"
         return f
     }()
@@ -448,7 +440,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
 
     private static let stampFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US")
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "M/d, HH:mm"
         return f
     }()
@@ -539,7 +531,7 @@ final class PhoneActionHandler: NSObject, ObservableObject {
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US")
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "HH:mm"
         return f
     }()
@@ -606,17 +598,14 @@ final class PhoneActionHandler: NSObject, ObservableObject {
                 UIApplication.shared.open(url)
             }
         case .navigate:
-            if let route = pendingRoute {
-                pendingRoute = nil
-                Task {
-                    let result = await openRoute(to: route.target, travel: route.travel, navi: route.navi)
-                    if result.outcome == .navi { onNaviStarted?() }
-                }
-                return
-            }
-            let travel = pendingTravelMode
-            Task { await openRoute(to: option.value, travel: travel) }
+            Task { onOpenedLater?(await openRoute(chosen: option)) }
         }
+    }
+
+    private func openRoute(chosen option: ActionConfirmation.Option) async -> ActionResult {
+        guard let route = pendingRoute else { return await open(option.value, travel: pendingTravelMode) }
+        pendingRoute = nil
+        return await open(route.target, travel: route.travel, navi: route.navi)
     }
 
     // MARK: Route (KakaoMap – car navigation, walking and public transport; Apple Maps as a fallback)
@@ -668,6 +657,23 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         /// KakaoMap's web page (the app did not take the link)
         case web
         case failed
+    }
+
+    private func open(_ destination: String, travel: TravelMode) async -> ActionResult {
+        switch await openRoute(to: destination, travel: travel) {
+            case .route:
+                return ActionResult(ok: true, message: "KakaoMap is now open with the \(travel.rawValue) route to \(destination). Say so briefly; guidance starts with one tap on 안내시작 in KakaoMap.",
+                             shown: tr("KakaoMap: route to \(destination)", "카카오맵으로 \(destination)까지 길을 열었어요"))
+            case .search:
+                return ActionResult(ok: true, message: "KakaoMap is now open with the search results for \(destination) – the exact place could not be determined safely. Tell the user to pick the right place there and tap 길찾기.",
+                             shown: tr("KakaoMap: search for \(destination)", "카카오맵에서 \(destination) 검색 결과를 열었어요"))
+            case .web:
+                return ActionResult(ok: true, message: "The KakaoMap app did not open, so the KakaoMap web page with the search for \(destination) was opened instead. Tell the user to tap 앱에서 열기 there.",
+                             shown: tr("KakaoMap web page: \(destination)", "카카오맵 웹 페이지에서 \(destination) 검색 결과를 열었어요"))
+            case .navi, .failed:
+                return ActionResult(ok: false, message: "KakaoMap could not be opened. Tell the user to check that the KakaoMap app is installed; no other map app was opened.",
+                             shown: tr("KakaoMap could not be opened", "카카오맵을 열지 못했어요"))
+            }
     }
 
     /// Always KakaoMap, never another map app: the route when the place is certain, KakaoMap's own search
@@ -782,6 +788,10 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             return ActionResult(ok: true, message: Self.waits("The route to \(target.name)"),
                                  shown: Self.waitsShown(target.name))
         }
+        return await open(target, travel: travel, navi: navi)
+    }
+
+    private func open(_ target: RouteTarget, travel: TravelMode, navi: Bool) async -> ActionResult {
         let result = await openRoute(to: target, travel: travel, navi: navi)
         let why = result.why.map { " KakaoNavi was not used: \($0)." } ?? ""
         switch result.outcome {
@@ -855,32 +865,10 @@ final class PhoneActionHandler: NSObject, ObservableObject {
         return item.placemark.coordinate
     }
 
-    /// "성서서로 15길 26", "달서구 월암동 123-4" – a street or lot number after 로/길/동/리/가
-    /// Regex example: https://regex101.com/?regex=(%EB%A1%9C%7C%EA%B8%B8%7C%EB%8F%99%7C%EB%A6%AC%7C%EA%B0%80)%5Cs%3F%5Cd%2B
-    static func looksLikeAddress(_ text: String) -> Bool {
-        text.range(of: "(로|길|동|리|가)\\s?\\d+", options: .regularExpression) != nil
-    }
+    /// "성서서로 15길 26", "달서구 월암동 123-4" – not "투다리 2호점"
+    static func looksLikeAddress(_ text: String) -> Bool { CalendarPlanner.address(in: text) != nil }
 
-    /// Same place only when the names agree: equal, or the request is the longer, more specific one
-    /// ("한국댓와일러 성서공장" for "한국댓와일러"). A hit that is longer than the request ("스타벅스 성서점" for
-    /// "스타벅스") is one of many – KakaoMap's search shows the nearby ones instead.
-    static func samePlace(_ found: String, _ asked: String) -> Bool {
-        let a = compact(withoutCompanyForm(found)), b = compact(withoutCompanyForm(asked))
-        guard !a.isEmpty, !b.isEmpty else { return false }
-        return a == b || b.contains(a)
-    }
-
-    private static let companyForms = ["주식회사", "유한회사", "(주)", "㈜"]
-
-    private static func withoutCompanyForm(_ name: String) -> String {
-        companyForms.reduce(name) { $0.replacingOccurrences(of: $1, with: "") }
-    }
-
-    private static func compact(_ text: String) -> String {
-        var kept = String.UnicodeScalarView()
-        kept.append(contentsOf: text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
-        return String(kept)
-    }
+    static func samePlace(_ found: String, _ asked: String) -> Bool { PlacePlanner.samePlace(found, asked) }
 
     func dismissConfirmation() {
         pendingRoute = nil

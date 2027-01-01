@@ -26,6 +26,11 @@ enum SiriAnswer {
     If the question needs one of them, say in one sentence that the iPhone has to be unlocked for that.
     """
 
+    private static var late: String { tr("That took too long. Please ask again.", "답이 늦어지고 있어요. 다시 한번 물어봐 주세요.") }
+    private static var failed: String { tr("I could not get an answer. Please check the connection.", "답을 받지 못했어요. 인터넷 연결을 확인해 주세요.") }
+    /// Instead of an answer
+    static var failures: [String] { [late, failed] }
+
     static var sleeping: String { tr("Resting now. Call me again and I am back.", "절전으로 쉴게요. 다시 부르면 바로 깨어나요.") }
 
     /// Functions said to Siri. Another app or the microphone cannot be opened from here, locked or not: such a request
@@ -62,13 +67,12 @@ enum SiriAnswer {
             return tr("This month's API limit is reached. Unlock the iPhone to decide about it.", "이번 달 API 한도에 닿았어요. 잠금을 풀고 앱에서 정해 주세요.")
         }
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US")
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "EEEE, MMMM d, yyyy, HH:mm"
         // Stays kept when no answer comes, so that the reply can be said once more
         let before = AskedBack.fresh()
         let asked = "(Local time: \(formatter.string(from: Date())))\n\(before?.context(for: question) ?? question)"
-        let late = tr("That took too long. Please ask again.", "답이 늦어지고 있어요. 다시 한번 물어봐 주세요.")
-        let failed = tr("I could not get an answer. Please check the connection.", "답을 받지 못했어요. 인터넷 연결을 확인해 주세요.")
+        let (late, failed) = (Self.late, Self.failed)
         return await withTaskGroup(of: String.self) { group in
             group.addTask { @MainActor in
                 let text = try? await client.complete(system: instructions, user: asked, model: config.directModel,
@@ -102,9 +106,13 @@ enum SiriAnswer {
         let tracker = CostTracker()
         let client = DirectClaudeClient()
         client.korean = AppText.korean
+        // Announced only once: without a session this answer is the only place where it can be heard
+        var alert: CostTracker.Alert?
         client.onUsage = { response, model in
-            _ = tracker.record(response: response, requestedModel: model, budgetUSD: config.monthlyBudgetUSD)
+            alert = tracker.record(response: response, requestedModel: model, budgetUSD: config.monthlyBudgetUSD) ?? alert
         }
-        return await answer(question, config: config, tracker: tracker, client: client)
+        let text = await answer(question, config: config, tracker: tracker, client: client)
+        guard let alert else { return text }
+        return text + tr(" This month's API costs have passed \(alert.usd) dollars.", " 이번 달 API 요금이 \(alert.usd)달러를 넘었어요.")
     }
 }

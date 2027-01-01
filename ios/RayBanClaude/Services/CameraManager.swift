@@ -42,6 +42,7 @@ final class CameraManager: NSObject, ObservableObject, FrameSource {
     private nonisolated let sessionQueue = DispatchQueue(label: "camera.session")
     private nonisolated let processor = FrameProcessor()
     private var isConfigured = false
+    private var starts = 0
 
     private var lastCodeValue: String?
     private var lastCodeTime: Date = .distantPast
@@ -61,12 +62,16 @@ final class CameraManager: NSObject, ObservableObject, FrameSource {
             isConfigured = true
         }
         connectionStatus = .connecting
+        starts += 1
+        let start = starts
         sessionQueue.async { [captureSession] in
             if !captureSession.isRunning { captureSession.startRunning() }
             let running = captureSession.isRunning
             Task { @MainActor [weak self] in
-                self?.isRunning = running
-                self?.connectionStatus = running ? .connected : .error(tr("Camera could not start", "카메라를 시작하지 못했어요"))
+                // Stopped again meanwhile: its late answer must not say that the camera runs
+                guard let self, self.starts == start else { return }
+                self.isRunning = running
+                self.connectionStatus = running ? .connected : .error(tr("Camera could not start", "카메라를 시작하지 못했어요"))
             }
         }
     }
@@ -76,16 +81,22 @@ final class CameraManager: NSObject, ObservableObject, FrameSource {
         sessionQueue.async { [captureSession] in
             if captureSession.isRunning { captureSession.stopRunning() }
         }
+        starts += 1
         isRunning = false
+        // The next question must never be answered with this picture
+        latestFrame = nil
         connectionStatus = .disconnected
     }
+
+    /// Asks the first time. Without the permission the camera "runs" and delivers nothing but black
+    static func mayUse() async -> Bool { await AVCaptureDevice.requestAccess(for: .video) }
 
     func consumeFrame() -> Data? {
         latestFrame
     }
 
     func capturePhoto() async -> Data? {
-        guard isRunning else { return latestFrame }
+        guard isRunning else { return nil }
         return await processor.nextFrame(quality: 0.92) ?? latestFrame
     }
 
@@ -121,8 +132,9 @@ final class CameraManager: NSObject, ObservableObject, FrameSource {
         videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
         processor.onFrame = { [weak self] jpeg in
             Task { @MainActor [weak self] in
-                self?.latestFrame = jpeg
-                self?.frameCount += 1
+                guard let self, self.isRunning else { return } // on its way when the camera was stopped
+                self.latestFrame = jpeg
+                self.frameCount += 1
             }
         }
         videoOutput.setSampleBufferDelegate(processor, queue: processor.queue)
@@ -180,7 +192,8 @@ final class FrameProcessor: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     private var frameInterval: TimeInterval = 1.0
     private var jpegQuality: CGFloat = 0.85
     private var lastCapture: Date = .distantPast
-    private var waiter: (quality: CGFloat, continuation: CheckedContinuation<Data?, Never>)?
+    private var waiter: (number: Int, quality: CGFloat, continuation: CheckedContinuation<Data?, Never>)?
+    private var waiters = 0
 
     func update(frameInterval: TimeInterval, jpegQuality: CGFloat) {
         lock.lock(); defer { lock.unlock() }
@@ -193,16 +206,20 @@ final class FrameProcessor: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         await withCheckedContinuation { continuation in
             lock.lock()
             waiter?.continuation.resume(returning: nil)
-            waiter = (quality, continuation)
+            waiters += 1
+            let number = waiters
+            waiter = (number, quality, continuation)
             lock.unlock()
             queue.asyncAfter(deadline: .now() + 2) { [weak self] in
-                self?.finishWaiter(with: nil)
+                self?.finishWaiter(with: nil, only: number)
             }
         }
     }
 
-    private func finishWaiter(with data: Data?) {
+    /// - Parameter only: the time limit of one request must not end a later one
+    private func finishWaiter(with data: Data?, only number: Int? = nil) {
         lock.lock()
+        guard number == nil || waiter?.number == number else { return lock.unlock() }
         let pending = waiter
         waiter = nil
         lock.unlock()

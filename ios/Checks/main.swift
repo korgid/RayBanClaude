@@ -562,6 +562,8 @@ do {
     check(InterpretLanguage.named(in: "실시간 번역 시작") == nil, "no language named: the app asks")
     check(MeetingCommands.asksToInterpret("일본어 번역") && MeetingCommands.asksToInterpret("영어 통역 시작"), "language and word start it")
     check(!MeetingCommands.asksToInterpret("이거 일본어로 번역해 줘") && !MeetingCommands.asksToInterpret("일본어"), "a request to translate something, or the bare language, does not")
+    for text in ["영어", "일본어요", "일본어로 해 줘", "중국어 번역해 주세요", "음 광둥어", "English please"] { check(InterpretLanguage.answer(in: text) != nil, "an answer to the question for the language: \(text)") }
+    for text in ["영어로 메일 써 줘", "일본어 공부하는 법 알려 줘", "중국어 회의는 언제야", "아니"] { check(InterpretLanguage.answer(in: text) == nil, "no answer, something new: \(text)") }
     check(InterpretLanguage.japanese.code == "ja" && InterpretLanguage.cantonese.code == "yue", "the engine gets its own name for the language")
 }
 

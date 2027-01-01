@@ -34,8 +34,10 @@ final class ShortcutBridge {
         case .text(let question):
             // A command is no reply, and what was asked back before is over
             if LockedRequest.of(question) != nil { AskedBack.clear() }
-            if let askHandler { return await askHandler(question) }
-            return await SiriAnswer.answerWithoutSession(question)
+            let answer = if let askHandler { await askHandler(question) } else { await SiriAnswer.answerWithoutSession(question) }
+            // Without an answer the same words said again are no repetition
+            if SiriAnswer.failures.contains(answer) { repeats.forget() }
+            return answer
         }
     }
 

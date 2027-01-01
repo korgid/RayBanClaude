@@ -1,0 +1,49 @@
+import Foundation
+
+// Checks for what is understood in a conversation outside the single functions: yes and no, seconds before a photo, sentences,
+// and the app's own lists on the iPhone. The real app code, run before every build.
+
+var failures = 0
+func check(_ ok: Bool, _ what: String) {
+    print(ok ? "  ok    \(what)" : "  FAIL  \(what)")
+    if !ok { failures += 1 }
+}
+
+print("Yes and no")
+for text in ["네", "네.", "예", "응", "응응", "네네", "그래", "그래 그렇게 해 줘", "좋아요", "음 네", "어 그래", "네 보내 줘", "보내 줘", "보내", "지금 시작해", "시작해 줘", "허용", "허용해 줘", "걸어 줘", "열어 줘", "해 줘",
+             "부탁해", "맞아요", "한도 올려 줘", "계속해 줘", "사용해", "길 안내 시작해 줘", "오케이", "yes", "OK", "ok please"] { check(YesNo.of(text) == true, "yes: \(text)") }
+for text in ["아니", "아니요", "아뇨", "아니야 괜찮아", "보내지 마", "보내지 말아 줘", "시작하지 마", "하지 마", "하지마", "안 돼", "안돼", "안 해", "싫어", "취소", "취소해 줘", "그만", "됐어", "필요 없어", "네 아니요 취소", "사용하지 말자",
+             "no", "don't send it"] { check(YesNo.of(text) == false, "no: \(text)") }
+for text in ["네이버 열어 봐", "예산이 얼마야", "예전에 갔던 데", "응급실 어디야", "그래프 설명해 줘", "회의 시작이 언제야", "내일 날씨 어때", "시작 시간 알려 줘", "네가 찾아 줘", "좋아하는 연주곡 틀어 줘", "집으로 가자고 했던 사람 누구야", ""] {
+    check(YesNo.of(text) == nil, "neither: \(text)")
+}
+
+print("Seconds before a photo")
+for (text, seconds) in [("십오 초 뒤에 찍어 줘", 10), ("삼십 초 뒤에 찍어 줘", 10), ("오 초 뒤에 찍어 줘", 5), ("3초 뒤에 찍어 줘", 3), ("십 초 후에 찍어 줘", 10)] {
+    check(CaptureTiming.delay(in: text) == seconds, "\(text) -> \(seconds)")
+}
+check(CaptureTiming.delay(in: "이거 뭐야") == nil, "no seconds named")
+
+print("Sentences")
+func cut(_ text: String) -> [String] { var rest = text; return SentenceSplitter.takeSentences(from: &rest) + [rest] }
+check(cut("12. 25. 회의가 있어요. 다음 ") .first == "12. 25. 회의가 있어요.", "a date is not cut: \(cut("12. 25. 회의가 있어요. 다음 "))")
+check(cut("비가 와요. 우산을 챙기세요. ").count >= 2, "two sentences")
+
+print("The app's own lists")
+struct Entry: Codable, Equatable { let id: Int; let text: String }
+let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lists-\(UUID().uuidString)")
+try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+let file = folder.appendingPathComponent("meetings.json")
+func write(_ text: String) { try? Data(text.utf8).write(to: file) }
+check(StoredList.read(Entry.self, at: file).isEmpty, "no file yet")
+write("[{\"id\":1,\"text\":\"a\"},{\"id\":2,\"text\":\"b\"}]")
+check(StoredList.read(Entry.self, at: file).count == 2 && !FileManager.default.fileExists(atPath: StoredList.aside(file).path), "a sound file, nothing put aside")
+write("[{\"id\":1,\"text\":\"a\"},{\"id\":\"x\"},{\"id\":3,\"text\":\"c\"}]")
+check(StoredList.read(Entry.self, at: file).map(\.id) == [1, 3], "one broken entry does not cost the others")
+check((try? Data(contentsOf: StoredList.aside(file)))?.isEmpty == false, "the file as it was is kept")
+write("[{\"id\":1,\"te")
+check(StoredList.read(Entry.self, at: file).isEmpty && (try? String(contentsOf: StoredList.aside(file), encoding: .utf8)) == "[{\"id\":1,\"te", "half a file: kept aside, too")
+try? FileManager.default.removeItem(at: folder)
+
+print(failures == 0 ? "All checks of the conversation passed" : "\(failures) check(s) of the conversation FAILED")
+exit(failures == 0 ? 0 : 1)

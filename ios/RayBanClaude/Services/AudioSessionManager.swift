@@ -371,12 +371,8 @@ final class AudioSessionManager {
         ["ray-ban", "rayban", "ray ban", "meta", "oakley", "wayfarer", "headliner", "skyler", "hstn", "vanguard", "adventurer"].contains { name.contains($0) }
     }
 
-    /// Sound goes to glasses, earphones or a headset – not out loud through the iPhone
-    var outputIsPrivate: Bool {
-        let loud: Set<AVAudioSession.Port> = [.builtInSpeaker, .builtInReceiver]
-        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
-        return !outputs.isEmpty && !outputs.contains { loud.contains($0.portType) }
-    }
+    /// Sound goes to glasses, earphones or a headset – not into the room through the iPhone, a Bluetooth speaker or a car
+    var outputIsPrivate: Bool { soundIsOnEars && !soundIsOnIPhone }
 
     var isBluetoothInputActive: Bool {
         AVAudioSession.sharedInstance().currentRoute.inputs.contains(where: Self.isBluetooth)

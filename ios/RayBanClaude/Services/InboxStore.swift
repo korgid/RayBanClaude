@@ -18,6 +18,7 @@ final class InboxStore: ObservableObject {
     /// What Claude was shown last: "s2" stays the same place even when a new one arrives meanwhile
     private var listed: [InboxPlanner.Place] = []
     private var reading: Task<Void, Never>?
+    private var readAgain = false
     /// A question must not hang on Reminders
     private static let settleTries = 50
     private static let settleStep: UInt64 = 20_000_000
@@ -76,9 +77,13 @@ final class InboxStore: ObservableObject {
     // MARK: Reading
 
     func refresh() {
-        guard reading == nil else { return }
+        // Changed while it is being read: read once more, or the newest entry would be missing until the next change
+        guard reading == nil else { readAgain = true; return }
         reading = Task { [weak self] in
-            await self?.read()
+            repeat {
+                self?.readAgain = false
+                await self?.read()
+            } while self?.readAgain == true
             self?.reading = nil
         }
     }

@@ -135,6 +135,8 @@ struct MessageRepeats {
     static let window: TimeInterval = 10
     private var last: (words: String, at: Date)?
 
+    mutating func forget() { last = nil }
+
     /// Counted from the first one: the user who says it again after the answer is heard
     mutating func isRepeat(_ text: String, at now: Date = Date()) -> Bool {
         let words = OwnVoice.compact(text)

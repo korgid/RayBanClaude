@@ -104,9 +104,8 @@ final class MemoryStore: ObservableObject {
     }
 
     private func load() {
-        guard let fileURL, let data = try? Data(contentsOf: fileURL),
-              let saved = try? JSONDecoder().decode([Item].self, from: data) else { return }
-        items = Array(saved.prefix(Self.maxItems))
+        guard let fileURL else { return }
+        items = Array(StoredList.read(Item.self, at: fileURL).prefix(Self.maxItems))
     }
 
     private func save() {

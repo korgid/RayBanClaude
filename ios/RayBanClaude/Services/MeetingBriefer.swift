@@ -148,6 +148,9 @@ final class MeetingBriefer: ObservableObject {
         restTask?.cancel()
         restWaiting = ""
         restRounds = 0
+        failedRounds = 0
+        interpreting = ""
+        unfinished = ""
         troubleTold = false
         limitTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.maxDuration * 1_000_000_000))
@@ -160,7 +163,7 @@ final class MeetingBriefer: ObservableObject {
     /// survives when the app is closed by iOS or crashes
     func snapshot() -> MeetingRecord? {
         guard isActive, let startedAt else { return nil }
-        return MeetingRecord(id: recordId, start: startedAt, end: Date(), lines: lines, summary: nil)
+        return MeetingRecord(id: recordId, start: startedAt, end: Date(), lines: lines, summary: nil, interpretOnly: interpretOnly ? true : nil)
     }
 
     /// Ends the meeting and returns the record – also when nothing was heard (then the record says why)
@@ -171,8 +174,30 @@ final class MeetingBriefer: ObservableObject {
         sessionId += 1
         isActive = false
         startedAt = nil
+        unfinished = [interpreting, pending[.interpret] ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
         pending = [:]
+        interpreting = ""
+        restTask?.cancel()
         return record
+    }
+
+    /// On its way to the model right now
+    private var interpreting = ""
+    /// Said in another language, and the meeting ended before its Korean was there
+    private var unfinished = ""
+
+    /// The last words get their Korean, too: on the record, nobody hears them any more
+    func interpretingRest(of record: MeetingRecord) async -> MeetingRecord {
+        let rest = unfinished
+        unfinished = ""
+        guard !rest.isEmpty, let ask else { return record }
+        let user = "NEW (interpret only this):\n\(rest)\n\nThe speaker has PAUSED: interpret all of NEW now, no REST line."
+        guard let answer = try? await ask(Self.interpretSystemPrompt, user, Lane.interpret.model, Self.liveMaxTokens) else { return record }
+        let whole = MeetingCommands.interpretation(answer, of: rest).whole
+        guard !whole.isEmpty else { return record }
+        var complete = record
+        complete.lines.append(Line(time: record.end, kind: .translation, text: PoliteStyle.polite(whole)))
+        return complete
     }
 
     /// How many pieces of speech were written down so far
@@ -222,6 +247,7 @@ final class MeetingBriefer: ObservableObject {
         guard isActive, !analyzing.contains(.interpret), !fresh.isEmpty, let ask else { return }
         analyzing.insert(.interpret)
         pending[.interpret] = ""
+        interpreting = fresh
         restTask?.cancel()
         // The same words came back twice as unfinished, or the speaker has stopped: now they are interpreted as they are
         let whole = everything || restRounds >= Self.maxRestRounds
@@ -252,8 +278,10 @@ final class MeetingBriefer: ObservableObject {
             }
             guard let self, self.sessionId == session else { return }
             self.analyzing.remove(.interpret)
+            self.interpreting = ""
             self.asked += 1
             if let answer {
+                self.failedRounds = 0
                 let result = MeetingCommands.interpretation(answer, of: fresh)
                 let rest = whole ? "" : result.rest
                 self.restRounds = rest.isEmpty ? 0 : self.restRounds + 1
@@ -281,7 +309,12 @@ final class MeetingBriefer: ObservableObject {
                     self.troubleTold = true
                     self.onTrouble?(trouble)
                 }
-                guard !waiting.isEmpty else { return } // the next piece tries again; no loop against a dead network
+                // Also when nobody says anything more; no endless loop against a dead network
+                self.failedRounds += 1
+                guard !waiting.isEmpty else {
+                    if self.failedRounds <= Self.maxFailedRounds { self.interpretRestLater(fresh) }
+                    return
+                }
             }
             if (self.pending[.interpret] ?? "") != self.restWaiting { self.interpretIfNeeded() }
         }
@@ -303,6 +336,8 @@ final class MeetingBriefer: ObservableObject {
     /// The words kept back that nothing new has joined yet
     private var restWaiting = ""
     private var restRounds = 0
+    private var failedRounds = 0
+    private static let maxFailedRounds = 10
     private static let maxRestRounds = 2
     /// Longer than the longest piece of sound while another language is spoken (8 s would be the next piece)
     private static let restPatience: UInt64 = 6_000_000_000
@@ -446,9 +481,14 @@ final class MeetingBriefer: ObservableObject {
         let transcript = String(record.lines.filter { $0.kind == .heard || $0.kind == .translation }
             .map { $0.kind == .heard ? $0.text : "(→ \($0.text))" }.joined(separator: "\n")
             .suffix(Self.summaryTranscriptChars))
-        let summary = try? await ask(Self.summarySystemPrompt(korean: korean), transcript, Self.checkModel, Self.summaryMaxTokens)
-        return PoliteStyle.polite(summary ?? "")
+        // The connection is often gone just when everybody leaves the room
+        for pause in Self.summaryPauses {
+            if pause > 0 { try? await Task.sleep(nanoseconds: pause) }
+            if let summary = try? await ask(Self.summarySystemPrompt(korean: korean), transcript, Self.checkModel, Self.summaryMaxTokens), !summary.isEmpty { return PoliteStyle.polite(summary) }
+        }
+        return ""
     }
+    private static let summaryPauses: [UInt64] = [0, 5_000_000_000, 15_000_000_000]
 
     /// The recognition sets spaces in the middle of words ("했 습니다"). The fast model sets them right for the saved
     /// record - and only them: a line comes back changed only if every letter is still the same, in the same order.
@@ -600,6 +640,7 @@ struct MeetingRecord: Identifiable, Codable, Equatable {
         day.dateStyle = .long
         day.timeStyle = .none
         let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX") // otherwise an iPhone set to 12 hours writes "오후 10:46" all the same
         clock.dateFormat = "HH:mm"
         // Both times in the same form ("22:46 – 22:50", not "오후 10:46 – 22:50")
         let name = interpretOnly == true ? (korean ? "실시간 번역 기록 " : "Live translation record ") : (korean ? "회의 기록 " : "Meeting record ")
@@ -642,10 +683,7 @@ final class MeetingStore: ObservableObject {
     init(persistent: Bool = true) {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         fileURL = persistent ? folder?.appendingPathComponent("meetings.json") : nil
-        if let fileURL, let data = try? Data(contentsOf: fileURL),
-           let saved = try? JSONDecoder().decode([MeetingRecord].self, from: data) {
-            records = saved
-        }
+        if let fileURL { records = StoredList.read(MeetingRecord.self, at: fileURL) }
     }
 
     /// Adds a record or replaces the one with the same id (summary arrived later)
@@ -653,6 +691,13 @@ final class MeetingStore: ObservableObject {
         records.removeAll { $0.id == record.id }
         records.insert(record, at: 0)
         if records.count > Self.maxRecords { records.removeLast(records.count - Self.maxRecords) }
+        persist()
+    }
+
+    /// The summary or the spacing arrived later: a record that was deleted meanwhile stays deleted
+    func update(_ record: MeetingRecord) {
+        guard let place = records.firstIndex(where: { $0.id == record.id }) else { return }
+        records[place] = record
         persist()
     }
 

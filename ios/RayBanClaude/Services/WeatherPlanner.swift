@@ -56,6 +56,16 @@ struct WeatherQuestion: Equatable {
         return WeatherQuestion(topic: hit.0, area: area, days: days)
     }
 
+    /// "대구", "달서구로 봐 줘" after "어느 지역 날씨를 볼까요?": what was asked before, now with its area
+    func answered(by text: String) -> WeatherQuestion? {
+        // Example: "대구 달서구로 봐 줘" – https://regex101.com/?regex=(%EC%9D%B4%EC%9A%94%7C%EC%9A%94%7C%EC%9C%BC%EB%A1%9C%7C%EB%A1%9C)%3F%24
+        let name = text.trimmingCharacters(in: CharacterSet(charactersIn: " .,!?"))
+            .replacingOccurrences(of: " ?(날씨|지역)?(를|을)? ?(로|으로)? ?((봐|보여|알려|찾아|말해) ?(줘요|줘|주세요))?$", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "(이요|요|이에요|예요)$", with: "", options: .regularExpression)
+        guard !name.isEmpty, let area = Self.area(name), area != .usual else { return nil }
+        return WeatherQuestion(topic: topic, area: area, days: days)
+    }
+
     /// Cities people name without "시"; the others have to be named in full
     private static let cities: Set<String> = [
         "수원", "성남", "용인", "고양", "안양", "안산", "부천", "평택", "화성", "의정부", "파주", "김포", "시흥", "군포", "이천", "안성", "여주", "춘천", "원주", "강릉", "속초", "동해", "삼척", "태백",

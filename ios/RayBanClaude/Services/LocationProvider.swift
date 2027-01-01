@@ -7,9 +7,11 @@ import UIKit
 @MainActor
 final class LocationProvider: NSObject {
     private let manager = CLLocationManager()
-    private var locationWaiter: CheckedContinuation<CLLocation, Error>?
+    /// Everyone who waits for the running request: a second one must neither end the first nor be forgotten
+    private var locationWaiters: [CheckedContinuation<CLLocation, Error>] = []
     private var requestCount = 0
-    private var authorizationWaiter: CheckedContinuation<Void, Never>?
+    private var finished = 0
+    private var authorizationWaiters: [CheckedContinuation<Void, Never>] = []
     private let timeout: UInt64 = 15_000_000_000 // 15 s
 
     /// - Parameter coarse: a hundred metres are enough (which area the user is in) – found faster
@@ -35,7 +37,7 @@ final class LocationProvider: NSObject {
         }
         if manager.authorizationStatus == .notDetermined {
             await withCheckedContinuation { continuation in
-                authorizationWaiter = continuation
+                authorizationWaiters.append(continuation)
                 manager.requestWhenInUseAuthorization()
             }
         }
@@ -45,8 +47,8 @@ final class LocationProvider: NSObject {
 
     private func fix() async throws -> CLLocation {
         try await withCheckedThrowingContinuation { continuation in
-            locationWaiter?.resume(throwing: LocationError.unavailable)
-            locationWaiter = continuation
+            locationWaiters.append(continuation)
+            guard locationWaiters.count == 1 else { return }
             requestCount += 1
             let request = requestCount
             manager.requestLocation()
@@ -61,19 +63,32 @@ final class LocationProvider: NSObject {
 
     /// A position from the last minutes is good enough as the start of a route – no waiting for a new fix
     private static let recentEnough: TimeInterval = 300
+    /// An older one may be from another town: without a start KakaoMap takes the iPhone's own position
+    private static let stillOfUse: TimeInterval = 1800
+    /// The map must not wait for the satellites
+    private static let startTries = 30
+    private static let startStep: UInt64 = 100_000_000
 
     /// Where the route starts: the last known position when it is fresh, otherwise one new fix.
     /// nil when the location is not allowed or cannot be found – the caller then goes on without it.
     func startPoint() async -> CLLocationCoordinate2D? {
         guard isAllowed else { return nil }
         if let last = manager.location, abs(last.timestamp.timeIntervalSinceNow) < Self.recentEnough { return last.coordinate }
-        let location = try? await fix()
-        return location?.coordinate ?? manager.location?.coordinate
+        let before = finished
+        Task { _ = try? await fix() }
+        var tries = 0
+        while finished == before, tries < Self.startTries {
+            try? await Task.sleep(nanoseconds: Self.startStep)
+            tries += 1
+        }
+        return manager.location.flatMap { abs($0.timestamp.timeIntervalSinceNow) < Self.stillOfUse ? $0.coordinate : nil }
     }
 
     private func finish(_ result: Result<CLLocation, Error>) {
-        locationWaiter?.resume(with: result)
-        locationWaiter = nil
+        finished += 1
+        let waiters = locationWaiters
+        locationWaiters = []
+        waiters.forEach { $0.resume(with: result) }
     }
 
     private static func address(for location: CLLocation) async -> String {
@@ -103,8 +118,9 @@ extension LocationProvider: CLLocationManagerDelegate {
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         guard manager.authorizationStatus != .notDetermined else { return }
         Task { @MainActor in
-            self.authorizationWaiter?.resume()
-            self.authorizationWaiter = nil
+            let waiters = self.authorizationWaiters
+            self.authorizationWaiters = []
+            waiters.forEach { $0.resume() }
         }
     }
 }

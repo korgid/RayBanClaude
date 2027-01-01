@@ -41,10 +41,7 @@ final class NotebookStore: ObservableObject {
     init(persistent: Bool = true) {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         fileURL = persistent ? folder?.appendingPathComponent("notebooks.json") : nil
-        if let fileURL, let data = try? Data(contentsOf: fileURL),
-           let saved = try? JSONDecoder().decode([Entry].self, from: data) {
-            entries = saved
-        }
+        if let fileURL { entries = StoredList.read(Entry.self, at: fileURL) }
     }
 
     func entries(in book: Book) -> [Entry] { entries.filter { $0.book == book } }

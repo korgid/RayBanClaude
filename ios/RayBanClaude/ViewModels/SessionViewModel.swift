@@ -175,7 +175,10 @@ final class SessionViewModel: ObservableObject {
     /// Budget warning that is spoken after the current answer
     private var pendingCostAlert: String?
     /// The question that waits while the app asks whether the monthly limit may be raised
-    private var heldQuestion: String?
+    private var heldQuestion: String? { didSet { heldAt = Date() } }
+    private var heldAt = Date.distantPast
+    /// A "yes" much later is not meant for the limit
+    private static let heldQuestionLife: TimeInterval = 120
     /// "동구에게 물어볼까요?" was asked about this question
     private var offer: FreshQuestion.Offer? {
         didSet { speechManager.awaited = offer.map { FreshQuestion.Awaited(offer: $0, line: FreshQuestion.line($0.way, korean: usesKorean)) } }
@@ -418,6 +421,10 @@ final class SessionViewModel: ObservableObject {
         transcript.append(TranscriptMessage(role: .system, text: "🔈 \(text)"))
         // Said into an answer: the answer goes on, now on the other device
         lastAnswer = text // the user goes on from here
+        guard !silentAnswer else {
+            goIdle()
+            return
+        }
         speakInSentences([text, rest].filter { !$0.isEmpty }.joined(separator: " "))
     }
 
@@ -449,7 +456,7 @@ final class SessionViewModel: ObservableObject {
         switch result {
         case .selected where !arrived:
             return tr("The iPhone did not switch. I stay on \(AudioSessionManager.shared.currentRouteLabel).",
-                      "아이폰이 소리를 옮기지 못했어요. 지금은 \(AudioSessionManager.shared.currentRouteLabel)로 들려요.")
+                      "아이폰이 소리를 옮기지 못했어요. 지금은 \(AudioSessionManager.shared.currentRouteLabel)에서 들려요.")
         case .selected, .stored:
             return glasses ? tr("Now on the glasses.", "안경으로 들려 드릴게요.") : tr("Now on the other Bluetooth device.", "다른 블루투스 기기로 들려 드릴게요.")
         case .glassesMissing:
@@ -604,7 +611,7 @@ final class SessionViewModel: ObservableObject {
         meeting.ask = { [weak self] system, user, model, maxTokens in
             guard let self else { throw DirectError.missingKey }
             // At the monthly limit the briefing stops asking the API (the limit is only raised by the user's "yes")
-            guard !self.costTracker.isOverBudget(self.config.monthlyBudgetUSD) else { throw DirectError.rateLimited }
+            guard !self.costTracker.isOverBudget(self.config.monthlyBudgetUSD) else { throw DirectError.overLimit }
             return try await self.directClient.complete(system: system, user: user,
                                                         model: model,
                                                         apiKey: self.config.anthropicAPIKey, maxTokens: maxTokens)
@@ -640,13 +647,14 @@ final class SessionViewModel: ObservableObject {
 
     /// A short word into the user's ear during a meeting. Remembered, because the microphone may hear it back
     private func sayInEar(_ text: String) {
-        recentWhispers.append((Date(), text))
+        recentWhispers.append((max(Date(), whisperBusyUntil), text))
         speechManager.sayBriefly(text)
     }
 
     /// A line for the meeting's diagnostics (with the time), also shown in the conversation
     private func logMeeting(_ text: String, show: Bool = true) {
         let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
         clock.dateFormat = "HH:mm:ss"
         meetingLog.append("\(clock.string(from: Date())) \(text)")
         if show { transcript.append(TranscriptMessage(role: .system, text: "🔈 \(text)")) }
@@ -882,19 +890,28 @@ final class SessionViewModel: ObservableObject {
             return text
         }
         summaryWork.begin() // the iPhone usually lies locked on the table
+        summarizing.insert(record.id)
+        let costAtStart = meetingCostAtStart // the next meeting may begin before the summary is there
         Task { [weak self] in
             guard let self else { return }
             defer { self.summaryWork.end() }
-            let summary = await self.meeting.summarize(record)
-            var complete = record
-            if !summary.isEmpty { complete.summary = summary }
-            let cost = String(format: "%.2f", max(self.costTracker.monthUSD - self.meetingCostAtStart, 0))
+            var complete = await self.meeting.interpretingRest(of: record)
+            let summary = await self.meeting.summarize(complete)
+            if summary.isEmpty {
+                // Nobody waits for ever for something that does not come
+                complete.diagnostics = (complete.diagnostics ?? []) + [tr("The summary could not be made (connection or limit).", "요약을 만들지 못했어요 (인터넷 연결이나 API 한도).")]
+                self.transcript.append(TranscriptMessage(role: .system, text: tr("🎧 The summary could not be made. The record itself is saved.", "🎧 회의 요약을 만들지 못했어요. 받아쓴 기록은 저장돼 있어요.")))
+            } else {
+                complete.summary = summary
+            }
+            self.summarizing.remove(record.id)
+            let cost = String(format: "%.2f", max(self.costTracker.monthUSD - costAtStart, 0))
             complete.diagnostics = (complete.diagnostics ?? []) + [tr("API cost of this meeting, summary included: about \(cost) dollars (by the app's price list).",
                                                                       "이번 회의의 API 요금(요약 포함): 약 \(cost)달러 (앱의 요금표 기준).")]
-            self.meetingStore.save(complete)
+            self.meetingStore.update(complete)
             // Last, because iOS may stop a locked app before it is done: the words stay as they were heard,
             // only the recognition's spaces in the middle of words are set right
-            self.meetingStore.save(await self.meeting.respaced(complete))
+            self.meetingStore.update(await self.meeting.respaced(complete))
         }
         let text = korean
             ? "\(name)을 끝냈어요. \(minutes)분 분량의 기록을 저장했고, 요약은 곧 추가돼요. 설정의 회의 기록에서 볼 수 있어요."
@@ -952,7 +969,29 @@ final class SessionViewModel: ObservableObject {
     /// keeps being transcribed while it is spoken. Never out loud: without glasses or earphones it stays on the screen.
     private func whisper(_ text: String, always: Bool = false) {
         transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
-        guard !soundIsTaken, !isProcessing, !speechManager.isSpeaking, !speechManager.isTakingCommand else { return }
+        guard mayWhisper else {
+            // An interpretation waits until the answer or the command is over
+            if always { heldInterpretations.append((Date(), text)) }
+            return
+        }
+        sayHeldInterpretations()
+        sayWhisper(text, always: always)
+    }
+
+    private var heldInterpretations: [(at: Date, text: String)] = []
+    /// Older than this it belongs to something long past (a call): then it stands on the screen only
+    private static let heldInterpretationLife: TimeInterval = 90
+
+    private var mayWhisper: Bool { !soundIsTaken && !isProcessing && !speechManager.isSpeaking && !speechManager.isTakingCommand }
+
+    private func sayHeldInterpretations() {
+        guard !heldInterpretations.isEmpty, mayWhisper else { return }
+        let held = heldInterpretations.filter { Date().timeIntervalSince($0.at) < Self.heldInterpretationLife }
+        heldInterpretations = []
+        held.forEach { sayWhisper($0.text, always: true) }
+    }
+
+    private func sayWhisper(_ text: String, always: Bool) {
         guard AudioSessionManager.shared.outputIsPrivate else {
             if !meetingSpeakerWarned {
                 meetingSpeakerWarned = true
@@ -965,7 +1004,7 @@ final class SessionViewModel: ObservableObject {
         let now = Date()
         guard always || whisperBusyUntil.timeIntervalSince(now) <= MeetingCommands.maxWhisperBacklog else { return }
         whisperBusyUntil = max(whisperBusyUntil, now).addingTimeInterval(MeetingCommands.speakingTime(text))
-        recentWhispers.append((now, text))
+        recentWhispers.append((whisperBusyUntil, text)) // counted from its end: several may be waiting in front of it
         speechManager.sayBriefly(text, brisk: always)
     }
 
@@ -1016,7 +1055,7 @@ final class SessionViewModel: ObservableObject {
                 : "The API costs may go over the limit of \(Int(limit)) dollars. Go on?"
         }
         transcript.append(TranscriptMessage(role: .system, text: "💰 \(text)"))
-        speak(text, audioPath: nil)
+        answerHere(text)
         return true
     }
 
@@ -1418,7 +1457,7 @@ final class SessionViewModel: ObservableObject {
             }
             // Functions only: the next command is waited for, but a finished function ends without a notice
             if self.config.talkInClaude {
-                let waiting = self.phoneActions.calendar.hasPendingEntry || (self.phoneActions.confirmation != nil && !self.phoneActions.opensWhenUnlocked) || self.heldQuestion != nil
+                let waiting = self.phoneActions.calendar.hasPendingEntry || (self.phoneActions.confirmation?.awaitsAnswer == true && !self.phoneActions.opensWhenUnlocked) || self.heldQuestion != nil
                 let next = TalkHandoff.next(after: self.lastAnswer, waiting: waiting || self.answeringLocked || self.calendarInTurn, photo: self.photoInTurn,
                                             elsewhere: self.openedElsewhere && !beside, mayListen: self.config.autoListen && !self.config.powerSave)
                 self.lastAnswer = "" // a timer or a notice spoken later opens no microphone
@@ -1517,6 +1556,7 @@ final class SessionViewModel: ObservableObject {
     /// The Siri trigger words themselves are not spoken – the iPhone would hear them and call Siri.
     private func endLine(_ reason: EndReason) -> String {
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         let today = formatter.string(from: Date())
         let explain = UserDefaults.standard.string(forKey: Self.endExplainedKey) != today
@@ -1604,10 +1644,7 @@ final class SessionViewModel: ObservableObject {
             self?.pauseReading() // no pictures on the road or during a video
             await self?.prepareListeningBeside(neighbour)
         }
-        phoneActions.onNaviStarted = { [weak self] in
-            guard let self, !self.meeting.isActive, !AudioSessionManager.shared.beside else { return }
-            self.releaseEverything()
-        }
+        phoneActions.onOpenedLater = { [weak self] in self?.openedLater($0) }
         phoneActions.onTimerFired = { [weak self] timer in
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             let text = timer.isAlarm ? tr("Alarm: \(timer.label).", "알람: \(timer.label).") : tr("Your timer \(timer.label) has finished.", "\(timer.label) 타이머가 끝났어요.")
@@ -1640,6 +1677,7 @@ final class SessionViewModel: ObservableObject {
         if meeting.isActive {
             speechManager.enterStandby()
             state = isProcessing ? .thinking : restingState
+            sayHeldInterpretations()
             return
         }
         // "상시 듣기" (wake word) needs the glasses' microphone all the time; without it the app holds nothing
@@ -1782,14 +1820,27 @@ final class SessionViewModel: ObservableObject {
                 phoneActions.forgetWaiting()
                 return
             }
-            if await phoneActions.openWaiting() {
-                transcript.append(TranscriptMessage(role: .system, text: tr("🔓 Unlocked – opened what you asked for", "🔓 잠금이 풀려 부탁하신 것을 열었어요")))
+            if let result = await phoneActions.openWaiting() {
+                openedLater(result)
             } else if let asked, canTalk {
                 wakeFromPowerSave()
                 speechManager.stopListening()
                 await handleUserSpeech(asked.text)
             }
         }
+    }
+
+    /// A route or video that had to wait for the unlocked iPhone or a tap. Nobody else says how it went
+    private func openedLater(_ result: ActionResult) {
+        let line = result.ok ? (result.shown ?? tr("Opened what you asked for", "부탁하신 것을 열었어요"))
+            : (result.shown ?? tr("It could not be opened", "부탁하신 것을 열지 못했어요"))
+        transcript.append(TranscriptMessage(role: .system, text: (result.ok ? "🔓 " : "⚠️ ") + line))
+        guard result.ok else {
+            AudioSessionManager.shared.beside = false
+            return speak(line + ".", audioPath: nil)
+        }
+        guard result.startedPlayback, !meeting.isActive, !AudioSessionManager.shared.beside else { return }
+        releaseEverything()
     }
 
     /// Said to Siri: what works without this app in front is done at once, the rest is kept. nil = a question for Claude
@@ -6680,7 +6731,14 @@ final class SessionViewModel: ObservableObject {
         guard !trimmed.isEmpty else { return }
         silentAnswer = meeting.isActive
         // Typed or tapped while the app was waiting for a spoken command: this is the command
-        if !meeting.isActive { speechManager.stopListening() }
+        if !meeting.isActive {
+            speechManager.stopListening()
+            // Typed into an answer: the same as speaking into it
+            if reading == nil, !stallAnswerPending {
+                if speechManager.isSpeaking { speechManager.stopSpeaking() }
+                if isProcessing { directTask?.cancel() }
+            }
+        }
         await handleUserSpeech(trimmed)
         silentAnswer = false // also when the question never reached Claude
     }
@@ -6706,11 +6764,7 @@ final class SessionViewModel: ObservableObject {
     private func performRest(_ command: RestCommand, spoken: String) async {
         transcript.append(TranscriptMessage(role: .user, text: spoken))
         guard !meeting.isActive else {
-            // In a room full of voices only the clear words end the meeting
-            let text = tr("Meeting listening is running. To end it, say: end the meeting.", "회의듣기 중이에요. 끝내려면 회의듣기 종료라고 말해 주세요.")
-            transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
-            if !silentAnswer { sayInEar(text) }
-            goIdle()
+            tellHowToEndMeeting()
             return
         }
         dropTurn()
@@ -6731,10 +6785,33 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    /// In a room full of voices only the clear words end the meeting
+    private func tellHowToEndMeeting() {
+        let text = interpretingOnly ? tr("Live translation is running. To end it, say: end the translation.", "실시간 번역 중이에요. 끝내려면 실시간 번역 종료라고 말해 주세요.")
+            : tr("Meeting listening is running. To end it, say: end the meeting.", "회의듣기 중이에요. 끝내려면 회의듣기 종료라고 말해 주세요.")
+        transcript.append(TranscriptMessage(role: .system, text: "🎧 \(text)"))
+        if !silentAnswer { sayInEar(text) }
+        goIdle()
+    }
+
     /// An answer of the app itself: after it the next command is waited for, as after any other
     private func answerHere(_ text: String) {
         lastAnswer = text
+        // Typed during a meeting: written, never said into the room
+        guard !silentAnswer else {
+            if transcript.last?.text.contains(text.dropLast()) != true { transcript.append(TranscriptMessage(role: .assistant, text: text)) }
+            goIdle()
+            return
+        }
         speak(text, audioPath: nil)
+    }
+
+    private func waitForDroppedTurn() async {
+        var tries = 0
+        while isProcessing, tries < Self.cancelWaitTries {
+            try? await Task.sleep(nanoseconds: Self.quietWaitStep)
+            tries += 1
+        }
     }
 
     private func handleUserSpeech(_ heard: String) async {
@@ -6798,7 +6875,7 @@ final class SessionViewModel: ObservableObject {
         // The answer to "어떤 언어를 번역할까요?"
         let languageAsked = interpretAskedAt.map { Date().timeIntervalSince($0) < Self.interpretAnswerSeconds } ?? false
         interpretAskedAt = nil
-        let interpret = MeetingCommands.asksToInterpret(spoken) || (languageAsked && InterpretLanguage.named(in: spoken) != nil)
+        let interpret = MeetingCommands.asksToInterpret(spoken) || (languageAsked && InterpretLanguage.answer(in: spoken) != nil)
         if AppFeatures.meetingListening, !meeting.isActive, interpret || MeetingCommands.asksToStart(spoken) {
             transcript.append(TranscriptMessage(role: .user, text: spoken))
             // Live translation needs to know the language: the recognition is set for it (user, 2026-12-26)
@@ -6821,28 +6898,32 @@ final class SessionViewModel: ObservableObject {
         }
         // Answer to "API 요금이 한도를 넘을 수 있어요. 사용할까요?"
         if reply != .searchHere, let held = heldQuestion, freeCommand(in: spoken) == nil {
+            let answer = Date().timeIntervalSince(heldAt) < Self.heldQuestionLife ? YesNo.of(spoken) : nil
             heldQuestion = nil
-            guard Self.interpretYesNo(spoken) == true else {
-                searchApproved = nil
+            searchApproved = nil
+            if answer == false {
                 let reply = tr("Okay, the limit stays as it is.", "알겠어요. 한도를 올리지 않았어요.")
                 transcript.append(TranscriptMessage(role: .system, text: "💰 \(reply)"))
                 answerHere(reply)
                 return
             }
-            raiseLimit()
-            text = held
-            if await handleReading(text) { return }
+            // Neither yes nor no: something new, for which the limit is asked about again
+            if answer == true {
+                raiseLimit()
+                text = held
+                if await handleReading(text) { return }
+            }
         }
         // Open approval or follow-up question? Then "yes"/"no" is the answer to it.
-        if let request = pendingPermission, let allow = Self.interpretYesNo(text) {
+        if let request = pendingPermission, let allow = YesNo.of(text) {
             await answerPermission(request, allow: allow)
             goIdle()
             return
         }
         // – not when a calendar entry was just read out (the "yes" is meant for that one), and not for a route while the
         // iPhone is locked (nothing could open; the card stays)
-        if let confirmation = phoneActions.confirmation, confirmation.options.count == 1, !phoneActions.calendar.hasPendingEntry,
-           confirmation.kind != .navigate || UIApplication.shared.applicationState == .active, let yes = Self.interpretYesNo(text) {
+        if let confirmation = phoneActions.confirmation, confirmation.awaitsAnswer, confirmation.options.count == 1, !phoneActions.calendar.hasPendingEntry,
+           confirmation.kind != .navigate || UIApplication.shared.applicationState == .active, let yes = YesNo.of(text) {
             if yes {
                 // A route is opened while the app listens on beside it; a call or message takes over
                 let goesOn = confirmation.kind == .navigate && config.listenBeside && config.autoListen
@@ -6856,14 +6937,27 @@ final class SessionViewModel: ObservableObject {
             return
         }
         // "종료" / "그만" on its own ends the conversation – it is not a question for Claude
-        if !stallAnswerPending, !isProcessing, Self.isEndCommand(text) {
+        if !stallAnswerPending, Self.isEndCommand(text) {
+            // A question on its way is dropped with it
+            let wasAnswering = isProcessing
+            dropTurn()
+            await waitForDroppedTurn()
+            guard !meeting.isActive else {
+                if wasAnswering {
+                    if !silentAnswer { sayInEar(tr("Okay, stopped.", "네, 멈췄어요.")) }
+                    goIdle()
+                } else {
+                    tellHowToEndMeeting()
+                }
+                return
+            }
             endConversation(.asked)
             return
         }
         // Answer to "응답이 없어요. 종료할까요?"
         if stallAnswerPending {
             stallAnswerPending = false
-            let wantsStop = Self.interpretYesNo(text) == true || Self.stallStopWords.contains { text.lowercased().contains($0) }
+            let wantsStop = YesNo.of(text) == true || Self.stallStopWords.contains { text.lowercased().contains($0) }
             if wantsStop {
                 await stopAfterStall()
             } else {
@@ -6873,15 +6967,11 @@ final class SessionViewModel: ObservableObject {
             return
         }
         // Cut in a moment ago: the old answer is being dropped – give it a moment
-        if isProcessing, directTask?.isCancelled == true {
-            var tries = 0
-            while isProcessing, tries < Self.cancelWaitTries {
-                try? await Task.sleep(nanoseconds: Self.quietWaitStep)
-                tries += 1
-            }
-        }
+        if directTask?.isCancelled == true { await waitForDroppedTurn() }
         guard !isProcessing else {
-            notice = tr("Claude is still answering – wait a moment", "Claude가 아직 답하는 중이에요 – 잠시만요")
+            let line = tr("I am still working on the question before. One moment.", "앞 질문에 답하는 중이에요. 잠시만 기다려 주세요.")
+            notice = line
+            if !silentAnswer { sayInEar(line) } // silence looked as if nothing had been heard
             goIdle()
             return
         }
@@ -6901,7 +6991,10 @@ final class SessionViewModel: ObservableObject {
         // This used to be "guard isConnected" – that completely blocked the no-PC (direct) route
         let currentRoute = route
         guard currentRoute != .none else {
-            errorMessage = tr("Not connected – pair with the PC or set up \"No PC\"", "연결되지 않았어요 – 설정에서 API 키를 확인하세요")
+            let line = tr("Not connected. Please check the API key in Settings.", "연결되지 않았어요. 설정에서 API 키를 확인해 주세요.")
+            errorMessage = line
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            answerHere(line)
             return
         }
         if currentRoute == .direct, holdBackForLimit(text) { return }
@@ -6918,6 +7011,7 @@ final class SessionViewModel: ObservableObject {
         // Pictures picked on the screen, or the latest one from the photo library when asked for by voice
         let uploads = attachedPhotos
         attachedPhotos = []
+        sentPhotos = uploads
         let fromLibrary = uploads.isEmpty && (PhotoLibrary.asksForLatest(text) || LatestPhoto.asksForLatest(text))
         let libraryPhoto = fromLibrary ? await PhotoLibrary.latest(screenshotsOnly: PhotoLibrary.asksForScreenshot(text)) : nil
         // Like Meta AI: photo only if the question needs one – otherwise the camera stays off
@@ -6957,7 +7051,9 @@ final class SessionViewModel: ObservableObject {
         } else if needsImage, image != nil, activeFrameSource == .rayBan, rayBanManager.lastCaptureWasFrame {
             pictureNote = "\n(The glasses delivered no photo, only a low-resolution video frame: small text may be unreadable - say so instead of guessing.)"
         } else if needsImage, image == nil {
-            pictureNote = "\n(No photo could be taken just now: the glasses may be folded, not connected, or busy with Meta AI. Say in one sentence that no photo was taken and to try again - never describe a scene.)"
+            let why = activeFrameSource == .iPhone ? "the iPhone's camera is not allowed for this app (iPhone settings, 민자, 카메라), in use, or the app is not in front"
+                : "the glasses may be folded, not connected, or busy with Meta AI"
+            pictureNote = "\n(No photo could be taken just now: \(why). Say in one sentence that no photo was taken and to try again - never describe a scene.)"
         }
 
         if currentRoute == .direct {
@@ -7000,6 +7096,9 @@ final class SessionViewModel: ObservableObject {
 
     /// Asked "어떤 걸 틀까요?" – the next sentence may be just the name
     private var playlistAskedAt: Date?
+    /// Asked "어느 지역 날씨를 볼까요?" – the next sentence may be just the place
+    private var weatherAsked: (question: WeatherQuestion, at: Date)?
+    private static let weatherAnswerTime: TimeInterval = 60
     private static let playlistAnswerTime: TimeInterval = 60
     /// What the app did by itself, for Claude's next answer ("두 번째 장소로 안내해 줘")
     private var freeTurns: [(at: Date, text: String)] = []
@@ -7013,6 +7112,7 @@ final class SessionViewModel: ObservableObject {
         guard usesKorean, !meeting.isActive, attachedPhotos.isEmpty, pendingPermission == nil, !phoneActions.calendar.hasPendingEntry else { return nil }
         let names = YouTubePlaylists.shared.names
         if let command = FreeCommand.of(text, playlists: names, saved: phoneActions.inbox.places, now: Date(), calendar: .current) { return command }
+        if let asked = weatherAsked, Date().timeIntervalSince(asked.at) < Self.weatherAnswerTime, let question = asked.question.answered(by: text) { return .weather(question) }
         guard let asked = playlistAskedAt, Date().timeIntervalSince(asked) < Self.playlistAnswerTime else { return nil }
         return FreeCommand.playlistAnswer(text, names: names)
     }
@@ -7020,6 +7120,7 @@ final class SessionViewModel: ObservableObject {
     /// false = the app could not do it alone, nothing was said or opened: Claude takes over
     private func perform(_ command: FreeCommand, spoken: String) async -> Bool {
         playlistAskedAt = nil
+        weatherAsked = nil
         let question = TranscriptMessage(role: .user, text: spoken)
         transcript.append(question)
         currentTranscription = ""
@@ -7123,7 +7224,9 @@ final class SessionViewModel: ObservableObject {
         let point: PlacePlanner.Point, area: String
         switch await places.spot(for: question.area) {
         case .found(let found, let name): (point, area) = (found, name)
-        case .unknown: return "어느 지역인지 알 수 없어요. 어느 지역 날씨를 볼까요?"
+        case .unknown:
+            weatherAsked = (question, Date())
+            return "어느 지역인지 알 수 없어요. 어느 지역 날씨를 볼까요?"
         case .notFound: return nil
         }
         guard let report = await weather.forecast(at: point) else {
@@ -7192,9 +7295,13 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// The summary as it is saved. Without one, or too long for KakaoTalk: Claude writes it
+    /// Meetings whose summary is being written right now
+    private var summarizing: Set<UUID> = []
+
     private func sendMeetingSummary(onlyToday: Bool) async -> String? {
         guard let record = meetingStore.records.first else { return "저장된 회의 기록이 아직 없어요." }
         guard !onlyToday || Calendar.current.isDateInToday(record.start) else { return "오늘 저장된 회의 기록은 없어요." }
+        guard !summarizing.contains(record.id) else { return "회의 요약을 아직 쓰고 있어요. 잠시 뒤 다시 말해 주세요." }
         guard let summary = record.summary, !summary.isEmpty else { return nil }
         let when = "\(CalendarSpeech.day(record.start, now: Date(), calendar: .current)) \(CalendarSpeech.clock(record.start, .current))"
         let date = record.start.formatted(.dateTime.year().month().day().locale(Locale(identifier: "ko_KR")))
@@ -7291,7 +7398,8 @@ final class SessionViewModel: ObservableObject {
 
     /// Fallback photo with the iPhone camera (only when the app is in the foreground – otherwise iOS blocks the camera)
     private func iPhoneFallbackPhoto() async -> Data? {
-        guard UIApplication.shared.applicationState == .active else { return nil }
+        // Asked for before the camera starts: behind iOS's question it would deliver a black picture
+        guard UIApplication.shared.applicationState == .active, await CameraManager.mayUse() else { return nil }
         let wasRunning = cameraManager.isRunning
         if !wasRunning {
             guard (try? cameraManager.start()) != nil else { return nil }
@@ -7305,6 +7413,8 @@ final class SessionViewModel: ObservableObject {
         if !wasRunning { cameraManager.stop() }
         return photo
     }
+
+    private var sentPhotos: [Data] = []
 
     /// No PC: directly to the Claude API; phone actions and photos run locally
     private func sendDirect(text: String, image: Data?, moreImages: [Data] = [], search: Bool) async {
@@ -7325,12 +7435,10 @@ final class SessionViewModel: ObservableObject {
             finishProcessing()
             // A budget warning is spoken right after the answer
             let alert = pendingCostAlert
-            pendingCostAlert = nil
             if silentAnswer {
-                // Typed during a meeting: the answer stays on the screen only
+                // Typed during a meeting: the answer stays on the screen only; a budget warning stands there already
                 silentAnswer = false
                 streamBuffer = ""
-                if let alert { transcript.append(TranscriptMessage(role: .system, text: "💰 \(alert)")) }
                 goIdle()
                 return
             }
@@ -7340,6 +7448,7 @@ final class SessionViewModel: ObservableObject {
                 streamSpeaking = false
                 return
             }
+            if !callWatch.inProgress || callPause != nil { pendingCostAlert = nil } // heard with this answer
             if callPause != nil {
                 // A call is ringing: the answer waits for it (see continueAfterCall)
                 let rest = [callPause?.rest ?? "", answer.streamed ? politeStream.next(streamBuffer) : answerText, alert ?? ""]
@@ -7374,16 +7483,30 @@ final class SessionViewModel: ObservableObject {
                 speak([answerText, alert].compactMap { $0 }.joined(separator: " "), audioPath: nil)
             }
         } catch {
-            pendingCostAlert = nil
-            silentAnswer = false
             // Cut in by the user: not an error
-            if !Task.isCancelled, !turnDropped { errorMessage = error.localizedDescription }
+            let failed = !Task.isCancelled && !turnDropped && !(error is CancellationError)
             finishProcessing()
+            stallAnswerPending = false
             streamBuffer = ""
-            if streamSpeaking {
-                streamSpeaking = false
-                speechManager.endStream()
+            let wasSpeaking = streamSpeaking
+            streamSpeaking = false
+            guard failed else {
+                silentAnswer = false
+                if wasSpeaking { speechManager.endStream() }
+                return
             }
+            let line = error.localizedDescription
+            errorMessage = line
+            // The pictures did not arrive: they are there again for the next try
+            if attachedPhotos.isEmpty, UIApplication.shared.applicationState == .active { attachedPhotos = sentPhotos }
+            if wasSpeaking {
+                speechManager.streamSay(line)
+                speechManager.endStream()
+            } else if callPause == nil {
+                transcript.append(TranscriptMessage(role: .system, text: "⚠️ \(line)"))
+                answerHere(line) // without the screen nobody would know why no answer comes
+            }
+            silentAnswer = false
         }
     }
 
@@ -7865,27 +7988,17 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
-    private static let yesWords = ["ja", "jawohl", "jo", "erlauben", "erlaube", "okay", "ok", "klar", "mach", "yes", "gerne", "anrufen", "senden", "los", "yeah", "yep", "sure", "allow", "approve", "go", "call", "send", "please", "sí", "si", "dale", "claro", "listo", "permitir", "permito", "aprobar", "llamar", "enviar", "manda", "mandá", "vale", "adelante", "bueno"]
-    private static let noWords = ["nein", "nö", "ne", "nicht", "ablehnen", "lehne", "stopp", "stop", "no", "abbrechen", "nope", "deny", "reject", "cancel", "never", "nop", "nunca", "cancelar", "cancela", "cancelá", "rechazar", "rechaza", "detente", "basta"]
-
-    /// Korean: whole words in `yesWords`/`noWords` style plus stems with endings (“보내줘”, “취소해”)
-    private static let koreanYesStems = ["네", "예", "응", "그래", "좋아", "맞아", "허용", "보내", "걸어", "시작", "부탁"]
-    private static let koreanNoStems = ["아니", "싫어", "취소", "안돼", "안 돼", "하지마", "하지 마", "그만", "거부", "됐어"]
-
-    /// Read "yes"/"no" from a spoken answer (nil = unclear)
-    static func interpretYesNo(_ text: String) -> Bool? {
-        let words = text.lowercased()
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-        let saysNo = words.contains { word in noWords.contains(word) || koreanNoStems.contains { word.hasPrefix($0) } }
-        let saysYes = words.contains { word in yesWords.contains(word) || koreanYesStems.contains { word.hasPrefix($0) } }
-        if saysNo { return false } // when in doubt, deny
-        return saysYes ? true : nil
-    }
-
     // MARK: - History
 
     func resetConversation() {
+        // An answer still on its way, or still being said, belongs to the old conversation
+        dropTurn()
+        if reading == nil, speechManager.isSpeaking { speechManager.stopSpeaking() }
+        heldQuestion = nil
+        (playlistAskedAt, weatherAsked, interpretAskedAt, calendarReadAt) = (nil, nil, nil, nil)
+        freeTurns = []
+        (cutInRest, lastAnswer) = ("", "")
+        _ = phoneActions.calendar.discard()
         transcript.removeAll()
         bridge.resetConversation()
         directClient.reset()

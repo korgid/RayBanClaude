@@ -51,6 +51,7 @@ enum SiriAnswer {
             return tr("Unlock the iPhone and tap the notification, and it starts at once.", "잠금을 풀고 알림을 한 번 누르면 바로 시작할게요.")
         case .sleep: return sleeping
         case .stopReading: return tr("No reading is running.", "진행 중인 독서가 없어요.")
+        case .stopWalk: return tr("No story is being told.", "들려드리고 있는 이야기가 없어요.")
         case .stopMeeting: return tr("No meeting is being listened to.", "진행 중인 회의듣기가 없어요.")
         case .endClaude: return tr("Say “end” to Claude itself.", "클로드 대화에 대고 종료라고 말하면 꺼져요.")
         }

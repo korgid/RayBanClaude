@@ -175,7 +175,7 @@ jobs:
       - name: Checks for power save, the locked iPhone and other apps' sound
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/LockAndRest.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/MeetingCommands.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/WeatherPlanner.swift RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/Rest/main.swift -o "$RUNNER_TEMP/rest-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/LockAndRest.swift RayBanClaude/Services/WalkStory.swift RayBanClaude/Services/WalkStories.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/MeetingCommands.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/WeatherPlanner.swift RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/Rest/main.swift -o "$RUNNER_TEMP/rest-checks"
           "$RUNNER_TEMP/rest-checks"
 
       - name: Checks for starting and ending a meeting or a live translation by voice
@@ -219,6 +219,12 @@ jobs:
         run: |
           xcrun swiftc -swift-version 5 RayBanClaude/Services/KakaoTalkPlanner.swift Checks/KakaoTalk/main.swift -o "$RUNNER_TEMP/kakaotalk-checks"
           "$RUNNER_TEMP/kakaotalk-checks"
+
+      - name: Checks for the stories of a walk
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/WalkStory.swift RayBanClaude/Services/WalkStories.swift Checks/WalkStory/main.swift -o "$RUNNER_TEMP/walk-checks"
+          "$RUNNER_TEMP/walk-checks"
 
       - name: Checks for the commands that cost nothing (understood without the API)
         working-directory: ios

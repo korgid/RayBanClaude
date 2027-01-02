@@ -571,6 +571,13 @@ final class SessionViewModel: ObservableObject {
                     soundTakenFromReading()
                     return
                 }
+                if walk != nil {
+                    dropTurn()
+                    callPause = nil
+                    state = restingState
+                    soundTakenFromWalk()
+                    return
+                }
                 releaseEverything() // also forgets the pause
                 return
             case .resume:
@@ -608,6 +615,8 @@ final class SessionViewModel: ObservableObject {
             listenWithChime()
         } else if reading != nil {
             restForReading()
+        } else if walk != nil {
+            restForWalk()
         } else {
             releaseEverything()
         }
@@ -836,6 +845,7 @@ final class SessionViewModel: ObservableObject {
         }
         wakeFromPowerSave() // otherwise the next change of a setting would switch the microphone off again
         soundHold.givenBack()
+        forgetWalk()
         forgetReading() // one of the two: a meeting needs the microphone all the time
         meeting.korean = korean
         meeting.interpretOnly = interpretOnly
@@ -1240,6 +1250,7 @@ final class SessionViewModel: ObservableObject {
     /// Stop everything that drains the battery; the app stays open but quiet
     private func enterPowerSave() {
         forgetReading()
+        forgetWalk()
         dropTurn()
         callPause = nil
         Chime.shared.stopWorkingBeep()
@@ -1317,6 +1328,10 @@ final class SessionViewModel: ObservableObject {
         NotificationCenter.default.publisher(for: .audioInterruptionBegan)
             .sink { [weak self] _ in
                 guard let self else { return }
+                if self.walk != nil, self.callPause == nil, !self.isProcessing, !self.speechManager.isSpeaking, !self.speechManager.isTakingCommand {
+                    self.soundTakenFromWalk()
+                    return
+                }
                 // The book itself, or the app's question about it: it goes on by itself as soon as the sound is free
                 if self.reading != nil, !self.meeting.isActive, self.callPause == nil, !self.isProcessing, !self.speechManager.isSpeaking,
                    self.awaitsReader || self.awaitsGoingOn || self.awaitsGuess || !self.speechManager.isTakingCommand {
@@ -1634,7 +1649,7 @@ final class SessionViewModel: ObservableObject {
     private func endConversation(_ reason: EndReason) {
         guard !isProcessing, !meeting.isActive, !speechManager.isSpeaking else { goIdle(); return }
         // The reading goes on: nothing is switched off that would have to be announced
-        if reading != nil { endQuietly(); return }
+        if reading != nil || walk != nil { endQuietly(); return }
         speechManager.stopListening()
         state = canTalk ? .idle : .disconnected
         let line = endLine(reason)
@@ -1701,6 +1716,7 @@ final class SessionViewModel: ObservableObject {
         phoneActions.beforeOpening = { [weak self] neighbour in
             self?.forgetSoundReturn()
             self?.pauseReading() // no pictures on the road or during a video
+            self?.forgetWalk()
             await self?.prepareListeningBeside(neighbour)
         }
         phoneActions.onOpenedLater = { [weak self] in self?.openedLater($0) }
@@ -1708,6 +1724,7 @@ final class SessionViewModel: ObservableObject {
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             let text = timer.isAlarm ? tr("Alarm: \(timer.label).", "알람: \(timer.label).") : tr("Your timer \(timer.label) has finished.", "\(timer.label) 타이머가 끝났어요.")
             self?.transcript.append(TranscriptMessage(role: .system, text: "⏱ \(text)"))
+            self?.cutWalk() // not both at once; the line is told again afterwards
             self?.speak(text, audioPath: nil)
         }
     }
@@ -1739,6 +1756,12 @@ final class SessionViewModel: ObservableObject {
             sayHeldInterpretations()
             return
         }
+        // Something else is over: the story goes on where it was
+        if walk != nil, !isProcessing {
+            // Another app plays just now: the story comes back when that is over (`watchWalk`)
+            if walkReturn == nil || !AVAudioSession.sharedInstance().isOtherAudioPlaying { restForWalk() }
+            return
+        }
         // "상시 듣기" (wake word) needs the glasses' microphone all the time; without it the app holds nothing
         let alwaysListening = canTalk && config.wakeWordEnabled && !config.powerSave
         // After a reading the music it stopped plays on; listening for the name again would hold the sound
@@ -1767,6 +1790,7 @@ final class SessionViewModel: ObservableObject {
     /// no glasses session. Music, touchpad and the Meta AI app then work as if this app were not there.
     /// - Parameter resumeOthers: false = whatever was playing before (the Claude app's conversation) is not asked to go on
     private func releaseEverything(resumeOthers: Bool = true) {
+        forgetWalk() // whoever gets the sound now keeps it
         forgetSoundReturn()
         pauseReading() // a route or the Claude app takes over; it goes on when this app is in front again
         callPause = nil
@@ -1821,7 +1845,7 @@ final class SessionViewModel: ObservableObject {
         switch phase {
         case .background:
             handoff?.leftScreen = true
-            if !config.listenWhenLocked, !meeting.isActive, !AudioSessionManager.shared.beside, reading == nil {
+            if !config.listenWhenLocked, !meeting.isActive, !AudioSessionManager.shared.beside, reading == nil, walk == nil {
                 speechManager.releaseMicrophone()
                 // End the glasses session cleanly before the app is suspended – otherwise the glasses can get stuck
                 rayBanManager.releaseCamera()
@@ -1912,6 +1936,9 @@ final class SessionViewModel: ObservableObject {
         case .sleep where !config.powerSave:
             togglePowerSave()
             return SiriAnswer.sleeping
+        case .stopWalk where walk != nil:
+            releaseEverything()
+            return tr("Story ended.", "이야기를 마쳤어요.")
         case .stopReading where reading != nil:
             let line = tr("Reading ended.", "독서를 마쳤어요.")
             forgetReading()
@@ -1953,7 +1980,7 @@ final class SessionViewModel: ObservableObject {
         bridge.disconnect()
         frameSourceStatus = .disconnected
         state = .disconnected
-        if !meeting.isActive, reading == nil { AudioSessionManager.shared.deactivate() }
+        if !meeting.isActive, reading == nil, walk == nil { AudioSessionManager.shared.deactivate() }
     }
 
     /// Links into the app: pairing (`raybanclaude://pair?…`) or callback from the Meta AI app.
@@ -2156,7 +2183,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Some function is running or about to go on
     private var usesSound: Bool {
-        reading != nil || meeting.isActive || isProcessing || callPause != nil || callWatch.inProgress || readsRecord || handoff != nil
+        reading != nil || walk != nil || meeting.isActive || isProcessing || callPause != nil || callWatch.inProgress || readsRecord || handoff != nil
             || state == .listening || state == .speaking || state == .thinking || stallAnswerPending
             || speechManager.isSpeaking || speechManager.isListening || speechManager.isTakingCommand || speechManager.isBriefSpeaking
             || rayBanManager.isRunning || AudioSessionManager.shared.beside
@@ -2200,7 +2227,7 @@ final class SessionViewModel: ObservableObject {
             updateGestures()
         }
         let resting = !isProcessing && !speechManager.isSpeaking && state != .listening
-            && !meeting.isActive && !config.powerSave && reading == nil // a reading keeps its sound, also when an alert rings
+            && !meeting.isActive && !config.powerSave && walk == nil && reading == nil // a reading keeps its sound, also when an alert rings
         guard config.wakeWordEnabled else { return } // "only when called" holds nothing anyway
         if playing {
             quietChecks = 0
@@ -2240,6 +2267,11 @@ final class SessionViewModel: ObservableObject {
 
     /// The app is about to use the microphone or the speaker: remember whether music has to come back afterwards
     private func takeAudio() {
+        if walk != nil {
+            cutWalk()
+            AudioSessionManager.shared.leaveQuiet()
+            return // music waits for the end of the story
+        }
         if reading != nil {
             // Called in the middle of an explanation: it stops, and the microphone comes back
             speechManager.dropBriefs()
@@ -2389,6 +2421,7 @@ final class SessionViewModel: ObservableObject {
             speak(reply, audioPath: nil)
             return
         }
+        forgetWalk()
         state = canTalk ? .idle : .disconnected
         if let line { await sayAndWait(line) } else { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
         // Called again in the meantime: the new command counts
@@ -3313,6 +3346,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func startReading() async {
+        forgetWalk()
         wakeFromPowerSave()
         speechManager.stopListening()
         readingText = ReadingText()
@@ -4583,6 +4617,7 @@ final class SessionViewModel: ObservableObject {
     func recordPlays(_ plays: Bool) {
         guard readsRecord != plays else { return }
         readsRecord = plays
+        if plays, walk != nil { forgetWalk() }
         // No book is open: an answer or a listening that is still running would fight with the record for the sound
         guard reading != nil || meeting.isActive else {
             if plays {
@@ -5754,6 +5789,7 @@ final class SessionViewModel: ObservableObject {
     private static let earsComeBack: TimeInterval = 600
 
     private func earsGone() {
+        walkWithoutEars()
         guard reading != nil, !readingHeld else { return }
         Task { [weak self] in
             // The glasses change between phone and music sound: then they are back in the same moment
@@ -5769,6 +5805,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func earsChanged() {
+        if walkStoodWithoutEars, walk?.isHeld == true, AudioSessionManager.shared.soundIsOnEars, !callWatch.inProgress { toggleWalk() }
         guard let since = stoppedWithoutEars, AudioSessionManager.shared.soundIsOnEars else { return }
         stoppedWithoutEars = nil
         guard readingHeld, Date().timeIntervalSince(since) < Self.earsComeBack, reading?.isPaused == false, !callWatch.inProgress, !isProcessing, !speechManager.isSpeaking else { return }
@@ -7006,6 +7043,7 @@ final class SessionViewModel: ObservableObject {
         calendarInTurn = false
         openedElsewhere = false
         answeringLocked = false
+        if handleWalk(spoken) { return }
         if await handleReading(spoken) { return }
         // Answer to "동구에게 물어볼까요?"
         let asked = offer.flatMap { $0.isOpen(at: Date()) && !meeting.isActive ? $0 : nil }
@@ -7340,6 +7378,308 @@ final class SessionViewModel: ObservableObject {
 
     private func noteFreeTurn(_ spoken: String, _ answer: String) {
         freeTurns = Array((freeTurns + [(Date(), "User: \(spoken)\nApp: \(answer)")]).suffix(Self.maxFreeTurns))
+    }
+
+    // MARK: - Stories for a walk (user, 2027-01-02: "2번이 좋네", "좋아")
+
+    @Published private(set) var walk: WalkTelling?
+    /// "몇 분 걸으실 거예요?" was asked – the next sentence may be just the number
+    private var walkAskedAt: Date?
+    private static let walkAnswerTime: TimeInterval = 60
+    /// Grows with everything that cuts a line off: it is told once more from its beginning
+    private var walkCuts = 0
+    private var walkReturn: SoundReturn?
+    private var walkReturnSince = Date.distantPast
+    private var walkHeldAt = Date.distantPast
+    private var walkStoodWithoutEars = false
+    private static let walkStep: UInt64 = 250_000_000
+    /// Stopped or without the sound for so long: nobody is waiting for the story any more, and music gets its turn
+    private static let walkPatience: TimeInterval = 600
+    /// Everything else is over, and nobody has brought the story back
+    private static let walkIdle: TimeInterval = 3
+    private static let shortestLine: TimeInterval = 0.3
+    private static let heardKey = "RayBanClaudeWalkStoriesHeard"
+    private var storiesHeard: [String] {
+        get { UserDefaults.standard.stringArray(forKey: Self.heardKey) ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: Self.heardKey) }
+    }
+
+    /// As in the sample the user chose: voice 1 tells, 7 and 9 are the men. A little slower than a notice
+    private static func walkPace(_ speaker: WalkStory.Speaker) -> ReadingPace {
+        var pace = ReadingPace(speed: .calmer, gap: .medium, voice: .woman)
+        switch speaker {
+        case .narrator: break
+        case .first: pace.speaker = 6
+        case .second: pace.speaker = 8
+        }
+        return pace
+    }
+
+    /// Done by the app itself: no cost, no network. true = it was for the stories
+    private func handleWalk(_ spoken: String) -> Bool {
+        let asked = walkAskedAt.map { Date().timeIntervalSince($0) < Self.walkAnswerTime } ?? false
+        walkAskedAt = nil
+        guard usesKorean, !meeting.isActive, !isProcessing, !stallAnswerPending, callPause == nil else { return false }
+        if asked, let answer = WalkWish.answer(spoken) {
+            switch answer {
+            case .no: answerFree(spoken, "네, 알겠어요.")
+            case .minutes(let minutes):
+                transcript.append(TranscriptMessage(role: .user, text: spoken))
+                startWalk(minutes: minutes)
+            }
+            return true
+        }
+        let ends = walk != nil && Self.isEndCommand(spoken)
+        guard let wish = ends ? .stop : WalkWish.of(spoken, tells: walk != nil) else { return false }
+        switch wish {
+        case .start(nil):
+            walkAskedAt = Date()
+            answerFree(spoken, "몇 분쯤 걸으실 거예요? 5분, 10분, 20분처럼 말해 주세요.")
+        case .start(let minutes?):
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            startWalk(minutes: minutes)
+        case .stop:
+            guard walk != nil else {
+                answerFree(spoken, "지금은 들려드리고 있는 이야기가 없어요.")
+                return true
+            }
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            endWalk()
+        case .hold, .goOn, .next, .again:
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            if wish == .next, walk?.canGoOn == false {
+                answerHere("이번 산책의 마지막 이야기예요. 이어서 들려드릴게요.")
+                return true
+            }
+            cutWalk()
+            if wish == .next { _ = walk?.next() }
+            if wish == .again { walk?.again() }
+            holdWalk(wish == .hold)
+            restForWalk()
+        }
+        return true
+    }
+
+    func startWalk(minutes: Int) {
+        guard !DemoMode.isActive else { return }
+        guard !meeting.isActive else {
+            notice = tr("End the meeting listening first", "회의듣기나 번역을 끝낸 뒤에 들을 수 있어요")
+            return
+        }
+        guard !callWatch.inProgress else {
+            notice = tr("Not during a phone call", "통화 중에는 들려드리지 않아요")
+            return
+        }
+        wakeFromPowerSave()
+        walkAskedAt = nil
+        dropTurn()
+        callPause = nil
+        if reading != nil { forgetReading() }
+        forgetWalk()
+        speechManager.stopListening()
+        speechManager.stopSpeaking()
+        speechManager.dropBriefs()
+        let telling = WalkTelling(minutes: minutes, stories: WalkStory.chosen(for: minutes, heard: storiesHeard))
+        walk = telling
+        speechManager.bookPace = Self.walkPace(.narrator)
+        speechManager.readsBook = true // one voice from beginning to end, and it stays in memory
+        transcript.append(TranscriptMessage(role: .assistant, text: "🚶 " + tr("Stories for a walk:", "산책 이야기를 들려드릴게요.") + "\n"
+                                            + telling.stories.map { "· \($0.title) (\($0.source))" }.joined(separator: "\n")))
+        restForWalk()
+        // Never cancelled: it ends by itself as soon as this walk is over
+        Task { [weak self] in
+            var idleSince: Date?
+            while let self, self.walk?.id == telling.id {
+                if self.walkMayGoOn {
+                    idleSince = nil
+                    await self.tellLine(telling.id)
+                } else {
+                    self.watchWalk(&idleSince)
+                    try? await Task.sleep(nanoseconds: Self.walkStep)
+                }
+            }
+        }
+    }
+
+    private var nobodyTalks: Bool {
+        !isProcessing && !speechManager.isSpeaking && !speechManager.isTakingCommand && state != .listening && !callWatch.inProgress && callPause == nil
+            && !readsRecord && handoff == nil && !stallAnswerPending
+    }
+
+    private var walkMayGoOn: Bool { walk?.isHeld == false && walkReturn == nil && nobodyTalks && AudioSessionManager.shared.quiet }
+
+    private func tellLine(_ id: UUID) async {
+        guard let now = walk?.step else {
+            // Told to the end: the music that was playing before goes on
+            forgetWalk()
+            releaseEverything()
+            return
+        }
+        AudioSessionManager.shared.keepQuiet()
+        // Without the sound a line would be over at once, and the whole story with it
+        guard AudioSessionManager.shared.holdsSound else {
+            soundTakenFromWalk()
+            walkReturn?.failed(at: Date())
+            return
+        }
+        let (cuts, began) = (walkCuts, Date())
+        walk?.soon.forEach { speechManager.prepareToSay($0.line.text, pace: Self.walkPace($0.line.speaker)) }
+        speechManager.briefWasLost = false
+        await sayAndWait(now.line.text, patient: true, pace: Self.walkPace(now.line.speaker))
+        guard walk?.id == id, cuts == walkCuts else { return }
+        if speechManager.briefWasLost || Date().timeIntervalSince(began) < Self.shortestLine {
+            soundTakenFromWalk()
+            return
+        }
+        await pauseReading(now.line.rest)
+        guard walk?.id == id, cuts == walkCuts else { return }
+        if let story = walk?.advance() { storiesHeard = WalkStory.heard(story.id, in: storiesHeard) }
+        showWalkOnLockScreen()
+    }
+
+    /// Nothing is being told: may it go on, or is it over?
+    private func watchWalk(_ idleSince: inout Date?) {
+        let now = Date()
+        if walk?.isHeld == true {
+            AudioSessionManager.shared.keepQuiet()
+            if nobodyTalks, now.timeIntervalSince(walkHeldAt) > Self.walkPatience { leaveWalk() }
+            if walkReturn == nil { return }
+        }
+        if walkReturn != nil {
+            guard now.timeIntervalSince(walkReturnSince) < Self.walkPatience else { return leaveWalk() }
+            let others = callWatch.inProgress || AVAudioSession.sharedInstance().isOtherAudioPlaying
+            guard walkReturn?.mayGoOn(at: now, othersPlay: others, isInFront: !others && UIApplication.shared.applicationState == .active) == true, !others else { return }
+            guard (try? AudioSessionManager.shared.configureForVoiceChat()) != nil else {
+                walkReturn?.failed(at: now)
+                return
+            }
+            restForWalk()
+            return
+        }
+        guard nobodyTalks else {
+            idleSince = nil
+            return
+        }
+        let since = idleSince ?? now
+        idleSince = since
+        if now.timeIntervalSince(since) >= Self.walkIdle {
+            idleSince = nil
+            restForWalk()
+        }
+    }
+
+    /// Nobody came back to it
+    private func leaveWalk() {
+        transcript.append(TranscriptMessage(role: .system, text: tr("🚶 The story had stopped for ten minutes, so I ended it.", "🚶 이야기가 10분 동안 멈춰 있어서 마쳤어요.")))
+        releaseEverything()
+    }
+
+    /// Only speaks: no microphone and no phone link, so the glasses stay free for Meta. Music waits
+    private func restForWalk() {
+        guard walk != nil, !callWatch.inProgress else { return }
+        callPause = nil
+        walkReturn = nil
+        soundWork.end()
+        let audio = AudioSessionManager.shared
+        Chime.shared.stopWorkingBeep()
+        speechManager.stopListening()
+        if !audio.quiet { speechManager.releaseMicrophone() }
+        audio.ownsButtons = true
+        audio.stopMusic()
+        audio.enterQuiet()
+        resumeMusicAfterTalk = false
+        musicYield = false
+        state = canTalk ? .idle : .disconnected
+        showWalkOnLockScreen()
+    }
+
+    private func cutWalk() {
+        guard walk != nil else { return }
+        walkCuts += 1
+        speechManager.dropBriefs()
+    }
+
+    /// A call, Siri or another app: it goes on by itself as soon as the sound is free
+    private func soundTakenFromWalk() {
+        guard walk != nil else { return }
+        cutWalk()
+        if walkReturn == nil {
+            walkReturn = SoundReturn(takenAt: Date())
+            walkReturnSince = Date()
+        }
+        soundWork.begin()
+    }
+
+    private func holdWalk(_ holds: Bool) {
+        walkStoodWithoutEars = false
+        guard walk != nil, walk?.isHeld != holds else { return }
+        cutWalk()
+        walk?.isHeld = holds
+        walkHeldAt = Date()
+        showWalkOnLockScreen()
+    }
+
+    /// The button on the screen, earphones, glasses and the lock screen
+    func toggleWalk() {
+        guard let walk else { return }
+        holdWalk(!walk.isHeld)
+        // Another sound had it, and the user wants it back now
+        if !walk.isHeld { return }
+        if nobodyTalks { restForWalk() }
+    }
+
+    func walkJump(_ jump: PagePlace.Jump) {
+        guard walk != nil else { return }
+        cutWalk()
+        switch jump {
+        case .previous, .previousNote: walk?.back()
+        case .next, .nextNote: _ = walk?.next()
+        }
+        holdWalk(false)
+        if nobodyTalks { restForWalk() }
+    }
+
+    /// Earphones pulled out: a story must not go on out loud
+    private func walkWithoutEars() {
+        guard walk?.isHeld == false else { return }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.earsSettle)
+            guard let self, self.walk?.isHeld == false, !self.callWatch.inProgress, AudioSessionManager.shared.soundIsOnIPhone else { return }
+            self.holdWalk(true)
+            self.walkStoodWithoutEars = true
+            self.transcript.append(TranscriptMessage(role: .system, text: tr("🎧 The earphones or glasses are gone, so the story waits.", "🎧 이어폰이나 안경 연결이 끊겨서 이야기를 멈췄어요. 다시 연결되면 이어서 들려드려요.")))
+        }
+    }
+
+    private func showWalkOnLockScreen() {
+        guard let walk else { return }
+        playerButtons.onToggle = { [weak self] in self?.toggleWalk() }
+        playerButtons.onJump = { [weak self] in self?.walkJump($0) }
+        playerButtons.show(.init(title: walk.story?.title ?? tr("Stories for a walk", "산책 이야기"), artist: tr("Minja · story for a walk", "민자 · 산책 이야기"),
+                                 plays: !walk.isHeld, rate: 1, canGoBack: true, canGoOn: walk.canGoOn))
+    }
+
+    /// Ends it without a word; whoever calls this lets go of the sound or goes on using it
+    private func forgetWalk() {
+        guard walk != nil else { return }
+        cutWalk()
+        walk = nil
+        walkReturn = nil
+        walkStoodWithoutEars = false
+        soundWork.end()
+        speechManager.readsBook = false
+        speechManager.bookPace = nil
+        playerButtons.end()
+        AudioSessionManager.shared.ownsButtons = false
+        AudioSessionManager.shared.leaveQuiet()
+    }
+
+    func endWalk() {
+        guard walk != nil else { return }
+        forgetWalk()
+        speechManager.stopListening()
+        transcript.append(TranscriptMessage(role: .system, text: tr("🚶 Story ended.", "🚶 이야기를 마쳤어요.")))
+        releaseEverything()
     }
 
     // MARK: Today's web: the Claude app first

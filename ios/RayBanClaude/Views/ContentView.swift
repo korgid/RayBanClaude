@@ -245,7 +245,7 @@ struct ContentView: View {
     /// The line says "눌러서 말하기" only when a tap does that
     private var canTapStatus: Bool {
         switch viewModel.state {
-        case .idle, .standby: return viewModel.hearing.canBeTapped && !viewModel.config.powerSave
+        case .idle, .standby: return viewModel.hearing.canBeTapped && (!viewModel.config.powerSave || viewModel.reading != nil)
         case .disconnected: return true
         default: return false
         }
@@ -272,7 +272,7 @@ struct ContentView: View {
 
     /// Whether the microphone is on is seen without reading
     private var stateSign: String? {
-        guard !viewModel.config.powerSave, !viewModel.musicYield else { return nil }
+        guard !viewModel.config.powerSave || viewModel.reading != nil, !viewModel.musicYield else { return nil }
         switch viewModel.state {
         case .idle, .standby, .listening: return viewModel.hearing.isOn ? "mic.fill" : "mic.slash.fill"
         default: return nil
@@ -280,7 +280,11 @@ struct ContentView: View {
     }
 
     private var stateText: String {
-        if viewModel.config.powerSave { return tr("Power save", "절전 중") }
+        if viewModel.config.powerSave {
+            // Beside a book the microphone may still be on (`restWithBook`): what it really does is said here, too
+            guard viewModel.reading != nil, viewModel.state == .idle || viewModel.state == .standby else { return tr("Power save", "절전 중") }
+            return viewModel.hearing.isOn ? tr("Power save · listening", "절전 중 · 듣고 있어요") : tr("Power save · tap to speak", "절전 중 · 눌러서 말하기")
+        }
         if viewModel.musicYield { return tr("Music – resting", "음악 재생 중 · 쉬는 중") }
         switch viewModel.state {
         case .idle, .standby:
@@ -719,6 +723,7 @@ struct ContentView: View {
                 Image(systemName: "book").foregroundStyle(Color.hudViolet)
                 Text(reading.isPaused
                      ? tr("Reading paused", "독서 잠시 멈춤")
+                     : viewModel.config.powerSave ? tr("Resting · say “explain”", "절전 중 · “설명해 줘”라고 하면 설명해요")
                      : viewModel.readingHeld ? tr("Stopped", "멈춰 있어요")
                      : viewModel.readingIsOver ? tr("Page read to the end", "이 쪽은 다 읽었어요")
                      : viewModel.config.readingMode != .explain

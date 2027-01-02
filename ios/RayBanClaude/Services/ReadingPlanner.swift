@@ -646,6 +646,12 @@ enum ReadingPlanner {
         return now.isEmpty ? read.filter { $0.note?.isExplanation == true } : now
     }
 
+    /// Every explanation of the open pages, in the order of the book: the user has read them without the voice
+    static func allNotes(read: [ReadingPiece], unread: [ReadingPiece]) -> [ReadingPiece] {
+        let new = unread.filter { $0.note?.isExplanation == true }
+        return new.isEmpty ? read.filter { $0.note?.isExplanation == true } : new
+    }
+
     /// One of the reading's own commands, said into the reading
     static func isCommand(_ text: String) -> Bool { isExactCommand(text) || ReadingWish.of(text) != nil }
 

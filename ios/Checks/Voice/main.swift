@@ -254,11 +254,11 @@ if arguments.count >= 4 {
     check(engine.speak("会議を始めます", speed: 1) == nil, "another language is left to the iPhone's voice")
     check(engine.speak("🙂", speed: 1) == nil, "nothing sayable gives no sound")
 
-    func tempo(_ text: String, _ speed: Float, voice: Int32 = NaturalVoiceEngine.voice) -> Double {
-        guard let sound = engine.speak(text, speed: speed, rest: 0.28, voice: voice) else { return 0 }
+    func tempo(_ text: String, _ speed: Float, rest: TimeInterval? = 0.28, voice: Int32 = NaturalVoiceEngine.voice) -> Double {
+        guard let sound = engine.speak(text, speed: speed, rest: rest, voice: voice) else { return 0 }
         let step = sound.rate / 50
         let voiced = stride(from: 0, to: sound.samples.count - step, by: step).filter { NaturalVoiceEngine.loudness(Array(sound.samples[$0..<($0 + step)])) > 0.01 }.count
-        return Double(KoreanReading.spoken(text).unicodeScalars.filter { (0xAC00...0xD7A3).contains($0.value) }.count) * 50 / Double(max(voiced, 1))
+        return Double(NaturalVoiceEngine.syllables(in: KoreanReading.spoken(text))) * 50 / Double(max(voiced, 1))
     }
     for speed: Float in [0.5, 0.7, 1.5, 2] {
         let slow = "그리고 대신은 군주를 속일 수 없다는 점을 알기 때문에 처신을 잘하려고 노력해요."
@@ -279,6 +279,15 @@ if arguments.count >= 4 {
         let tempos = ["째는 무용지물입니다.", "그는 왔다.", "제22장 군주의 측근 신하들", "그리고 대신은 자신이 군주를 속일 수 없다는 점을 알기 때문에 처신을 잘하려고 노력하게 됩니다."].map { tempo($0, speed) / Double(speed) }
         // Four syllables last 0.7 s: a tenth of a second more or less at the edges is 15 %. Unstretched they had 10.6 at 70 %
         check(tempos.enumerated().allSatisfy { ($0.offset == 1 ? 5.5...8.7 : 5.8...7.3).contains($0.element) }, "every sentence of a book at the same tempo, slowly, too: \(tempos.map { String(format: "%.1f", $0) })")
+    }
+
+    do {
+        // Notices and answers, which have no pace of a book (user, 2027-01-02: "독서를 마칠게요의 말이 갑자기 빨라져")
+        for voice: Int32 in [0, 6] {
+            let lines = ["독서를 마칠게요.", "촬영할게요.", "글을 읽고 있어요.", "오른쪽을 읽을까요?", "내일 대구는 오전에 흐리고 오후부터 비가 조금 와요.", "Claude 앱을 열게요."]
+            let tempos = lines.map { tempo($0, 1, rest: nil, voice: voice) }
+            check(tempos.allSatisfy { (5.5...7.5).contains($0) }, "notices and answers at one tempo, voice \(voice + 1): \(tempos.map { String(format: "%.1f", $0) })")
+        }
     }
 
     print("4b. Somebody begins to speak into a reading")

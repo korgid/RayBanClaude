@@ -41,6 +41,14 @@ free(.route(.registered(.work), travel: nil, navigator: nil),
      "회사로 안내해 줘.", "회사로 가자", "회사까지 길 안내해 주세요", "사무실로 안내해줘", "회사 길 안내", "우리 회사로 가자", "회사 가는 길 안내해 줘", "빨리 회사로 가 줘")
 free(.route(.registered(.work), travel: "walk", navigator: nil), "회사까지 걸어서 가는 길 안내해 줘", "걸어서 회사까지 길 안내해 줘", "도보로 회사 안내해 줘")
 free(.route(.registered(.home), travel: "transit", navigator: nil), "버스로 집까지 길 안내해 줘", "집까지 대중교통 길 안내")
+free(.clock, "지금 몇 시야", "몇 시예요?", "시간 알려 줘")
+free(.date, "오늘 며칠이야", "오늘 무슨 요일이야?", "오늘 날짜 알려 줘")
+free(.thanks, "고마워", "정말 고마워요", "수고했어")
+free(.goodNight, "잘 자")
+free(.costs, "이번 달 요금")
+free(.route(.registered(.home), travel: nil, navigator: "kakaonavi"), "카카오내비로 집")
+free(.route(.registered(.home), travel: nil, navigator: nil), "집으로 가는 길", "집 가는 길")
+free(.route(.named("대구역"), travel: nil, navigator: nil), "대구역 가는 길")
 free(.route(.registered(.home), travel: "car", navigator: nil), "차로 집까지 안내해 줘")
 free(.route(.registered(.work), travel: nil, navigator: "kakaomap"), "카카오맵으로 회사 안내해 줘", "회사까지 카카오 맵으로 길 안내해 줘")
 free(.route(.registered(.work), travel: nil, navigator: "kakaonavi"), "카카오내비로 회사 안내해 줘", "네비로 회사까지 안내해 줘")
@@ -53,6 +61,7 @@ free(.route(.named("테헤란로"), travel: nil, navigator: nil), "테헤란로 
 free(.route(.named("세종대로"), travel: nil, navigator: nil), "세종대로로 안내해 줘", "세종대로까지 길 안내해 줘")
 free(.route(.nextEntry, travel: nil, navigator: nil), "다음 일정 장소로 안내해 줘.", "다음 일정으로 가자", "다음 일정 주소로 길 안내해 줘", "다음 일정 장소까지 길 안내")
 // Never guessed
+claude("집에 가는 길", "돌아가는 길", "올라가는 길", "내가 가는 길", "성공으로 가는 길", "고마운데 다시 해 줘", "몇 시에 시작해", "오늘 며칠 남았어")
 claude("자전거 타고 서울역까지 안내해 줘", "서울역에서 대구역까지 길 안내해 줘")
 claude("거기로 안내해 줘", "여기로 가자", "두 번째로 안내해 줘", "아까 그 식당으로 가자", "그 병원으로 안내해 줘", "근처 주유소로 안내해 줘", "주유소로 가자", "편의점까지 길 안내해 줘", "가까운 약국 가는 길 알려 줘",
        "3시 회의 주소로 가자", "3시까지 회사로 가자", "내일 회사로 안내해 줘", "엄마 집으로 가자", "친구 집까지 안내해 줘", "거래처 회사로 안내해 줘", "집 앞 편의점으로 안내해 줘", "집 말고 회사로 가자",

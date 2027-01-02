@@ -803,7 +803,10 @@ _ = cut.take("N|118|119\nT|\(first)\nT|미움을") + cut.finish(whole: false)
 check(cut.isBroken && cut.outcome == .pages && cut.openEnd == nil, "the network broke off in the middle of the page")
 check(ReadingTrouble.named(in: "UNREADABLE|DARK") == .dark && ReadingTrouble.named(in: "UNREADABLE") == nil && ReadingTrouble.named(in: "T|글") == nil, "why nothing could be read")
 check(ReadingTrouble.allCases.allSatisfy { $0.korean.contains("다시 찍어야 해요") && $0.korean.hasSuffix("요.") && !$0.korean.contains("가까이") }, "said before another picture is taken, never closer")
-for text in ["이어서 읽어 줘", "어제 읽던 책 이어서 읽어 줘", "독서 이어서 해 줘", "읽던 데부터 이어서 읽어 줘", "계속 읽어 줘"] { check(ReadingPlanner.asksToResume(text), text) }
+for text in ["책 읽을래", "책 읽고 싶어", "책 읽자", "독서 모드"] { check(ReadingPlanner.asksToStart(text), "starts: \(text)") }
+for text in ["책 읽고 싶은데 뭐가 좋아", "책 읽을 시간이 없어", "독서 모드가 뭐야"] { check(!ReadingPlanner.asksToStart(text), "no start: \(text)") }
+for text in ["오늘 독서 끝", "오늘은 독서 그만할래", "책 다 읽었다"] { check(ReadingPlanner.asksToStop(text), "ends: \(text)") }
+for text in ["이어서 읽어 줘", "어제 읽던 책 이어서 읽어 줘", "독서 이어서 해 줘", "읽던 데부터 이어서 읽어 줘", "계속 읽어 줘", "어제 읽은 책 이어서 읽어 줘"] { check(ReadingPlanner.asksToResume(text), text) }
 for text in ["독서시작", "책 읽어 줘", "이어서 말해 줘", "계속"] { check(!ReadingPlanner.asksToResume(text), "not: \(text)") }
 check(ReadingPlanner.readsAgain("응") == true && ReadingPlanner.readsAgain("다시 읽어 줘") == true && ReadingPlanner.readsAgain("아니") == false && ReadingPlanner.readsAgain("넘겼어요") == false && ReadingPlanner.readsAgain("군주가 뭐야") == nil, "again or the next page")
 var trip = ReadingSession(startedAt: start)

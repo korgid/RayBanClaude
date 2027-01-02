@@ -202,5 +202,8 @@ for text in ["보이스피싱이 뭐야?", "토요일이거나 일요일에 갈�
 }
 for text in ["내가 보는 장면 알려 줘", "지금 보이는 거 설명해 줘", "이거 찍어 줘", "이거 읽어 줘", "이 꽃 이름이 뭐야", "저 건물 뭐야", "앞에 있는 거 뭐야", "여기 뭐라고 적혀 있어", "이 이야기 읽어 줘", "이 표시 읽어 줘", "이거 사진 찍어 줘", "이 회의록 서류 읽어 줘", "이거 기록 읽어 줘"] { check(VisionIntent.needsImage(text), "still a photo: \(text)") }
 
+for text in ["날씨 알아봐 줘", "대구 맛집 찾아봐 줘", "물어봐 줘", "문자 읽어 줘", "지도 보여 줘", "피곤해 보여", "영화 보는 중이야", "사진관 위치", "화면 밝기 어떻게 줄여", "책 읽어야 하는데", "이거 하나만 더 물어볼게", "이 말 뭐야", "이 노래 뭐야", "역 앞에 뭐 있어"] { check(!VisionIntent.needsImage(text), "about something else: \(text)") }
+for text in ["이 버튼 뭐야", "저 새 뭐야", "이 약 먹어도 돼", "이 기계 어떻게 써", "뭐라고 적혀 있어", "앞에 뭐 있어", "무슨 색이야", "이 기사 읽어 줘", "이것 좀 봐 줘", "옷 좀 봐 줘", "글씨 좀 읽어 줘"] { check(VisionIntent.needsImage(text), "one points at it: \(text)") }
+
 print(failures == 0 ? "ALL CALENDAR CHECKS PASSED" : "\(failures) CALENDAR CHECK(S) FAILED")
 exit(failures == 0 ? 0 : 1)

@@ -280,6 +280,13 @@ check(ReadingWish.explainDelay.command(value: "삼십") == nil && ReadingWish.ex
 
 // The reader gets better (`ReadingGrowth.swift`)
 do {
+    for text in ["뭐라고?", "다시 말해 줘", "못 들었어", "질문이 뭐였지", "한 번 더", "질문 다시 말해 줘"] { check(AnswerPause.of(text) == .again, "said once more: " + text) }
+    for text in ["잠깐만", "음", "음 글쎄", "생각 중이야", "조금만 기다려 줘", "네", "어디 보자", "생각 좀 해 볼게"] { check(AnswerPause.of(text) == .thinking, "still thinking: " + text) }
+    for text in ["몰라", "끝", "전쟁 이야기", "음 전쟁 이야기", "글쎄 잘 모르겠어", "다시 일어선 로마", "그만", "네가 설명해 줘", "생각이 안 나"] { check(AnswerPause.of(text) == nil, "an answer: " + text) }
+    for text in ["묻지 마", "그만 물어봐", "이제 안 물어봐도 돼", "끝날 때 묻지 마"] { check(ReadingGrowth.isRefused(here: text), "not any more: " + text) }
+    for text in ["누구도 묻지 않았다는 것", "백성에게 물어봐야 한다는 말"] { check(!ReadingGrowth.isRefused(here: text), "an answer: " + text) }
+    check(ReadingGuess.heard("기억이 안 나") == .explain && ReadingGuess.knewNothing("기억이 안 나") && !ReadingGuess.knewNothing("넘어가") && !ReadingGuess.knewNothing("그냥 설명해 줘"), "passing is not failing")
+    check(ReadingGuess.heard("멈춰") == .command && ClosingRecall.isOver("멈춰") && ClosingRecall.isOver("마이크 꺼 줘"), "a stop is no thought")
     for text in ["나 얼마나 늘었어?", "독서 실력 얼마나 늘었는지 알려 줘", "내 성장 보여 줘", "문해력이 얼마나 늘었어요", "민자야 내 독서 성장 기록 알려 줘"] {
         check(GrowthLog.asks(text) && ReadingPlanner.isExactCommand(text), "how much: " + text)
     }

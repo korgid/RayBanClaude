@@ -384,11 +384,18 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - "회의 요약 읽어 줘" is free (`readMeetingSummary`). Rain that falls at this moment is told as such (`WeatherSpeech.rainSentence`). A newer route clears the card of the older one.
 - Known, left to the paid way: weather of a time of day, "오늘 회의 있어".
 
+## Fourth bug hunt (branch `claude/bug-hunt-4`, 2027-01-02, user: "수정된 최신 파일 주라"; not in 202701021558)
+- 41 bugs that were there before (116, 111, 40, 41) and 8 in "The reader gets better"; the list for the user is a document of the project. Found by putting about 600 likely sentences and figures through the pure-logic files and by reading the new function; none seen on the iPhone.
+- **Camera (`VisionIntent`)**: "알아봐 줘" counted as "봐 줘"; "문자 읽어 줘", "피곤해 보여" switched it on, "이 버튼 뭐야", "뭐라고 적혀 있어" did not. Cases in `ios/Checks/Calendar`.
+- **Questions to the reader**: `AnswerPause` ("뭐라고?" = the question again, "음, 잠깐만" = more time) through `hearThought`; use it for every new question. "묻지 마" belongs to the question that was just asked (`refuseGrowth`).
+- **Free now**: time, date, thanks, good night (`FreeCommand`). "집으로 가는 길" only for home, work and clear places.
+- Figures in books: `KoreanReading.largeUnits` ("5만㎡"), 5·18, 386세대, 19C and others; cases in `ios/Checks/Voice`.
+
 ## Stories for a walk: taken out again (branch `claude/walk-out`, 2027-01-02)
 - Only install file 202701021558 has "산책 이야기 들려줘". The user likes the stories but sees no need for them in the app; no other function for walks either.
 - Everything is kept in `claude/walk-story` (62b81f7: 11 stories with their sources, the telling, its checks, the corrections of the third bug hunt). To bring it back, revert the commit that took it out.
 
-## The reader gets better (branch `claude/growth`, 2027-01-02, user: "독서하는 사람이 발전할 수 있는 방법을 찾아야 해 … 우리앱의 모토야"; in no install file yet)
+## The reader gets better (branch `claude/growth`, 2027-01-02, user: "독서하는 사람이 발전할 수 있는 방법을 찾아야 해 … 우리앱의 모토야"; not in 202701021558)
 - **The motto of the whole app (user):** whoever uses a function gets better at it. Judge every new function by that. Reading comes first, the others follow one by one.
 - **Why like this:** recalling beats reading again (Adesope 2017, g 0.51; free recall 0.62), explaining it oneself beats being given the explanation (Bisra 2018, g 0.35, only 6 effects). Help on demand at any time can weaken what one can do without it (Bastani 2025), and help that is not needed any more does nothing for the experienced. Gains on other texts are small (about 0.2): never promise more. No trial exists with an app like this one.
 - **`ReadingGrowth`** (Settings → 독서 → 생각하며 읽기 → 읽는 힘 키우기), on by default as `light`: one question at the start of a reading about an earlier one (`RecallList`: 1, 3, 7, 30 days; from the second time the word has to be used in an own sentence; nothing came to mind = again the next day, once), and at the end the book is closed and the reader says what has stayed (`ClosingRecall`, after at least 3 minutes and 200 letters). `deep`: also one question a page before the explanation. It replaces the switch `readingRecalls`.
@@ -397,7 +404,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - **"나 얼마나 늘었어?"** (`GrowthLog`, iPhone only): figures as they are. Then and now only from 20 answers of the same kind on.
 - What the reader said stands in the note (설명 file) first. `ReadingArchive.text` = everything read in this reading.
 - Cost (estimate): 0.5 to 1 cent an answer, the last one up to 3 after a long reading.
-- Checks: `ios/Checks/Talk`, `ios/Checks/Reading`. Compiled on a Mac, all checks passed (run 53264908311). Not tested on the iPhone. To be merged into `claude/reading-aide` for the next install file.
+- Checks: `ios/Checks/Talk`, `ios/Checks/Reading`. Compiled on a Mac, all checks passed (run 53264908311). Not tested on the iPhone. Merged into `claude/reading-aide` with the fourth bug hunt.
 
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.

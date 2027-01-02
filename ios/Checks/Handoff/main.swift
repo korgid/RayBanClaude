@@ -19,6 +19,8 @@ for no in ["", "대화 시작", "대화하자.", "대화할래", "오늘 날씨 
     check(!TalkHandoff.asksToTalk(no), "no: \(no)")
 }
 
+for text in ["동구한테 물어봐", "동구에게 물어봐 줘"] { check(TalkHandoff.asksToTalk(text), "yes: \(text)") }
+for text in ["동구한테 날씨 물어봐 줘", "엄마한테 물어봐"] { check(!TalkHandoff.asksToTalk(text), "no: \(text)") }
 check(TalkHandoff.asksToTalk("듣기 시작"), "yes: the shortcut's own name")
 check(!TalkHandoff.asksToTalk("안경으로 듣기 시작"), "no: 안경으로 듣기 시작")
 check(TalkHandoff.currentName(stored: nil) == "동구", "fresh install: the user's shortcut")

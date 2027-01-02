@@ -1566,7 +1566,8 @@ final class SessionViewModel: ObservableObject {
 
     /// Words that end the conversation by voice ("종료", "그만") – compared without spaces and punctuation
     private static let endWords: Set<String> = ["종료", "종료해", "종료해줘", "종료할게", "대화종료", "끝", "끝내", "끝내줘",
-                                                "그만", "그만해", "그만해줘", "꺼줘", "이제됐어", "stop", "quit", "goodbye", "bye"]
+                                                "그만", "그만해", "그만해줘", "꺼줘", "이제됐어", "대화끝", "대화끝내", "대화끝내줘", "대화그만", "대화종료해", "대화종료해줘",
+                                                "끝내자", "종료하자", "그만하자", "그만할게", "그만할래", "이제그만", "여기까지", "여기까지할게", "끌게", "끄자", "stop", "quit", "goodbye", "bye"]
     private static let noticeStep: UInt64 = 150_000_000
     private static let bookStep: UInt64 = 20_000_000
     /// A notice is waited for at most this often (× 150 ms)
@@ -3630,17 +3631,17 @@ final class SessionViewModel: ObservableObject {
         await askAloud(line, pace: config.readingNoticePace)
         var parts: [String] = []
         hearing: while parts.count < ClosingRecall.mostParts {
-            switch await hearAnswer(wait: parts.isEmpty ? ClosingRecall.firstWait : ClosingRecall.moreWait, isShort: ClosingRecall.isOver, goesOn: goesOn) {
+            switch await hearThought(parts.isEmpty ? line : "더 떠오르는 것이 있으면 말해 주세요.", pace: config.readingNoticePace, wait: parts.isEmpty ? ClosingRecall.firstWait : ClosingRecall.moreWait, isShort: ClosingRecall.isOver, goesOn: goesOn) {
             case .gone: return stopped()
             case .silent: break hearing
             case .said(let heard):
-                transcript.append(TranscriptMessage(role: .user, text: heard))
                 let words = CallNames.current.withoutOwn(heard)
-                if ClosingRecall.isOver(words) { break hearing }
-                if ReadingGrowth.isRefused(by: words) {
-                    config.readingGrowth = .off
+                if ReadingGrowth.isRefused(here: words) {
+                    refuseGrowth(heard: heard)
                     return .over
                 }
+                transcript.append(TranscriptMessage(role: .user, text: heard))
+                if ClosingRecall.isOver(words) { break hearing }
                 // "계속 읽어 줘": not the end after all
                 if parts.isEmpty, ReadingPlanner.isExactCommand(words) {
                     handOver(.command(words), heard: heard)
@@ -5088,7 +5089,7 @@ final class SessionViewModel: ObservableObject {
         transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(shown)"))
         await askAloud(line, pace: config.readingNotePace.said(by: config.voiceNotice))
         let text: String
-        switch await hearAnswer(wait: ReadingGuess.wait, isShort: { ReadingGuess.heard($0) == .explain }, goesOn: goesOn) {
+        switch await hearThought(line, pace: config.readingNotePace.said(by: config.voiceNotice), wait: ReadingGuess.wait, isShort: { ReadingGuess.heard($0) == .explain }, goesOn: goesOn) {
         case .gone: return false
         case .silent: return true
         case .said(let heard): text = heard
@@ -5096,10 +5097,14 @@ final class SessionViewModel: ObservableObject {
         let words = CallNames.current.withoutOwn(text)
         switch ReadingGuess.heard(words) {
         case .explain:
-            discussed = .open
+            discussed = ReadingGuess.knewNothing(words) ? .open : nil
             transcript.append(TranscriptMessage(role: .user, text: text))
             return true
         case .command:
+            if asksRecall, ReadingGrowth.isRefused(here: words) {
+                refuseGrowth(heard: text)
+                return true
+            }
             handOver(.command(words), heard: text)
             return false
         case .guess(let guess):
@@ -5169,6 +5174,25 @@ final class SessionViewModel: ObservableObject {
         restForReading()
         defer { guessHeard = nil }
         return guessHeard.map { .said($0) } ?? .silent
+    }
+
+    /// "뭐라고?" has the question said once more, "음, 잠깐만" gives more time: neither is the answer
+    private func hearThought(_ line: String, pace: ReadingPace, wait: TimeInterval, isShort: @escaping (String) -> Bool, goesOn: () -> Bool) async -> Answer {
+        for _ in 0..<AnswerPause.most {
+            let answer = await hearAnswer(wait: wait, isShort: isShort, goesOn: goesOn)
+            guard case .said(let heard) = answer, let pause = AnswerPause.of(CallNames.current.withoutOwn(heard)) else { return answer }
+            if pause == .again { await askAloud(line, pace: pace) }
+        }
+        return goesOn() ? .silent : .gone
+    }
+
+    /// The question at the start is being asked
+    private var asksRecall = false
+    /// "묻지 마" as the answer to one of the two questions
+    private func refuseGrowth(heard: String) {
+        config.readingGrowth = .off
+        transcript.append(TranscriptMessage(role: .user, text: heard))
+        transcript.append(TranscriptMessage(role: .system, text: tr("📖 I no longer ask at the start and the end.", "📖 이제 시작할 때와 끝날 때 묻지 않을게요. 설정의 독서에서 다시 켤 수 있어요.")))
     }
 
     // MARK: Copying, the author, and some days later (user, 2027-01-01: "더 창의적인 방법 있으면 더 추가해"; `ReadingPractice.swift`)
@@ -5307,7 +5331,7 @@ final class SessionViewModel: ObservableObject {
             if first.isEmpty { await askAuthorLine("저자의 입장에서 상상해서 답할게요. 무엇이 궁금하세요?", pace: notice) } else { await sayPractice("저자의 입장에서 상상한 답이에요.", pace: notice) }
             while talked.count < AuthorTalk.most {
                 if question.isEmpty {
-                    switch await hearAnswer(wait: talked.isEmpty ? AuthorTalk.firstWait : AuthorTalk.wait, isShort: AuthorTalk.ends, goesOn: goesOn) {
+                    switch await hearThought(talked.last?.answer ?? "저자에게 무엇이 궁금하세요?", pace: talked.isEmpty ? notice : config.readingAnswerPace, wait: talked.isEmpty ? AuthorTalk.firstWait : AuthorTalk.wait, isShort: AuthorTalk.ends, goesOn: goesOn) {
                     case .gone: return
                     case .silent: return await sayPractice("저자와의 이야기는 여기까지 할게요.", pace: notice)
                     case .said(let heard):
@@ -5343,9 +5367,11 @@ final class SessionViewModel: ObservableObject {
 
     /// At the start of a reading: one thing of an earlier one
     private func askRecall(_ item: RecallList.Item, for id: UUID) async {
+        asksRecall = true
+        defer { asksRecall = false }
         await practise { goesOn in
             let line = RecallList.question(item, at: Date())
-            guard await discuss(line, shown: line, system: RecallList.instructions, goesOn: goesOn, request: { RecallList.request($0, item: item) }), goesOn() else { return }
+            guard await discuss(line, shown: line, system: RecallList.instructions, goesOn: goesOn, request: { RecallList.request($0, item: item) }), goesOn(), config.readingGrowth != .off else { return }
             if let discussed { GrowthLog.stored.add(.recall, discussed, at: Date()) }
             recalls.wasAsked(item, at: Date(), lost: discussed == .open)
             await sayPractice("그때 설명은 이랬어요. \(item.explanation)", pace: config.readingNotePace)
@@ -7527,6 +7553,12 @@ final class SessionViewModel: ObservableObject {
             return phoneActions.inbox.place(ref: id).map(InboxPlanner.tellAddress)
         case .weather(let question):
             return await tellWeather(question)
+        case .clock:
+            let time = CalendarSpeech.clock(Date(), .current)
+            return "지금은 \(time)\(time.hasSuffix("분") ? "이에요" : "예요")."
+        case .date: return "오늘은 \(Date().formatted(.dateTime.month().day().weekday(.wide).locale(Locale(identifier: "ko_KR"))))이에요."
+        case .thanks: return "도움이 됐다니 기뻐요."
+        case .goodNight: return "네, 편안한 밤 보내세요."
         case .costs:
             return costTracker.summary(korean: true, budgetUSD: config.monthlyBudgetUSD)
         }

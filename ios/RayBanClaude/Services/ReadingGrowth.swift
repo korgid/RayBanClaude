@@ -31,6 +31,27 @@ enum ReadingGrowth: Int, Codable, CaseIterable, Identifiable {
     static func isRefused(by text: String) -> Bool {
         ReadingPlanner.compact(text).range(of: "^(민자야)?(이제|앞으로|그냥)*(독서|책)?(가|를)?(끝날|끝낼|마칠|끝내기|마치기|시작할)(때|전에)?(는|마다)?(이런거|이런질문|질문|아무것도)?(은|는|을|를)?(묻지|물어보지|질문하지|하지)(는)?(마|말아|말아줘|마세요|말아주세요|말자)(요)?$", options: .regularExpression) != nil
     }
+
+    /// Said to the very question at the start or the end: "묻지 마" means this one, not the one before an explanation
+    static func isRefused(here text: String) -> Bool { isRefused(by: text) || ReadingGuess.wanted(by: text) == false }
+}
+
+/// Said to a question of the app, but no answer yet
+enum AnswerPause: Equatable {
+    case again, thinking
+
+    /// "뭐라고?" had the page read once more or went to Claude as a thought, "잠깐만" and "음" ended the thinking
+    /// (examples: 뭐라고, 질문다시말해줘, 질문이뭐였지 and 잠깐만, 음글쎄, 생각좀해볼게, https://regex101.com)
+    static func of(_ text: String) -> AnswerPause? {
+        let words = ReadingPlanner.compact(text)
+        func has(_ pattern: String) -> Bool { words.range(of: pattern, options: .regularExpression) != nil }
+        if has("^(민자야)?(아|어|응|네)?(방금|지금)?(뭐라고|뭐라고했어|뭐라고했지|뭐라고요|뭐라고했어요|뭐라고그랬어|뭐라구|못들었어|못들었는데|잘못들었어|잘안들려|안들렸어|질문이뭐였지|질문이뭐야|질문이뭐였어|뭘물어봤지|뭐물어봤어|뭐물어봤지)(요)?$")
+            || has("^(민자야)?(뭐라고|못들었어)?(질문|물음|방금질문)?(을|를|좀)?(다시|한번더|한번만더|다시한번|다시한번만)(말해|물어봐|얘기해|들려)?(줘|줄래|주세요)?(요)?$") { return .again }
+        return has("^(민자야)?(음|흠|어|아|그|그게|네|응|예|글쎄|글쎄요|가만|가만있어봐|어디보자|보자|잠깐|잠깐만|잠시만|잠시|조금만|좀|기다려|기다려줘|기다려봐|생각중|생각중이야|생각하는중이야|생각해볼게|생각좀해볼게|생각좀하고|뭐였더라|뭐더라|뭐였지)+(요)?$") ? .thinking : nil
+    }
+
+    /// Nobody is asked the same thing for ever
+    static let most = 3
 }
 
 /// How much of it the reader had by themselves, before the app said anything. An estimate of the model, never told as a grade
@@ -173,7 +194,7 @@ enum ClosingRecall {
     /// Nothing to say, or not now: that is fine, and it ends without a word about it
     /// (examples: 끝, 그냥끝내줘, 됐어, 생각안나, 오늘은그만할래, https://regex101.com)
     static func isOver(_ text: String) -> Bool {
-        ReadingPlanner.asksToStop(text) || ReadingGuess.heard(text) == .explain
+        ReadingPlanner.asksToStop(text) || ReadingGuess.heard(text) == .explain || ReadingWish.asksToHold(text) || ReadingWish.asksToStopHearing(text)
             || ReadingPlanner.compact(text).range(of: "^(민자야)?(아니|아니야|아니요|응|네|음|어|그냥|오늘은|지금은|이제|다음에)*(끝|끝이야|끝내|끝내줘|끝낼래|끝낼게|그만|그만해|그만할래|그만하자|마쳐|마쳐줘|마칠래|마칠게|종료|종료해|종료해줘|됐어|괜찮아|안할래|안해|싫어|나중에|나중에할게|다음에|다음에할게|없어|기억안나|기억이안나|생각안나|생각이안나|기억이안나네|바빠|피곤해)(요)?$", options: .regularExpression) != nil
     }
 

@@ -36,6 +36,10 @@ enum FreeCommand: Equatable {
     case weather(WeatherQuestion)
     /// "이번 달 요금 얼마야": what the API has cost so far
     case costs
+    /// "지금 몇 시야", "오늘 무슨 요일이야": the iPhone knows
+    case clock, date
+    /// "고마워", "잘 자": an answer without cost
+    case thanks, goodNight
     case tasks
     case savedPlaces
     /// Only says the address
@@ -46,12 +50,17 @@ enum FreeCommand: Equatable {
         guard !text.isEmpty, text.count <= maxLetters else { return nil }
         if let question = WeatherQuestion.of(text, now: now, calendar: calendar) { return .weather(question) }
         if matches(text, costQuestion) { return .costs }
+        // Example: "지금 몇 시야" – https://regex101.com/?regex=%5E(%EC%A7%80%EA%B8%88%20%3F)%3F%EB%AA%87%20%3F%EC%8B%9C
+        if matches(text, "((지금|현재) ?)?((몇 ?시)(야|예요|지|니|인지 ?(알려|말해) ?줘|쯤 ?됐어|나 ?됐어)?|시간 ?(알려|말해) ?줘)") { return .clock }
+        if matches(text, "(오늘(이|은)? ?)((며칠|몇 ?일|무슨 ?요일|몇 ?월 ?며칠)(이야|이지|이에요|이니|인지 ?(알려|말해) ?줘)?|날짜(가|는)? ?((알려|말해) ?줘|뭐야)?)") { return .date }
+        if matches(text, "((정말|진짜|너무|아주) ?)*(고마워|고맙다|고맙습니다|감사해|감사합니다|땡큐|수고했어|수고했다|수고했어요|고생했어|잘했어)(요)?") { return .thanks }
+        if matches(text, "(잘 ?자|잘 ?자요|굿 ?나잇|안녕히 ?주무세요|좋은 ?밤)") { return .goodNight }
         return summary(text) ?? days(text, now: now, calendar: calendar).map { .calendar($0) } ?? inbox(text, saved: saved, now: now)
             ?? playlist(text, names: playlists) ?? route(text, saved: saved, now: now)
     }
 
     private static let maxLetters = 60
-    private static let costQuestion = "((오늘|이번 ?달|지금까지) ?)?((api|에이피아이|클로드|앱) ?)?(요금|비용)(이|은|을|를)? ?(얼마 ?(야|썼어|나왔어|들었어|쓴 ?거야)|알려 ?줘|말해 ?줘)(요)?"
+    private static let costQuestion = "((오늘|이번 ?달|지금까지) ?)?((api|에이피아이|클로드|앱) ?)?(요금|비용)(이|은|을|를)? ?(얼마 ?(야|썼어|나왔어|들었어|쓴 ?거야)|알려 ?줘|말해 ?줘)(요)?|(이번 ?달|지금까지) ?((api|에이피아이|앱) ?)?요금"
 
     // MARK: Spelling
 
@@ -67,7 +76,7 @@ enum FreeCommand: Equatable {
         ("카카오\\s+(?=맵|내비|톡)", "카카오"), ("카카오톡", "카톡"),
         ("유투브|유트브", "유튜브"), ("플레이\\s*리스트|재생\\s+목록", "재생목록"),
         ("지브로|집으러", "집으로"),
-        ("(뭐예요|뭐에요|뭐죠|뭐지|뭔가요|뭐니)$", "뭐야"), ("(있어요|있나요|있죠|있지|있나|있니|있습니까)$", "있어"),
+        ("(뭐예요|뭐에요|뭐죠|뭐지|뭔가요|뭐니)$", "뭐야"), ("(?<=일정 |약속 )없(어요|지|죠|나|니|나요)$", "없어"), ("(있어요|있나요|있죠|있지|있나|있니|있습니까)$", "있어"),
         ("(돼요|되나요|되지|되죠|되니|됩니까|돼 있어)$", "돼"), ("(언제예요|언제에요|언제지|언제죠|언제인가요)$", "언제야"),
         ("\\s+", " "),
     ]
@@ -244,6 +253,8 @@ enum FreeCommand: Equatable {
     /// Says that a route is meant, whatever the destination is called
     private static let routeWords = ["(까지 )?가는 ?길(을|로)? ?(좀 )?(길안내|안내|알려 ?줘|찾아 ?줘|보여 ?줘)\(request)", "길안내(를)?\(request)", "내비(를)?\(request)",
                                      "길 ?(을 |좀 )?찾아 ?줘$", "길 ?찾기\(request)"]
+    /// "집으로 가는 길", "대구역 걸어가는 길" - not "집에 가는 길" (where somebody is) and not "돌아가는 길"
+    private static let wayAlone = "(?<=\\S)(?<!에)(까지)? (걸어 ?)?가는 ?길$"
     /// Means a route only together with "까지" or "로"
     private static let guide = "안내(를)?\(request)"
     /// Everyday words: enough for home, work, an address, or a name that can only be a place
@@ -268,6 +279,10 @@ enum FreeCommand: Equatable {
             strength = .guide
         } else if take(go, from: &rest) != nil {
             strength = .go
+        } else if take(wayAlone, from: &rest) != nil {
+            strength = .go
+        } else if map || navi {
+            strength = .guide // "카카오내비로 집"
         } else {
             return nil
         }

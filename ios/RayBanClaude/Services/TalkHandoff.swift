@@ -43,7 +43,8 @@ struct TalkHandoff {
         if compact == formerShortcut { return true }
         if names.isClaudeAlone(compact) { return !answering || compact != CallNames.compact(names.claude) }
         guard !otherMeaning.contains(where: { compact.contains($0) }) else { return false }
-        return names.callsClaude(compact, wanted: talkWords)
+        // "동구한테 물어봐 줘": without a question of the app before it, too
+        return names.callsClaude(compact, wanted: talkWords + ["물어봐"])
             || claudeWords.contains { compact.contains($0) } && talkWords.contains { compact.contains($0) }
     }
 

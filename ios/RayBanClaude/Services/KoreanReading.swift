@@ -21,6 +21,7 @@ enum KoreanReading {
         out = datesAndTimes(out)
         out = ranges(out)
         out = numbers(out)
+        out = largeUnits(out)
         out = particles(out)
         out = abbreviations(out)
         return clean(out)
@@ -48,18 +49,31 @@ enum KoreanReading {
         for (index, sign) in "ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫ".enumerated() { out = out.replacingOccurrences(of: String(sign), with: String(index + 1)) }
         // "제II장", "나폴레옹 III세", not "X세대"
         out = replace(#"(제\s?)?(?<![A-Za-z])([IVX]{1,5})(?=\s?(?:세(?!대|트|계|기)|장|부(?!터)|권|편|막|절))"#, in: out) { part in roman(part[2]).map { part[1] + String($0) } ?? part[0] }
+        // "B2층" is below the ground, "x축" an axis
+        out = replace(#"(?<![A-Za-z])B([1-9])(?=층)"#, in: out) { "지하 " + $0[1] }
+        out = replace(#"(?<![A-Za-z])([xyz])(?=축|좌표)"#, in: out) { ["x": "엑스", "y": "와이", "z": "제트"][$0[1]] ?? $0[1] }
+        // "1·2권", "3·4장": parts of a book, both with 일, 이, 삼
+        out = replace(#"(?<![\d·])(\d{1,2})·(\d{1,2})(?=권|장|부|호|차)"#, in: out) { sino($0[1]) + ", " + sino($0[2]) }
+        // "말 20필", "고기 3근", not "3필지" and not "2근린"
+        out = replace(#"(?<![\d.,])(\d{1,2})\s?(필|근)(?=[의을를은는이과도,.\s]|$)"#, in: out) { native(Int($0[1]) ?? 0) + " " + $0[2] }
         // "p. 35", "pp. 35-40"
         out = replace(#"(?<![A-Za-z])pp?\.\s?(\d+)(?:\s?[-~]\s?(\d+))?(?:\s?쪽)?(를|는|가|와|로)?"#, in: out) { $0[1] + "쪽" + ($0[2].isEmpty ? "" : "에서 " + $0[2] + "쪽") + (Self.afterPage[$0[3]] ?? $0[3]) }
         out = replace(#"(?<![A-Za-z])vs\."#, in: out) { _ in "vs" }
         // "B.C. 264년", "A.D. 79", "BC 247~183"
-        out = replace(#"(?<![A-Za-z])B\.?\s?C\.?\s?(?=\d)"#, in: out) { _ in "기원전 " }
-        out = replace(#"(?<![A-Za-z])A\.?\s?D\.?\s?(?=\d)"#, in: out) { _ in "서기 " }
+        out = replace(#"(?<![A-Za-z])B\.?\s?C\.?\s?(?:E\.?\s?)?(?=\d)"#, in: out) { _ in "기원전 " }
+        out = replace(#"(?<![A-Za-z])(?:A\.?\s?D|C\.\s?E)\.?\s?(?=\d)"#, in: out) { _ in "서기 " }
+        // "19C" in a book of history, "A+", "R&D"
+        out = replace(#"(?<![\d.,])(1\d|2[01])[Cc](?![A-Za-z])"#, in: out) { $0[1] + "세기" }
+        out = replace(#"(?<![A-Za-z])([A-F])\+(?![A-Za-z0-9+])"#, in: out) { $0[1] + " 플러스" }
+        out = replace(#"(?<=[A-Z])\s?&\s?(?=[A-Z](?![a-z]))"#, in: out) { _ in "앤" }
+        // "20세기 말~21세기 초"
+        out = replace(#"(말|초|중반|후반|초반|무렵|경|중엽)\s?~\s?(?=\d)"#, in: out) { $0[1] + "에서 " }
         // "No.5", "No. 3"
         out = replace(#"(?<![A-Za-z])No\.\s?(?=\d)"#, in: out) { _ in "넘버 " }
         // "'27.1.2"
         out = replace(#"(?<![가-힣A-Za-z\d])['’](\d{2})\.\s?(1[0-2]|0?[1-9])\.\s?(3[01]|[12]\d|0?[1-9])(?!\d)\.?"#, in: out) { "20\($0[1]).\($0[2]).\($0[3])" }
         // "3장 16절", "3권 5장", "1막 2장": parts of a book and no sheets; "사진 3장" stays as it is
-        out = replace(#"(?<![\d.,])(\d{1,3})(장|권)(?=\s?(?:\d{1,3}\s?(?:절|장|편|쪽)|제\s?\d))"#, in: out) { sino($0[1]) + $0[2] }
+        out = replace(#"(?<![\d.,])(\d{1,3})(장|권)(?=\s?(?:\d{1,3}\s?(?:절|장|편|쪽|호)|제\s?\d))"#, in: out) { sino($0[1]) + $0[2] }
         out = replace(#"(\d{1,3}\s?(?:막|부|편)|[일이삼사오육칠팔구십]권)(\s?)(\d{1,3})장"#, in: out) { $0[1] + $0[2] + sino($0[3]) + "장" }
         // "≥ 5%", "< 10", not "<표 1>" and not "<1984>"
         out = replace(#"([≥≤＞＜]|>(?=\s?\d)|<(?![^<]*>))\s?(\d[\d,.]*\d|\d)\s?([A-Za-z%°μ/³²]{0,6})"#, in: out) { part in
@@ -106,7 +120,7 @@ enum KoreanReading {
         ("HACCP", "해썹"), ("LOTO", "로토"), ("IoT", "아이오티"), ("K-POP", "케이팝"), ("COVID-19", "코로나 십구"), ("KOSHA", "코샤"), ("OSHA", "오샤"), ("NIOSH", "나이오시"), ("OHSAS", "오사스"), ("REACH", "리치"), ("RoHS", "로하스"),
         ("B2B", "비투비"), ("B2C", "비투씨"), ("e-mail", "이메일"), ("email", "이메일"), ("tCO2eq", "이산화탄소 환산 톤"), ("tCO2-eq", "이산화탄소 환산 톤"), ("CO2eq", "이산화탄소 환산량"),
         ("CO2", "씨오투"), ("H2O", "에이치투오"), ("H2S", "에이치투에스"), ("SO2", "에스오투"), ("NO2", "엔오투"), ("O2", "오투"),
-        ("NOx", "녹스"), ("SOx", "속스"), ("A4", "에이포"), ("5G", "파이브지"), ("4K", "포케이"), ("LTE", "엘티이"),
+        ("NOx", "녹스"), ("SOx", "속스"), ("A4", "에이포"), ("5G", "파이브지"), ("5W1H", "오더블유 일에이치"), ("4K", "포케이"), ("LTE", "엘티이"),
         ("KakaoNavi", "카카오내비"), ("KakaoMap", "카카오맵"), ("KakaoTalk", "카카오톡"), ("Kakao", "카카오"), ("YouTube", "유튜브"),
         ("Claude", "클로드"), ("Meta", "메타"), ("Google", "구글"), ("Apple", "애플"), ("iPhone", "아이폰"), ("Siri", "시리"),
         ("Datwyler", "댓와일러"), ("Bluetooth", "블루투스"), ("Wi-Fi", "와이파이"), ("WiFi", "와이파이"), ("Excel", "엑셀"),
@@ -158,6 +172,13 @@ enum KoreanReading {
         var out = replace(#"(?<![\d.])(1[0-2]|[1-9])[.·/]([12]\d|3[01]|[1-9])(?=\s?(?:운동|절|독립|만세|혁명|민주|의거|묘지|전쟁|사변|참전|광복|해방|경축|사태|사건|군사|쿠데타|정변|테러|후퇴|항쟁|선언|조치|계엄|대책|참사))"#, in: text) { part in
             (part[1].count > 1 ? sino(part[1]) : digits(part[1], zero: "영")) + (["10", "12", "20", "30"].contains(part[2]) ? sino(part[2]) : digits(part[2], zero: "영"))
         }
+        // "5·18은", "12·12 때": the days everybody knows, without a word like 운동 behind them
+        out = replace(#"(?<![\d.·])(3·1|4·3|4·19|5·16|5·18|6·10|6·25|6·29|8·15|9·11|10·26|12·12)(?![\d·]|\s?[가-힣]?\s?(?:권|호|장|조|항|개|명|배)(?![가-힣]))"#, in: out) { part in
+            let figures = part[1].split(separator: "·").map(String.init)
+            return figures.map { $0 == "10" || $0 == "12" ? sino($0) : digits($0, zero: "영") }.joined()
+        }
+        // "386세대", "2030세대", "911 테러": figure by figure
+        out = replace(#"(?<!\d)([2-7]86|(?:[1-6]0){2})(?=\s?세대)|(?<!\d)911(?=\s?테러)"#, in: out) { digits($0[0], zero: "공") }
         // "1/4분기", "4/4분기"
         out = replace(#"(?<![\d/])([1-4])/4\s?분기"#, in: out) { digits($0[1], zero: "영") + "사분기" }
         // "중앙대로 123-45", "성서동 12-3"
@@ -325,6 +346,15 @@ enum KoreanReading {
             // "6월", "10월"
             guard part[4].isEmpty, part[5].isEmpty, rest.first == "월", let number = Int(part[3]), number == 6 || number == 10 else { return nil }
             return month(number)
+        }
+    }
+
+    /// "5만㎡", "4만km", "수천 km": the unit stands behind a word and not behind the figure
+    /// Example: "4만km" – https://regex101.com/?regex=(%3F%3C%3D%5B%EC%8B%AD%EB%B0%B1%EC%B2%9C%EB%A7%8C%EC%96%B5%EC%A1%B0%5D)%5Cs%3Fkm
+    private static func largeUnits(_ text: String) -> String {
+        replace("(?<=[십백천만억조])\\s?(\(unitPattern))(?![A-Za-z])", in: text) { part in
+            guard let unit = units.first(where: { $0.0 == part[1] }) else { return part[0] }
+            return (unit.before.isEmpty ? " " : " " + unit.before) + unit.after
         }
     }
 

@@ -299,8 +299,8 @@ enum ReadingWish: String, CaseIterable {
         if ReadingPlanner.saysNotTurned(text) { return .pause }
         if has("^(이제|자)?(다음|뒷|뒤)(쪽|장|페이지).*(넘|가|읽|찍|보).*") || has("(책장|페이지|쪽|장|책)(을|를)?(막|방금|이제|다)?넘겼") || has("^(이제|방금|막|다)넘겼") { return .nextPage }
         if has("^(이제|그럼|다시|자)*(계속|이어서|마저|하던대로|진행)(해서|책)?(쭉)?(읽|들|하|해|가|진행).*") && has("\(please)$") { return .goOn }
-        if has("^(\(book)(은|는|를|을)?)?(잠깐|잠시|잠깐만|잠시만|조금|좀|조금만|일단)(만|동안)?(\(book)(은|는|를|을)?)?(만)?(멈춰|멈추|중지|정지|쉬|쉴|기다|조용|스톱|있어|그대로)") || has("^(화장실|전화좀|물좀).*(올게|갔다|받|마시)") || has("^(이따가|이따|조금있다|조금있다가)(다시|마저)?(읽|듣|하)") { return .pause }
-        if has("(다시|한번더|또한번|처음부터|되돌려|못들었|놓쳤).*(읽|들려|말해|낭독|부탁)") && has("\(please)$") || has("^(방금|아까|앞에)?(거|것|말|부분|문장)?(을|를)?(잘)?(못들었|놓쳤)") { return .again }
+        if has("^(\(book)(은|는|를|을)?)?(잠깐|잠시|잠깐만|잠시만|조금|좀|조금만|일단|[0-9]{1,2}분|[일이삼오십]{1,2}분)(만|동안)?(\(book)(은|는|를|을)?)?(만)?(멈춰|멈추|중지|정지|쉬|쉴|기다|조용|스톱|있어|그대로)") || has("^(화장실|전화좀|물좀).*(올게|갔다|받|마시)") || has("^(이따가|이따|조금있다|조금있다가)(다시|마저)?(읽|듣|하)") { return .pause }
+        if has("(다시|한번더|또한번|처음부터|되돌려|못들었|놓쳤).*(읽|들려|말해|낭독|부탁)") && has("\(please)$") || has("^(방금|아까|앞에)?(거|것|말|부분|문장)?(을|를)?(잘)?(못들었|놓쳤)")  || has("^(방금|아까)(그|읽은)?(문장|부분|데|거)(을|를)?(다시|한번더)$") { return .again }
         let ends = "(그만|종료|끝내|끝낼|끝낸|끝마|마칠|마치|마무리|중단|접자|접을|덮을|덮자|꺼줘|끌게|끄자|관둘)"
         if has("\(book).*\(ends)") && (has("\(please)$") || has("(그만|종료|마무리|중단)$")) { return .stop }
         if has("^(오늘은|오늘|이제|일단)*(여기까지|그만)(만)?(읽|하|할|듣|들을|볼|보|끝|마|해)") && has("\(please)$") || has("^(오늘은|이제)(여기까지|그만|끝)(만)?(요)?$|^(오늘은|이제|좀)*그만(좀)?읽어$") { return .stop }
@@ -386,10 +386,16 @@ enum ReadingGuess: Int, Codable, CaseIterable, Identifiable {
     static func heard(_ text: String) -> Heard {
         let words = ReadingPlanner.compact(text)
         func has(_ pattern: String) -> Bool { words.range(of: pattern, options: .regularExpression) != nil }
-        if has("^(민자야)?(음|어|글쎄|글쎄요|아니|그건|나는|나도|난|전|저는|저도|잘|전혀|하나도|솔직히|아직|이건)*(모르겠|몰라|모르는데|모름|글쎄|감이안|생각이안|생각안)[가-힣]{0,6}$")
+        if has("^(민자야)?(음|어|글쎄|글쎄요|아니|그건|나는|나도|난|전|저는|저도|잘|전혀|하나도|솔직히|아직|이건)*(모르겠|몰라|모르는데|모름|글쎄|감이안|생각이안|생각안|기억이안|기억안|까먹었|잊어버렸|잊었)[가-힣]{0,6}$")
             || has("^(민자야)?(음|어|글쎄|아니|잘|모르겠어|모르겠으니까|몰라)*(그냥|바로|빨리|그만묻고|이제)*(설명|알려|말해|가르쳐)(을|좀)?(해|줘|해줘|해주세요|주세요|줄래|해봐|해줄래)*(요)?$")
             || has("^(민자야)?(그냥)?(패스|통과|넘어가|넘어가자|넘어가줘|됐어|없어|없어요|무슨뜻이야|무슨뜻이지|무슨뜻이에요|뭔데|뭐야|뭐지|뭘까)(요)?$") { return .explain }
-        return ReadingPlanner.isExactCommand(text) ? .command : .guess(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        // "멈춰" was taken for a thought about the sentence
+        return ReadingPlanner.isExactCommand(text) || ReadingWish.asksToHold(text) || ReadingWish.asksToStopHearing(text) ? .command : .guess(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// "그냥 설명해 줘" and "넘어가" say nothing about what the reader knows (examples: 모르겠어 and 기억이안나, but not 넘어가, https://regex101.com)
+    static func knewNothing(_ text: String) -> Bool {
+        ReadingPlanner.compact(text).range(of: "(모르겠|몰라|모르는데|모름|글쎄|감이안|생각이안|생각안|기억이안|기억안|까먹었|잊어버렸|잊었)", options: .regularExpression) != nil
     }
 
     /// The question had a guess in it: answered as it is, without asking back (example: 운이중요하다는뜻이야, https://regex101.com)
@@ -404,6 +410,8 @@ enum ReadingGuess: Int, Codable, CaseIterable, Identifiable {
         let words = ReadingPlanner.compact(text)
         func has(_ pattern: String) -> Bool { words.range(of: pattern, options: .regularExpression) != nil }
         if has("^(민자야)?(이제|앞으로|그냥)*(설명(하기)?전에)?(내생각|제생각|내의견|뜻|나한테|저한테)?(은|는|을|를)?(먼저)?(묻지|물어보지|질문하지)(는)?(마|말아|말아줘|마세요|말아주세요|말고(그냥|바로)*설명(해|해줘|해주세요)?)(요)?$") { return false }
+        // (examples: 그만물어봐, 이제안물어봐도돼, https://regex101.com)
+        if has("^(민자야)?(이제|앞으로|그냥)*(이런거|이런질문|질문)?(은|는|을|를)?(그만(좀)?(물어봐|물어|묻자|질문해)|안(물어봐도|물어도|물어봐도돼|물어봐도되)(돼|되|괜찮아)?|물어보지않아도(돼|괜찮아))(줘|도돼)?(요)?$") { return false }
         return has("^(민자야)?(이제|앞으로)*(설명(하기)?전에)(먼저)?(내생각|제생각|내의견|뜻|나한테|저한테)?(을|를|부터)?(먼저)?(한번)?(물어|물어봐|물어봐줘|물어봐주세요|물어줘|질문해줘)(요)?$")
             || has("^(민자야)?(이제|앞으로)*(내생각|제생각)(을|부터)?(먼저)?(물어|물어봐|물어봐줘|물어봐주세요|물어보고설명해줘)(요)?$") ? true : nil
     }

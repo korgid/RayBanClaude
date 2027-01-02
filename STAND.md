@@ -402,7 +402,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - **"나 얼마나 늘었어?"** (`GrowthLog`, iPhone only): figures as they are. Then and now only from 20 answers of the same kind on.
 - What the reader said stands in the note (설명 file) first. `ReadingArchive.text` = everything read in this reading.
 - Cost (estimate): 0.5 to 1 cent an answer, the last one up to 3 after a long reading.
-- Checks: `ios/Checks/Talk`, `ios/Checks/Reading`. Not tested on the iPhone.
+- Checks: `ios/Checks/Talk`, `ios/Checks/Reading`. Compiled on a Mac, all checks passed (run 53264908311). Not tested on the iPhone. To be merged into `claude/reading-aide` for the next install file.
 
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.

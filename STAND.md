@@ -366,6 +366,7 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Answered free of charge now: "아니" to a question of the app (`YesNo.isPlainNo`), "방금 답 다시 말해 줘" (`SayAgain`), stopping a meeting that is not running, a language that cannot be interpreted, `WeatherQuestion` with `.rainEnd`.
 - `VisionIntent.onlyTalk` / `pointedAt`: add new wording to `ios/Checks/Calendar` first. Counters, Roman numerals, years and dates of events: `KoreanReading.swift`, cases in `ios/Checks/Voice`.
 - The conversation follows new lines only when it is at the end (`follows` in `TranscriptView.swift`).
+- Compiled on a Mac, all checks passed (run 53221434235, commit 486ecb9, file `Minja_202701020930`); merged into `claude/reading-aide`. Handed over only after the user's yes.
 - Not verified on hardware, not in the count: four taps on the glasses arrive as two events (`tapsPerSelect`).
 
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)

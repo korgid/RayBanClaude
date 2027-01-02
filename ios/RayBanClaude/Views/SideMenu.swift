@@ -24,9 +24,6 @@ enum FunctionTap {
     case read(ReadingStyle)
     /// Several pages are photographed first
     case collectPages
-    /// Stories for a walk of so many minutes
-    case walk(Int)
-    case endWalk
     case listeningPlace
     /// A registered YouTube playlist by its name
     case playlist(String, shuffle: Bool)
@@ -45,7 +42,7 @@ struct SideMenu: View {
     @State private var openGroups: Set<FunctionGroup> = DemoMode.showOtherGroups ? [.photo, .reading, .youTube] : [.route]
     @State private var functionsShown = true
 
-    private enum FunctionGroup { case route, meeting, interpret, photo, reading, walk, youTube }
+    private enum FunctionGroup { case route, meeting, interpret, photo, reading, youTube }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -128,12 +125,6 @@ struct SideMenu: View {
             }
             child("square.stack", tr("Photograph several pages, then read", "여러 쪽 찍어 두고 읽기")) { onTap(.collectPages) }
             child("headphones", tr("Listen again", "다시 듣기")) { onTap(.open(.readings)) }
-        }
-        group(.walk, icon: "figure.walk", color: .hudOK, title: tr("Stories for a walk", "산책 이야기")) {
-            if viewModel.walk != nil { child("stop.circle", tr("End the story", "이야기 끝내기")) { onTap(.endWalk) } }
-            ForEach(WalkStory.lengths, id: \.self) { minutes in
-                child("play.circle", tr("\(minutes) minutes", "\(minutes)분 걸을 때")) { onTap(.walk(minutes)) }
-            }
         }
         row(viewModel.listeningPlace == .glasses ? "eyeglasses" : "hifispeaker", color: .hudOK,
             title: viewModel.listeningPlace == .glasses ? tr("Sound: glasses", "안경으로 듣는 중")

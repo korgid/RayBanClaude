@@ -384,14 +384,9 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - "회의 요약 읽어 줘" is free (`readMeetingSummary`). Rain that falls at this moment is told as such (`WeatherSpeech.rainSentence`). A newer route clears the card of the older one.
 - Known, left to the paid way: weather of a time of day, "오늘 회의 있어".
 
-## Stories for a walk, "산책 이야기 들려줘" (branch `claude/walk-story`, 2027-01-02, asked for by the user after a sample; merged into `claude/reading-aide`)
-- 11 stories lie in the app (`WalkStories.swift`, text with voice marks and silences): no cost, no network. Each was checked against the source that stands with it and says itself where historians doubt. Names instead of "그", no digits, every sentence ends in ~요 (`ios/Checks/WalkStory`).
-- `WalkStory.swift`: which ones fit the time (never heard first, then heard longest ago; at most one minute over), the steps of one walk (title, lines, "절반쯤 걸으셨어요" between two stories from 10 minutes on), and the words: start with or without minutes, stop, hold, go on, next, again.
-- Start: by voice (without minutes the app asks), typed, or menu "산책 이야기" with 5, 10, 20 minutes. Voices 1 (tells), 7 and 9 (`ReadingPace.speaker`), speed 0.9.
-- While it is told: no microphone, no camera, no glasses session (`enterQuiet`), so "Hey Meta" and the touchpad stay Meta's. Earphone buttons and the lock screen stop, go on, and jump. The user calls 민자 by button as always; afterwards the story goes on at the line that was cut off.
-- Ends with: its last line, "그만", the button, a route, YouTube, Claude, a meeting, a book, power save, or ten minutes stopped. Every way ends in `releaseEverything` or hands the sound on, so that music goes on (`usesSound` knows `walk`).
-- Call, Siri, alert: the line is told again when the sound is free (`SoundReturn`). Earphones gone: it waits.
-- Not tested on the iPhone: telling for 20 minutes behind a locked screen, music going on afterwards, the earphone buttons, the three voices of the app's own engine at 0.9.
+## Stories for a walk: taken out again (branch `claude/walk-out`, 2027-01-02)
+- Only install file 202701021558 has "산책 이야기 들려줘". The user likes the stories but sees no need for them in the app; no other function for walks either.
+- Everything is kept in `claude/walk-story` (62b81f7: 11 stories with their sources, the telling, its checks, the corrections of the third bug hunt). To bring it back, revert the commit that took it out.
 
 ## The reader gets better (branch `claude/growth`, 2027-01-02, user: "독서하는 사람이 발전할 수 있는 방법을 찾아야 해 … 우리앱의 모토야"; in no install file yet)
 - **The motto of the whole app (user):** whoever uses a function gets better at it. Judge every new function by that. Reading comes first, the others follow one by one.

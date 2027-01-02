@@ -1,12 +1,11 @@
 import MediaPlayer
 
-/// The buttons of earphones and glasses and the player on the lock screen, for the reading and the stories of a walk. iOS gives them only to an app whose
+/// The buttons of earphones and glasses and the player on the lock screen, for the reading. iOS gives them only to an app whose
 /// sound does not mix with others (`AudioSessionManager.ownsButtons`), so this is a choice in Settings
 @MainActor
 final class PlayerButtons {
     struct Shown: Equatable {
         let title: String
-        var artist = tr("Minja · reading", "민자 · 독서")
         let plays: Bool
         let rate: Float
         let canGoBack: Bool
@@ -27,7 +26,7 @@ final class PlayerButtons {
         center.nextTrackCommand.isEnabled = now.canGoOn
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: now.title,
-            MPMediaItemPropertyArtist: now.artist,
+            MPMediaItemPropertyArtist: tr("Minja · reading", "민자 · 독서"),
             MPNowPlayingInfoPropertyPlaybackRate: now.plays ? Double(now.rate) : 0
         ]
     }

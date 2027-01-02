@@ -42,7 +42,6 @@ enum LockedRequest: Equatable {
     case sleep
     case stopMeeting
     case stopReading
-    case stopWalk
     /// The Claude app's conversation cannot be ended from here
     case endClaude
 
@@ -58,11 +57,6 @@ enum LockedRequest: Equatable {
         }
         if ReadingPlanner.asksToStop(text) { return .stopReading }
         if ReadingPlanner.asksToStart(text) { return .later }
-        switch WalkWish.of(text, tells: false) {
-        case .start: return .later
-        case .stop: return .stopWalk
-        default: break
-        }
         let words = compact(text)
         // The same words as in front of the app, the live translation included
         if MeetingCommands.asksToStopAnything(text) { return .stopMeeting }

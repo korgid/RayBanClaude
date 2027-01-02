@@ -324,7 +324,6 @@ struct ContentView: View {
                 .accessibilityAddTraits(.isHeader)
             if !DemoMode.isActive && !viewModel.canTalk && !viewModel.config.isConfigured && !viewModel.config.hasDirectKey { pairingHint }
             example("book", tr("Reading", "독서"), tr("“Start reading”", "“독서시작”"))
-            example("figure.walk", tr("Stories for a walk", "산책 이야기"), tr("In the menu", "“산책 이야기 들려줘”"))
             example("location", tr("Directions", "길 안내"), tr("“Take me to work”", "“회사로 안내해 줘”"))
             example("calendar", tr("Calendar", "구글 일정"), tr("“Take me to my next appointment”", "“다음 일정 장소로 안내해 줘”"))
             if AppFeatures.meetingListening {
@@ -433,10 +432,6 @@ struct ContentView: View {
             viewModel.read(style)
         case .collectPages:
             Task { await viewModel.collectPages() }
-        case .walk(let minutes):
-            viewModel.startWalk(minutes: minutes)
-        case .endWalk:
-            viewModel.endWalk()
         case .listeningPlace:
             viewModel.toggleListeningPlace()
         case .playlist(let name, let shuffle):
@@ -577,9 +572,6 @@ struct ContentView: View {
             if let reading = viewModel.reading {
                 readingBanner(reading).padding(.horizontal, 16).padding(.top, 6)
             }
-            if let walk = viewModel.walk {
-                walkBanner(walk).padding(.horizontal, 16).padding(.top, 6)
-            }
             if let engines = viewModel.engineStatus {
                 EngineBanner(viewModel: viewModel, status: engines).padding(.horizontal, 16).padding(.top, 6)
             }
@@ -718,45 +710,6 @@ struct ContentView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .hudPanel(border: .hudGold)
-    }
-
-    /// Large enough to be hit while walking
-    private func walkBanner(_ walk: WalkTelling) -> some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: "figure.walk").foregroundStyle(Color.hudOK)
-                Text(walk.story?.title ?? tr("Stories for a walk", "산책 이야기")).font(.body.weight(.medium)).lineLimit(2)
-                Spacer()
-                Text(verbatim: "\(walk.number)/\(walk.stories.count)").font(.hudMono(12)).foregroundStyle(Color.hudMuted)
-                    .accessibilityLabel(tr("Story \(walk.number) of \(walk.stories.count)", "이야기 \(walk.stories.count)편 중 \(walk.number)번째"))
-            }
-            .foregroundStyle(Color.hudInk)
-            HStack(spacing: 0) {
-                walkButton("backward.end.fill", tr("From the start", "처음부터")) { viewModel.walkJump(.previous) }
-                walkButton(walk.isHeld ? "play.fill" : "pause.fill", walk.isHeld ? tr("Play", "이어 듣기") : tr("Stop", "멈춤")) { viewModel.toggleWalk() }
-                walkButton("forward.end.fill", tr("Next story", "다음 이야기")) { viewModel.walkJump(.next) }.disabled(!walk.canGoOn)
-                walkButton("xmark", tr("End", "끝내기")) { viewModel.endWalk() }
-            }
-            .buttonStyle(.press)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .hudPanel(border: Color.hudOK.opacity(0.5), glow: .clear, tint: .hudOK)
-    }
-
-    private func walkButton(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
-        Button {
-            haptic()
-            action()
-        } label: {
-            VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 20, weight: .semibold)).frame(height: 26)
-                Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(Color.hudInk)
-            .frame(maxWidth: .infinity, minHeight: 50)
-            .contentShape(Rectangle())
-        }
     }
 
     private func readingBanner(_ reading: ReadingSession) -> some View {

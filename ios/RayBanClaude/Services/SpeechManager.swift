@@ -1704,7 +1704,7 @@ final class SpeechManager: NSObject, ObservableObject {
         guard speaksNaturally, ahead[key] == nil, !KoreanReading.pieces(text).isEmpty else { return }
         let entry = Ahead()
         ahead[key] = entry
-        entry.job = naturalVoice.make(text, speed: pace?.rate ?? 1, rest: pace?.rest, voice: pace?.sound ?? noticeVoice.rawValue, ahead: true) { wave in
+        entry.job = naturalVoice.make(text, speed: pace?.rate ?? 1, rest: pace?.rest, voice: (pace?.voice ?? noticeVoice).rawValue, ahead: true) { wave in
             MainActor.assumeIsolated {
                 entry.made = true
                 entry.wave = wave
@@ -1753,7 +1753,7 @@ final class SpeechManager: NSObject, ObservableObject {
             }
             ready.then = { [weak self] wave in self?.briefMade(id, wave: wave, text: text, brisk: false, pace: pace) }
         } else {
-            briefJobs[id] = naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest, voice: pace?.sound ?? noticeVoice.rawValue) { [weak self] wave in
+            briefJobs[id] = naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest, voice: (pace?.voice ?? noticeVoice).rawValue) { [weak self] wave in
                 MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk, pace: pace) }
             }
         }
@@ -1773,7 +1773,7 @@ final class SpeechManager: NSObject, ObservableObject {
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: Self.retryPause)
                 guard let self, self.briefJobs[id] != nil else { return }
-                self.briefJobs[id] = self.naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest, voice: pace?.sound ?? noticeVoice.rawValue) { [weak self] wave in
+                self.briefJobs[id] = self.naturalVoice.make(text, speed: brisk ? Self.briskRate : pace?.rate ?? 1, rest: pace?.rest, voice: (pace?.voice ?? noticeVoice).rawValue) { [weak self] wave in
                     MainActor.assumeIsolated { self?.briefMade(id, wave: wave, text: text, brisk: brisk, pace: pace) }
                 }
             }

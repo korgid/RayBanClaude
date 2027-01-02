@@ -137,9 +137,10 @@ enum InboxPlanner {
 
     // MARK: Things to do
 
-    /// Open ones: those with a day first, in its order, then the newest
+    /// Open ones: those with a day first, in its order, then the newest. An address makes a reminder a place only where places
+    /// are kept, and without a day: "거래처 방문, 대구 달서구 성서로 12" for tomorrow is a task, too
     static func tasks(in items: [Item]) -> [Item] {
-        items.filter { !$0.done && place(of: $0) == nil }.sorted { a, b in
+        items.filter { !$0.done && (place(of: $0) == nil || $0.due != nil || !$0.ownList) }.sorted { a, b in
             switch (a.due, b.due) {
             case let (first?, second?): return first < second
             case (_?, nil): return true
@@ -168,7 +169,7 @@ enum InboxPlanner {
 
     static func tellPlaces(_ places: [Place]) -> String {
         guard !places.isEmpty else { return "저장된 주소가 아직 없어요. 클로드에게 \(listTitle) 목록에 저장해 달라고 말해 주세요." }
-        return "저장된 주소는 \(places.count)곳이에요. " + places.prefix(maxTold).map(\.name).joined(separator: ", ") + "." + more(places.count)
+        return "저장된 주소는 \(places.count)곳이에요. " + places.prefix(maxTold).map(\.name).joined(separator: ", ") + "." + more(places.count, "곳이")
     }
 
     static func tellAddress(_ place: Place) -> String {
@@ -180,7 +181,7 @@ enum InboxPlanner {
     }
 
     private static func title(_ item: Item) -> String { String(item.title.prefix(maxTitle)) }
-    private static func more(_ count: Int) -> String { count > maxTold ? " 그 밖에 \(count - maxTold)건이 더 있어요." : "" }
+    private static func more(_ count: Int, _ unit: String = "건이") -> String { count > maxTold ? " 그 밖에 \(count - maxTold)\(unit) 더 있어요." : "" }
     private static let maxTitle = 80
 
     // MARK: Text for Claude

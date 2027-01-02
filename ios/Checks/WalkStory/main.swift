@@ -81,6 +81,9 @@ func answer(_ text: String, _ wanted: WalkWish.Answer?) { let got = WalkWish.ans
 answer("십 분", .minutes(10)); answer("10분이요", .minutes(10)); answer("이십 분 정도", .minutes(20)); answer("오분", .minutes(5)); answer("삼십분", .minutes(30)); answer("20", .minutes(20)); answer("십", .minutes(10))
 answer("아무거나", .minutes(10)); answer("짧게", .minutes(5)); answer("길게 들려줘", .minutes(20)); answer("네", .minutes(10)); answer("반 시간", .minutes(30)); answer("두 분", nil)
 answer("아니 됐어", .no); answer("취소", .no); answer("집으로 안내해 줘", nil); answer("오늘 날씨 어때", nil); answer("1분", .minutes(3)); answer("백 분", nil)
+answer("30분 뒤에 깨워 줘", nil); answer("이분이 누구야", nil); answer("길 안내해 줘", nil); answer("제일 긴 걸로", .minutes(20)); answer("십오 분 걸을 거야", .minutes(15)); answer("10분 전에 알려 줘", nil); answer("잠깐만", nil); answer("잠깐 걸을 거야", .minutes(5)); answer("잘 모르겠어", .minutes(10))
+wish(.start(minutes: nil), tells: false, "산책길에 들을 이야기 들려줘")
+wish(nil, tells: false, "산책하기 좋은 곳 이야기해 줘", "오늘 산책 날씨 이야기해 줘", "산책 코스 이야기해 줘")
 
 print(failures == 0 ? "All walk story checks passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

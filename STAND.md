@@ -376,7 +376,14 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Compiled on a Mac, all checks passed (run 53221434235, commit 486ecb9, file `Minja_202701020930`); merged into `claude/reading-aide`. Handed over only after the user's yes.
 - Not verified on hardware, not in the count: four taps on the glasses arrive as two events (`tapsPerSelect`).
 
-## Stories for a walk, "산책 이야기 들려줘" (branch `claude/walk-story`, 2027-01-02, asked for by the user after a sample; not in any install file yet)
+## Third bug hunt (branch `claude/bug-hunt-3`, 2027-01-02, user: "설치파일 만들어"; not in 202701020216)
+- 40 bugs that were there before (116, 111, 40) and 8 in the stories for a walk; the list for the user is a document of the project. The user's rule: every install file is preceded by a hunt through all functions, and the honest number is told ("없으면 없다고 하면 돼").
+- Found by reading the whole flow once more and by putting likely sentences through the pure-logic files; none seen on the iPhone.
+- Most were wordings: refusals (`YesNo`: "이따가", "내가 할게"; "준비됐어" is none), calendar, weather, levels of the reading, and above all figures in books (`KoreanReading`: ranges, B.C., chapters, signs of comparison). Cases are in `ios/Checks`.
+- "회의 요약 읽어 줘" is free (`readMeetingSummary`). Rain that falls at this moment is told as such (`WeatherSpeech.rainSentence`). A newer route clears the card of the older one.
+- Known, left to the paid way: weather of a time of day, "오늘 회의 있어".
+
+## Stories for a walk, "산책 이야기 들려줘" (branch `claude/walk-story`, 2027-01-02, asked for by the user after a sample; merged into `claude/reading-aide`)
 - 11 stories lie in the app (`WalkStories.swift`, text with voice marks and silences): no cost, no network. Each was checked against the source that stands with it and says itself where historians doubt. Names instead of "그", no digits, every sentence ends in ~요 (`ios/Checks/WalkStory`).
 - `WalkStory.swift`: which ones fit the time (never heard first, then heard longest ago; at most one minute over), the steps of one walk (title, lines, "절반쯤 걸으셨어요" between two stories from 10 minutes on), and the words: start with or without minutes, stop, hold, go on, next, again.
 - Start: by voice (without minutes the app asks), typed, or menu "산책 이야기" with 5, 10, 20 minutes. Voices 1 (tells), 7 and 9 (`ReadingPace.speaker`), speed 0.9.

@@ -175,7 +175,7 @@ enum WalkWish: Equatable {
             if has(text, "^(그)?(다음|다른|딴)(거|것|이야기|얘기)?(로|으로|를|을|는|은)?(넘어|넘겨|바꿔)*" + end) || has(text, "^(이거|이이야기|이얘기)?(는|은)?(넘어가|넘겨|건너뛰)" + end) { return .next }
             if has(text, "^(이|그|이번|방금)?(이야기|얘기|거)?(를|을)?(처음부터|다시|한번더|다시한번|못들었어)+(이야기|얘기)?(를|을)?" + end) { return .again }
         }
-        guard names, !refuses, !has(text, "(뭐야|뭐지|무엇|왜|어떻게|언제|얼마|추천|써줘|적어|몇개|몇편)"),
+        guard names, !refuses, !has(text, "산책(하기)?(좋은|코스)|날씨|(뭐야|뭐지|무엇|왜|어떻게|언제|얼마|추천|써줘|적어|몇개|몇편)"),
               has(text, "(들려|들을|듣|틀어|켜|시작|해줘|해봐|읽어|부탁|하나|한편|할래|재생)|(이야기|얘기)$|분(짜리|만|정도|쯤)?$") else { return nil }
         return .start(minutes: minutes(in: text))
     }
@@ -185,11 +185,14 @@ enum WalkWish: Equatable {
     static func answer(_ spoken: String) -> Answer? {
         let text = compact(spoken)
         guard text.count <= 20 else { return nil }
+        // "30분 뒤에 깨워 줘", "이분이 누구야" are about something else
+        guard !has(text, "(뒤에|후에|있다가|이따|알람|타이머|깨워|전에|누구|뭐야|어때|안내|날씨|일정|예약|알려)") else { return nil }
         if let minutes = minutes(in: text) { return .minutes(minutes) }
         if has(text, "^(아니|아니야|아니요|아뇨|됐어|됐어요|괜찮아|괜찮아요|취소|취소해줘|그만|안할래|안들을래|나중에|나중에할게|다음에)+$") { return .no }
-        if has(text, "^(제일|가장|좀|조금)?(짧|금방|잠깐)") { return .minutes(WalkStory.lengths[0]) }
-        if has(text, "^(제일|가장|좀|조금)?(길|오래)") { return .minutes(WalkStory.lengths[2]) }
-        if has(text, "^(음|글쎄)*(아무거나|알아서|네|예|응|그래|좋아|보통|중간|적당히|몰라|모르겠)") { return .minutes(WalkStory.lengths[1]) }
+        // "잠깐만" asks for a moment, "잠깐 걸을 거야" is a short walk
+        if has(text, "^(제일|가장|좀|조금)?(짧|금방|잠깐(?!만?$))") { return .minutes(WalkStory.lengths[0]) }
+        if has(text, "^(제일|가장|좀|조금)?(길|긴|오래)") { return .minutes(WalkStory.lengths[2]) }
+        if has(text, "^(음|글쎄|잘)*(아무거나|알아서|네|예|응|그래|좋아|보통|중간|적당히|몰라|모르겠)") { return .minutes(WalkStory.lengths[1]) }
         // Only the number: "십", "20"
         if let number = number(text) { return .minutes(held(number)) }
         return nil

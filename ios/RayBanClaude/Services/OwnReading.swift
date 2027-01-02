@@ -10,9 +10,9 @@ enum OwnReading {
         let words = OwnVoice.compact(text)
         guard (shortest...longest).contains(words.count), !ReadingPlanner.isCommand(text), !ReadingPlanner.asksToShowPicture(text) else { return false }
         func matches(_ pattern: String) -> Bool { words.range(of: pattern, options: .regularExpression) != nil }
-        return matches("(무슨|뭔|어떤)(뜻|말|의미|소리|얘기|이야기)|뜻(이|은|을|좀|도)?(뭐|알려|모르|궁금)|(무엇|뭘|뭐를)(뜻|의미)")
+        return matches("(무슨|뭔|어떤)(뜻|말|의미|소리|얘기|이야기)|뜻(이|은|을|좀|도)?(뭐|알려|모르|궁금)|(무엇|뭘|뭐를)(뜻|의미)|(단어|낱말|말|문장|구절)(의)?(뜻|의미)(이|은|요)?$|말하는(게|건|것이)(뭐|뭔|무엇)")
             || matches("이해(가|를|도)?(잘)?(안|못)|(문장|번역|말)(이|은|도)?(좀|너무|왜이렇게|왜)?(이상|어색)|(어색|이상)한(문장|번역)")
-            || matches("(문장|부분|말|단어|낱말|구절|여기|이거|뜻)(을|를|좀|은)*(쉽게|다시|자연스럽게)?(풀어|설명해|고쳐|바꿔)(줘|주세요|줄래|봐)")
+            || matches("(문장|부분|말|단어|낱말|구절|여기|이거|뜻)(을|를|좀|은)*(쉽게|다시|자연스럽게)?(풀어|설명해|고쳐|바꿔|말해|얘기해)(줘|주세요|줄래|봐)")
             // "그가 한니발이야 스키피오야", "여기서 그는 누구야", "그들이 누구를 말해" (https://regex101.com)
             || matches("(그|그녀|그들|이들|이사람|그사람|이것|그것|이게|그게)(이|가|은|는)?(여기서)?(누구|누굴|.{1,8}(인지|이야|야|이니|니)(아니면)?.{1,8}(인지|이야|야|이니|니)(요)?$)")
             || matches("누구(를|을)?(말하|말해|가리키|가리켜|뜻하)")

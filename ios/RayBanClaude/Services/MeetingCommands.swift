@@ -116,7 +116,7 @@ enum MeetingCommands {
     /// Examples: 이제회의듣기좀종료해줘, 회의끝내자 – https://regex101.com/?regex=%5E%28%EC%9D%B4%EC%A0%9C%7C%EA%B7%B8%EB%9F%BC%29*
     private static let stopLead = "^(음|어|자|네|이제|그럼|그러면|여기서|오늘|지금|민자야?|클로드야?|hey|ok|okay|please)*"
     private static let stopMiddle = "(듣기|내용|브리핑|모드|기능)?(는|은|를|을|도|이제|여기서|여기까지|좀|다)*"
-    private static let stopEnd = "(종료|끝|중지|정지|그만|멈춤|멈춰|꺼|마쳐|마치|마칠|마칩|끝내|끝낼|끝냅|그만듣기|그만들어|그만해|그만하)(하|해|할|합|시켜|으로|야|이야|입니다|이에요|들을)?(줘|주세요|줄래|줄래요|주실래요|게|게요|래|래요|자|요|시다|도돼|도돼요|라|겠습니다|겠어요|버려)?(요)?$"
+    private static let stopEnd = "(종료|끝|중지|정지|그만|멈춤|멈춰|꺼|마쳐|마치|마칠|마칩|끝내|끝낼|끝냅|그만듣기|그만들어|듣지마|그만해|그만하)(하|해|할|합|시켜|으로|야|이야|입니다|이에요|들을)?(줘|주세요|줄래|줄래요|주실래요|게|게요|래|래요|자|요|시다|도돼|도돼요|라|겠습니다|겠어요|버려)?(요)?$"
     private static let englishStop = "^(ok|okay|please|now|and)*(stop|end|finish|quit)(the|this|listeningtothe)?(meeting|briefing|interpretation|interpreting|translation|translating|livetranslation|meetingbriefing|meetinglistening)(now|please)*$"
 
     private static func isStop(_ compact: String, names: String) -> Bool {

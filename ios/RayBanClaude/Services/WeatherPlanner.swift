@@ -251,7 +251,15 @@ enum WeatherSpeech {
         return start + "\(when)\(hour(end % hoursPerDay))쯤 그칠 것 같아요."
     }
 
-    private static func rainSentence(_ rain: Rain, day: Int, now: Int) -> String {
+    /// Codes of snow (open-meteo.com/en/docs): falling, grains, showers
+    private static func isSnow(_ code: Int) -> Bool { (71...77).contains(code) || (85...86).contains(code) }
+
+    /// - Parameter sky: the weather code of this moment
+    private static func rainSentence(_ rain: Rain, day: Int, now: Int, sky: Int) -> String {
+        // "지금 비 오고 있어?" was answered with "지금부터 비가 올 수 있어요", or even "비나 눈 소식은 없어요"
+        if day == 0, isWet(sky) {
+            return isSnow(sky) ? "지금 눈이 오고 있어요. 길이 미끄러울 수 있어요." : "지금 비가 오고 있어요. 우산을 챙기세요."
+        }
         guard let from = rain.from else { return "비나 눈 소식은 없어요. 확률은 가장 높을 때 \(rain.chance)%예요." }
         let what = rain.mixed ? "비나 눈이" : rain.snow ? "눈이" : "비가"
         let when = day == 0 && from == now ? "지금부터" : "\(hour(from))쯤부터"
@@ -277,7 +285,7 @@ enum WeatherSpeech {
             let range = "최저 \(degrees(low)), 최고 \(degrees(high))"
             switch question.topic {
             case .rain:
-                return "\(date) \(area)에는 " + rainSentence(rain, day: day, now: hourNow(report))
+                return "\(date) \(area)에는 " + rainSentence(rain, day: day, now: hourNow(report), sky: current.code)
             case .rainEnd:
                 return "\(date) \(area)에는 " + endSentence(report, day: day)
             case .temperature where day == 0:
@@ -288,7 +296,7 @@ enum WeatherSpeech {
             default:
                 let start = day == 0 ? "지금 \(area)의 기온은 \(degrees(current.temperature))이고 \(sky(current.code).verb). 오늘은 \(range)예요."
                     : "\(date) \(area)의 날씨는 \(sky(code).noun), \(range)예요."
-                return start + " " + rainSentence(rain, day: day, now: hourNow(report))
+                return start + " " + rainSentence(rain, day: day, now: hourNow(report), sky: current.code)
             }
         }
     }

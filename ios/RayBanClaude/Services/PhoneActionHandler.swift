@@ -222,6 +222,10 @@ final class PhoneActionHandler: NSObject, ObservableObject {
             guard let text = action.text, !text.isEmpty else { return ActionResult(ok: false, message: "Message text missing") }
             return await prepareContactAction(action, kind: .message(text: text), verb: "Message")
         case .navigate:
+            // A newer destination counts: a "네" or a tap must not open the one that was waiting before
+            if confirmation?.kind == .navigate { confirmation = nil }
+            waiting = nil
+            pendingRoute = nil
             let travel = TravelMode(rawValue: action.travelMode ?? "") ?? .car
             if let ref = action.eventRef, !ref.isEmpty {
                 return await navigateToEvent(ref: ref, travel: travel, navigator: action.navigator)

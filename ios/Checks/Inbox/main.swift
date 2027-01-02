@@ -92,6 +92,8 @@ func told(_ items: [Item], _ text: String) {
 told([], "미리 알림에 남은 할 일이 없어요.")
 told([hanbit, item("우유 사기"), item("보고서 내기", due: at(26, 15), time: true), item("서류", due: at(25)), item("전화", due: at(24)), item("끝난 일", done: true)],
      "할 일은 4건이에요. 기한이 지난 12월 24일 목요일 전화. 오늘 서류. 내일 오후 3시 보고서 내기. 우유 사기.")
+told([item("거래처 방문, \(long)", due: at(25))], "할 일은 1건이에요. 오늘 거래처 방문, \(long).")
+told([item("택배 보내기 \(long)", own: false)], "할 일은 1건이에요. 택배 보내기 \(long).")
 check(InboxPlanner.tellPlaces(saved) == "저장된 주소는 3곳이에요. 한빛상사, 그린텍 거래처, 엄마 집.", "says the saved places")
 let list = InboxPlanner.listing([hanbit, item("우유 사기"), item("남의 목록 일", own: false)], places: InboxPlanner.places(in: [hanbit]))
 check(list.contains("[s1] 한빛상사 | address: \(long)") && list.contains("- 우유 사기") && !list.contains("남의"), "for Claude: refs, own notes, nothing from other lists")

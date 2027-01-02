@@ -7434,7 +7434,7 @@ final class SessionViewModel: ObservableObject {
         switch wish {
         case .start(nil):
             walkAskedAt = Date()
-            answerFree(spoken, "몇 분쯤 걸으실 거예요? 5분, 10분, 20분처럼 말해 주세요.")
+            answerFree(spoken, "5분, 10분, 20분 가운데 몇 분쯤 걸으실 거예요?")
         case .start(let minutes?):
             transcript.append(TranscriptMessage(role: .user, text: spoken))
             startWalk(minutes: minutes)
@@ -7448,6 +7448,7 @@ final class SessionViewModel: ObservableObject {
         case .hold, .goOn, .next, .again:
             transcript.append(TranscriptMessage(role: .user, text: spoken))
             if wish == .next, walk?.canGoOn == false {
+                holdWalk(false) // also when it stood still: that is what is being said
                 answerHere("이번 산책의 마지막 이야기예요. 이어서 들려드릴게요.")
                 return true
             }

@@ -46,5 +46,9 @@ enum DemoMode {
     /// The menu with concentrating and thinking unfolded
     static var showMenuMind: Bool { isActive && arguments.contains("-demoMenuMind") }
     static var showFocusOver: Bool { isActive && arguments.contains("-demoFocusOver") }
+    /// The sentences of the page, to choose one for copying by hand (with `-demoReading`)
+    static var showCopyPick: Bool { isActive && arguments.contains("-demoCopyPick") }
+    /// The sentences copied so far
+    static var showCopies: Bool { isActive && arguments.contains("-demoCopies") }
     static var showPowerSave: Bool { isActive && arguments.contains("-demoPowerSave") }
 }

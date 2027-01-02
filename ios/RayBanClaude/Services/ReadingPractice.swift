@@ -5,18 +5,58 @@ import Foundation
 
 /// "필사하자": one good sentence of the page, a few words at a time, at the speed of the hand
 enum CopySentence {
-    /// (examples: 필사하자, 이쪽에서필사할문장불러줘, 받아쓰기하자, https://regex101.com)
-    static func asks(_ text: String) -> Bool {
-        let words = ReadingPlanner.compact(text)
-        return words.range(of: "^(민자야)?(이제|그럼|자|나|우리)*(이쪽|이페이지|여기)?(에서|의)?(좋은문장|문장)?(하나|한문장)?(을|를)?(필사|받아쓰기|베껴쓰기)(할문장)?(을|를|좀|하나)*(하자|할래|할게|하고싶어|시작|시작해|시작하자|시작할게|해보자|해볼래|불러|불러줘|불러줄래|해줘)?(요)?$", options: .regularExpression) != nil
+    static func asks(_ text: String) -> Bool { start(text) != nil }
+
+    /// Whose sentence it is to be (user, 2027-01-02: not only the one the app picks)
+    enum Start: Equatable {
+        /// Still to be said: read aloud by the user, or "골라 줘"
+        case open
+        /// The app picks one; the only way that asks Claude
+        case ours
+        /// The one that was just heard
+        case last
+        /// Read aloud in the same breath
+        case named(String)
     }
 
-    enum Reply: Equatable { case next, again, stop }
+    /// (examples: 필사하자, 이쪽에서필사할문장불러줘, 받아쓰기하자, 방금문장필사할래, 내가고른문장필사할게, https://regex101.com)
+    static func start(_ text: String) -> Start? {
+        let words = ReadingPlanner.compact(text)
+        func has(_ pattern: String) -> Bool { words.range(of: pattern, options: .regularExpression) != nil }
+        let wish = "(하자|할래|할게|하고싶어|시작|시작해|시작하자|시작할게|해보자|해볼래|불러|불러줘|불러줄래|해줘)?(요)?$"
+        if has("^(민자야)?(이제|그럼|자|나)*(이|그|방금|방금전|지금|아까)(읽은|들은|읽어준|나온|그)*(문장|구절|글귀)(을|를|좀|하나)*(필사|받아쓰기|베껴쓰기)(를|을|좀)?\(wish)") { return .last }
+        if has("^(민자야)?(이제|그럼|자|나)*(이쪽|이페이지|여기)?(에서|의)?(좋은)?(필사)(할|하기좋은|할만한)(문장|구절)(을|를|좀|하나|한문장)*(골라|추천해|찾아)(줘|줄래|주세요)?(요)?$") { return .ours }
+        if has("^(민자야)?(이제|그럼|자|나|우리)*(이쪽|이페이지|여기)?(에서|의)?(좋은문장|문장)?(하나|한문장)?(을|를)?(필사|받아쓰기|베껴쓰기)(할문장)?(을|를|좀|하나)*\(wish)") {
+            return has("좋은문장|할문장") ? .ours : .open
+        }
+        if has("^(민자야)?(이제|그럼|자|나)*(내가|내맘에드는|마음에드는|맘에드는)(고른|고를|정한|좋아하는)?(문장|구절)?(을|를|으로|로|좀)*(필사|받아쓰기|베껴쓰기)\(wish)") { return .open }
+        // "우리는 여기서 선행도 … 유의해야 합니다, 이 문장 필사할래"
+        if let tail = text.range(of: "[,.!?”\"’]*\\s*(이|라는|이라는|하는)? ?(문장|구절|말)(을|를)? ?(좀 )?필사 ?(하자|할래|할게|해 ?줘|하고 ?싶어)(요)?[.!? ]*$", options: .regularExpression) {
+            let named = String(text[..<tail.lowerBound])
+            if ReadingPlanner.compact(named).count >= shortestNamed { return .named(named) }
+        }
+        return nil
+    }
+    private static let shortestNamed = 6
+
+    /// The answer to "어떤 문장을 쓸까요?" (examples: 골라줘, 네가골라줘, 아무거나, https://regex101.com)
+    static func leavesIt(_ text: String) -> Bool {
+        ReadingPlanner.compact(text).range(of: "^(민자야)?(그냥)?(네가|니가|너가|민자가|알아서|좋은거|좋은문장|아무거나|하나|한문장)*(으로|로|을|를)?(골라|골라봐|추천해|정해|찾아)(줘|줄래|주세요)?(요)?$|^(민자야)?(그냥)?(아무거나|알아서해|알아서해줘)(요)?$", options: .regularExpression) != nil
+            || start(text) == .ours
+    }
+
+    /// (examples: 필사한문장보여줘, 필사노트열어줘, 필사모음, https://regex101.com)
+    static func asksForList(_ text: String) -> Bool {
+        ReadingPlanner.compact(text).range(of: "^(민자야)?(내가|그동안|지금까지)?(필사한(문장|글|거|것)(들)?|필사(노트|목록|모음|기록))(을|를|좀|다|다시)*(보여줘|열어줘|열어|보기|볼래|보자|보고싶어|줘)?(요)?$", options: .regularExpression) != nil
+    }
+
+    enum Reply: Equatable { case next, again, stop, other }
     /// (examples: 다음, 다썼어, 한번더, 못들었어, 그만할래, https://regex101.com)
     static func reply(_ text: String) -> Reply? {
         let words = ReadingPlanner.compact(text)
         func has(_ pattern: String) -> Bool { words.range(of: pattern, options: .regularExpression) != nil }
         if has("^(민자야)?(이제)?(필사|받아쓰기)?(는|를|은)?(여기까지|그만|그만해|그만할래|그만할게|그만하자|끝|끝낼래|끝내자|종료|됐어|중지)(만)?(하자|할래|할게)?(요)?$") { return .stop }
+        if has("^(민자야)?(아니|아니야|아니요)?(이거|이문장|그문장|그거)?(말고|아니야|아닌데|아니고)?(다른(문장|거|걸|것|걸로|문장으로|거로)|이문장아니야|그문장아니야|이거아니야|그거아니야)(으로|로|을|를)?(할래|하자|쓸래|바꿔줘|줘|골라줘|찾아줘)?(요)?$") { return .other }
         if has("^(민자야)?(다시|한번더|한번만더|다시한번|또|또한번|뭐라고|못들었어|못적었어|잘안들려|놓쳤어)(말해줘|불러줘|불러줄래|들려줘|읽어줘|해줘|말해)?(요)?$") { return .again }
         if has("^(민자야)?(응|네|어|자|이제)?(다음|다음이요|다음거|다음말|다썼어|다적었어|다했어|썼어|적었어|됐습니다|계속|계속해|계속해줘|그다음|넘어가|네|응|예|오케이|좋아)(요|불러줘|으로)?$") { return .next }
         return nil

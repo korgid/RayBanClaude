@@ -44,6 +44,7 @@ struct ContentView: View {
                     .ignoresSafeArea()
             }
             .sheet(item: $page) { pageView($0) }
+            .sheet(isPresented: $viewModel.picksSentence, onDismiss: { viewModel.sentencePicked() }) { pickPage }
             .fullScreenCover(isPresented: $viewModel.wantsBookCamera) { BookCameraView(viewModel: viewModel, onPicture: { viewModel.bookPhotographed($0) }, onClose: { viewModel.bookCameraClosed(byItself: $0) }) }
             .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
                           maxSelectionCount: SessionViewModel.maxAttachedPhotos, matching: .images)
@@ -70,6 +71,8 @@ struct ContentView: View {
                 if DemoMode.showPlaylists { page = .playlists }
                 if DemoMode.showThoughts { page = .thoughts }
                 if DemoMode.showMenuMind || DemoMode.showMenu || DemoMode.showOtherGroups { menuOpen = true }
+                if DemoMode.showCopies { page = .copies }
+                if DemoMode.showCopyPick { viewModel.picksSentence = true }
             }
             .onChange(of: viewModel.config.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
             .onChange(of: scenePhase) { _, phase in
@@ -390,6 +393,17 @@ struct ContentView: View {
             sheetPage { ReadingRecordsView(viewModel: viewModel) }
         case .thoughts:
             sheetPage { ThoughtsView() }
+        case .copies:
+            sheetPage { CopiedSentencesView(store: .shared) }
+        }
+    }
+
+    private var pickPage: some View {
+        NavigationStack {
+            CopyPickView(viewModel: viewModel)
+                .hudList()
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .topBarLeading) { Button(tr("Cancel", "취소")) { viewModel.picksSentence = false } } }
         }
     }
 
@@ -447,6 +461,8 @@ struct ContentView: View {
             viewModel.endFocus()
         case .think(let own):
             viewModel.startThinking(own: own)
+        case .copySentence:
+            viewModel.pickSentence()
         case .listeningPlace:
             viewModel.toggleListeningPlace()
         case .playlist(let name, let shuffle):
@@ -797,11 +813,15 @@ struct ContentView: View {
                 readingButton(reading.isByHand ? "camera" : "doc.text.viewfinder", reading.isByHand ? tr("Take picture", "촬영") : tr("Analyze page", "페이지 분석")) { viewModel.analyzePage() }
                     .disabled(viewModel.takesPictures)
                 readingButton("lightbulb", tr("Explain", "설명 시작")) { viewModel.explainNow() }
-                if isOwn { readingButton("arrow.counterclockwise", tr("Hear again", "다시 듣기")) { viewModel.readAgain() } }
+                if isOwn {
+                    readingButton("arrow.counterclockwise", tr("Hear again", "다시 듣기")) { viewModel.readAgain() }
+                    readingButton("pencil.line", tr("Copy", "필사")) { viewModel.pickSentence() }
+                }
             }
             if !isOwn {
                 HStack(spacing: 6) {
                     readingButton("arrow.counterclockwise", tr("From the start", "처음부터 다시")) { viewModel.readAgain() }
+                    readingButton("pencil.line", tr("Copy", "필사")) { viewModel.pickSentence() }
                     // Several pages first, then read one after the other (user, 2027-01-01)
                     if viewModel.collects {
                         readingButton("checkmark", tr("That is all (\(viewModel.stack.waiting.count))", "다 찍었어요 (\(viewModel.stack.waiting.count)장)")) { viewModel.pagesCollected() }

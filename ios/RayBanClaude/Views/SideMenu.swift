@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Pages that open over the main screen
 enum AppPage: String, Identifiable {
-    case settings, meetings, places, playlists, readings, thoughts
+    case settings, meetings, places, playlists, readings, thoughts, copies
 
     var id: String { rawValue }
 }
@@ -29,6 +29,8 @@ enum FunctionTap {
     case endFocus
     /// Think a question through: one of the user's own, or one the app chooses
     case think(own: Bool)
+    /// A sentence of the book is chosen and dictated
+    case copySentence
     case listeningPlace
     /// A registered YouTube playlist by its name
     case playlist(String, shuffle: Bool)
@@ -129,6 +131,8 @@ struct SideMenu: View {
                 child(viewModel.config.readingStyle == style ? "checkmark.circle" : "play.circle", tr(style.english, style.korean)) { onTap(.read(style)) }
             }
             child("square.stack", tr("Photograph several pages, then read", "여러 쪽 찍어 두고 읽기")) { onTap(.collectPages) }
+            if viewModel.reading != nil { child("pencil.line", tr("Copy a sentence by hand", "필사하기")) { onTap(.copySentence) } }
+            child("text.quote", tr("Copied sentences", "필사한 문장")) { onTap(.open(.copies)) }
             child("headphones", tr("Listen again", "다시 듣기")) { onTap(.open(.readings)) }
         }
         group(.focus, icon: "timer", color: .hudOK, title: tr("Concentrating", "집중 시간")) {

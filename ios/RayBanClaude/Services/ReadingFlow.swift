@@ -323,7 +323,7 @@ enum ReadingWish: String, CaseIterable {
         explain_only = no reading aloud; read_myself = the person reads; level = for whom it is explained (value); explain_delay = minutes until the explanation (value; 0 = at once, no value = only when asked); \
         picture_wait = seconds before a picture (value); show_picture = the last picture on the screen; resume_book = go on where the last reading ended; \
         ask_first = before an explanation ask the person what they think it means; ask_nothing = explain without asking first; \
-        copy_sentence = dictate a good sentence of the page slowly, to be copied by hand (필사); ask_author = talk with the author of the book, whose answers are imagined
+        copy_sentence = a sentence of the page is dictated slowly, to be copied by hand (필사); the app asks which one; ask_author = talk with the author of the book, whose answers are imagined
         """
 }
 

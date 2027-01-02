@@ -49,6 +49,9 @@ final class ReadingArchive {
     /// Everything that was read in this reading so far
     var text: String { running.flatMap { sources[$0.name] }?.map(\.text).joined(separator: "\n") ?? "" }
 
+    /// The same, picture by picture
+    var pages: [ReadingRecord.Source] { running.flatMap { sources[$0.name] } ?? [] }
+
     private var running: Running?
     private let writer = ReadingSoundWriter()
     /// Pieces are written one after the other, however long one takes to make

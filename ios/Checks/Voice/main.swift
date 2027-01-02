@@ -249,6 +249,12 @@ if arguments.count >= 4 {
     check(halves.samples.count == 1 + 30 + 1 + 27 && halves.samples[31] == 0.5, "a long silence is shortened, the one at the end, too")
     let brief = NaturalVoiceEngine.paced(SpokenSound(samples: [0.5, 0, 0, 0.5], rate: 100), rest: 0.3)
     check(brief.samples.prefix(4) == [0.5, 0, 0, 0.5] && brief.samples.count == 4 + 27, "a short one stays")
+    let words = [Float](repeating: 0.5, count: 5), breath = [Float](repeating: 0, count: 8), stop = [Float](repeating: 0, count: 15)
+    let stopped = NaturalVoiceEngine.paced(SpokenSound(samples: words + breath + words + stop + words, rate: 100), rest: 0.28, stops: 1)
+    let longer = [Float](repeating: 0, count: 28)
+    let wantedSound: [Float] = [words, breath, words, longer, words].flatMap { $0 }
+    check(Array(stopped.samples.prefix(51)) == wantedSound, "a full stop the voice made too short is as long as chosen, the breath stays")
+    check(["왔다. 갔다.", "왔다.", "“왔다.” 그는 말했다. 3.5초였다.", "왜? 그래! 응"].map(NaturalVoiceEngine.stops) == [1, 0, 2, 2], "sentence ends within a text")
     check([0.05, 0.25, 0.45, 0.7].map { NaturalVoiceEngine.kept($0, rest: 0.18) }.enumerated().allSatisfy { abs($0.element - [0.05, 0.14, 0.18, 0.18][$0.offset]) < 0.001 }, "within a word, a breath, a full stop: each longer than the one before")
     do {
         // The explanations of a record the user found uneven (2027-01-02)

@@ -147,6 +147,29 @@ print("Copying, the author, mending, some days later")
 do {
     for text in ["필사하자", "민자야 필사할래", "이 쪽에서 필사할 문장 하나 불러 줘", "받아쓰기하자", "이제 필사 시작하자", "좋은 문장 하나 필사해 보자"] { check(CopySentence.asks(text), text) }
     for text in ["필사가 무슨 뜻이야", "필사적으로 막았다는 거야", "필사는 왜 좋아", "문장 불러 줘"] { check(!CopySentence.asks(text), "not: " + text) }
+    for (text, start) in [("필사하자", CopySentence.Start.open), ("민자야 필사할래", .open), ("내가 고른 문장 필사할래", .open), ("마음에 드는 문장 필사하고 싶어", .open), ("이 쪽에서 필사할 문장 하나 불러 줘", .ours), ("필사할 문장 골라 줘", .ours), ("좋은 문장 하나 필사해 보자", .ours),
+                          ("이 문장 필사하자", .last), ("방금 읽은 문장 필사할래", .last), ("방금 문장 필사해 줘", .last), ("선행도 악행 못지않게, 이 문장 필사할래", .named("선행도 악행 못지않게"))] { check(CopySentence.start(text) == start, "whose sentence: \(text) \(String(describing: CopySentence.start(text)))") }
+    for text in ["골라 줘", "네가 골라 줘", "아무거나", "민자가 좋은 문장 골라 줘", "알아서 골라 줘"] { check(CopySentence.leavesIt(text), "the app picks: " + text) }
+    for text in ["필사한 문장 보여 줘", "필사 노트 열어 줘", "내가 필사한 글 다시 볼래"] { check(CopySentence.asksForList(text) && !CopySentence.asks(text), text) }
+    for text in ["필사한 까닭이 뭐야", "필사하자", "문장 보여 줘"] { check(!CopySentence.asksForList(text), "no list: " + text) }
+    for text in ["다른 문장", "아니 다른 거로 할래", "이 문장 말고 다른 거"] { check(CopySentence.reply(text) == .other, text) }
+    // Chosen by reading it aloud (user, 2027-01-02, with this very sentence)
+    let wanted = "우리는 여기서 선행도 악행 못지않게 사람들의 미움을 살 수 있다는 점을 유의해야 합니다."
+    let pages = CopySentence.pages([(numbers: [142, 143], text: "— 142쪽 —\n\n[미움에 대하여]\n\n인간은 두려움을 불러일으키는 자보다 사랑을 베푸는 자를 해칠 때에 덜 주저합니다. 왜 그럴까요?\n\n— 143쪽 —\n\n군주는 미움을 피해야 합니다. 그가 [?]을 잃었다."),
+                                    (numbers: [144], text: "황제들은 병사를 만족시키려 애썼습니다. \(wanted) 그래서 군주는 나라를 지키려고 때로 선하지 않아야 합니다.")])
+    check(pages.map(\.number) == [142, 143, 144] && pages.map(\.sentences.count) == [2, 1, 3] && Set(pages.map(\.id)).count == 3, "pages by their numbers, no heading, no sentence with a hole: \(pages.map(\.sentences.count))")
+    for heard in [wanted, "우리는 여기서 선행도", "우리는 여기서 성행도 악행 못지 않게 사람들의 미움을 살 수 있다는 점을 유의해야 합니다", "선행도 악행 못지않게", "우리는 여기서 선행도 이 문장으로 할래", "민자야 우리는 여기서 선행도 악행 못지않게"] {
+        check(CopySentence.find(heard, in: pages).map { $0.sentence == wanted && $0.page == 144 } == true, "found as printed: \(heard) \(String(describing: CopySentence.find(heard, in: pages)?.cost))")
+    }
+    check(CopySentence.find("황제들은 병사를 만족시키려 애썼습니다 " + wanted, in: pages)?.sentence == wanted, "two sentences read: the longer one")
+    check(CopySentence.find("사랑을 베푸는 자를 해칠 때에", in: pages)?.page == 142, "on a page before, from its middle")
+    for heard in ["오늘 저녁에 뭐 먹을까", "음", "그래서", "내일 아침에 회의가 있어요", "비가 올 것 같아서 우산을 가져왔어요"] { check(CopySentence.find(heard, in: pages) == nil, "not in the book: \(heard) \(String(describing: CopySentence.find(heard, in: pages)))") }
+    func answer(_ text: String) -> CopySentence.Answer { CopySentence.answer(text, in: pages, isCommand: ReadingPlanner.isCommand, isQuestion: ReadingTalk.wantsAnswer) }
+    func isSentence(_ text: String) -> Bool { if case .sentence = answer(text) { return true } else { return false } }
+    check(isSentence(wanted) && isSentence("인간은 두려움을 불러일으키는 자보다") && answer("골라 줘") == .ours && answer("그만할래") == .stop && answer("독서종료") == .command && answer("선행이 무슨 뜻이야") == .question && answer("오늘 저녁은 김치찌개로") == .unknown, "every answer to “어떤 문장을 쓸까요?”")
+    check(answer("인간은 두려움을 불러일으키는 자보다가 무슨 뜻이야") == .question, "a question about a sentence is answered, not dictated")
+    let first = CopiedSentence(text: wanted, page: 144, book: "군주론", at: start), again = CopiedSentence.adding(CopiedSentence(text: wanted, page: nil, book: nil, at: start + 60), to: [CopiedSentence(text: "다른 문장이다.", page: 3, book: nil, at: start), first])
+    check(again.count == 2 && again[0].text == wanted && again[0].source == "군주론 · 144쪽" && again[0].at == start + 60 && again[1].source == "3쪽", "copied again: once, on top, with what is known")
     for (text, reply) in [("다음", CopySentence.Reply.next), ("다 썼어", .next), ("응 다음", .next), ("다시", .again), ("한 번 더 불러 줘", .again), ("못 들었어", .again), ("그만할래", .stop), ("필사는 여기까지", .stop)] { check(CopySentence.reply(text) == reply, text) }
     for text in ["다음 페이지", "군주는 백성에게", "독서종료", "다시 읽어 봐야 할 문장이네"] { check(CopySentence.reply(text) == nil, "no answer while writing: " + text) }
     let sentence = "군주는 백성에게 미움을 받지 않는 것을 무엇보다 앞세워야 한다, 그래야 나라가 선다."

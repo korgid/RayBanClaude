@@ -67,8 +67,10 @@ struct ThoughtsView: View {
     }
 
     private func caption(_ entry: FocusLog.Entry) -> String {
-        ([entry.at.formatted(date: .abbreviated, time: .shortened), tr("\(entry.minutes) of \(entry.planned) min", "\(entry.planned)분 가운데 \(entry.minutes)분")]
-            + [entry.drift.map { tr("wandering: \($0.english)", "딴생각 \($0.korean)") }].compactMap { $0 }).joined(separator: " · ")
+        let length = entry.minutes >= entry.planned ? tr("\(entry.minutes) min", "\(entry.minutes)분")
+                                                    : tr("\(entry.minutes) of \(entry.planned) min", "\(entry.planned)분 가운데 \(entry.minutes)분")
+        let wandering = entry.drift.map { tr("wandering: \($0.english)", "딴생각 \($0.korean)") }
+        return [entry.at.formatted(date: .abbreviated, time: .shortened), length, wandering].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func page(_ thought: Thought) -> some View {

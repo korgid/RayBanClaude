@@ -659,7 +659,7 @@ enum ReadingPlanner {
         asksToExplain(text, silent: false) || delay(askedBy: text) != nil || asksToGoOn(text) || asksToPhotograph(text) || asksToCollect(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil || noteSpeed(askedBy: text, reading: true) != nil
             || gap(askedBy: text, reading: true) != nil || style(askedBy: text, reading: true) != nil || level(askedBy: text) != nil || asksToShowPicture(text)
             || wait(askedBy: text, reading: true) != nil || hearing(askedBy: text) != nil || ReadingGuess.wanted(by: text) != nil
-            || CopySentence.asks(text) || AuthorTalk.asks(text) != nil || GrowthLog.asks(text) || ReadingGrowth.isRefused(by: text)
+            || CopySentence.asks(text) || CopySentence.asksForList(text) || AuthorTalk.asks(text) != nil || GrowthLog.asks(text) || ReadingGrowth.isRefused(by: text)
     }
 
     static func isUnclear(_ text: String) -> Bool { compact(text).count < unclearLetters }

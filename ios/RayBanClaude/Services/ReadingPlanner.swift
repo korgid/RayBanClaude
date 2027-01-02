@@ -2384,7 +2384,11 @@ struct ReadingPace: Hashable {
     var speed: ReadingSpeed = .normal
     var gap: ReadingGap = .medium
     var voice: ReadingVoice = .woman
+    /// Another voice of the engine, for the people in a story
+    var speaker: Int32?
 
+    /// Number of the voice in the engine
+    var sound: Int32 { speaker ?? voice.rawValue }
     var rate: Float { speed.rate }
     var appleFactor: Float { speed.appleFactor }
     /// Between two sentences; whoever wants it slower wants longer pauses, too

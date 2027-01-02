@@ -376,6 +376,15 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Compiled on a Mac, all checks passed (run 53221434235, commit 486ecb9, file `Minja_202701020930`); merged into `claude/reading-aide`. Handed over only after the user's yes.
 - Not verified on hardware, not in the count: four taps on the glasses arrive as two events (`tapsPerSelect`).
 
+## Stories for a walk, "산책 이야기 들려줘" (branch `claude/walk-story`, 2027-01-02, asked for by the user after a sample; not in any install file yet)
+- 11 stories lie in the app (`WalkStories.swift`, text with voice marks and silences): no cost, no network. Each was checked against the source that stands with it and says itself where historians doubt. Names instead of "그", no digits, every sentence ends in ~요 (`ios/Checks/WalkStory`).
+- `WalkStory.swift`: which ones fit the time (never heard first, then heard longest ago; at most one minute over), the steps of one walk (title, lines, "절반쯤 걸으셨어요" between two stories from 10 minutes on), and the words: start with or without minutes, stop, hold, go on, next, again.
+- Start: by voice (without minutes the app asks), typed, or menu "산책 이야기" with 5, 10, 20 minutes. Voices 1 (tells), 7 and 9 (`ReadingPace.speaker`), speed 0.9.
+- While it is told: no microphone, no camera, no glasses session (`enterQuiet`), so "Hey Meta" and the touchpad stay Meta's. Earphone buttons and the lock screen stop, go on, and jump. The user calls 민자 by button as always; afterwards the story goes on at the line that was cut off.
+- Ends with: its last line, "그만", the button, a route, YouTube, Claude, a meeting, a book, power save, or ten minutes stopped. Every way ends in `releaseEverything` or hands the sound on, so that music goes on (`usesSound` knows `walk`).
+- Call, Siri, alert: the line is told again when the sound is free (`SoundReturn`). Earphones gone: it waits.
+- Not tested on the iPhone: telling for 20 minutes behind a locked screen, music going on afterwards, the earphone buttons, the three voices of the app's own engine at 0.9.
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

@@ -40,5 +40,9 @@ enum DemoMode {
     static var showReadingOpen: Bool { isActive && arguments.contains("-demoReadingOpen") }
     /// The page with the shutter while several pages are being photographed
     static var showBookCamera: Bool { isActive && arguments.contains("-demoBookCamera") }
+    /// The sentences of the page, to choose one for copying by hand (with `-demoReading`)
+    static var showCopyPick: Bool { isActive && arguments.contains("-demoCopyPick") }
+    /// The sentences copied so far
+    static var showCopies: Bool { isActive && arguments.contains("-demoCopies") }
     static var showPowerSave: Bool { isActive && arguments.contains("-demoPowerSave") }
 }

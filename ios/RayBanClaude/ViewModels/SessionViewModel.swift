@@ -2932,7 +2932,7 @@ final class SessionViewModel: ObservableObject {
                 sayHere(tr("No book is being read. Start with “start reading”.", "지금은 독서 중이 아니에요. 먼저 “독서시작”이라고 말해 주세요."))
                 return true
             }
-            if let question { await talkWithAuthor(question) } else { await copySentence() }
+            if let question { await talkWithAuthor(question) } else { await copySentence(text) }
             if reading != nil, state != .idle || reading?.isPaused == true, !callWatch.inProgress { restForReading() }
             return true
         }
@@ -2994,6 +2994,17 @@ final class SessionViewModel: ObservableObject {
             heldQuestion = nil
             transcript.append(TranscriptMessage(role: .user, text: text))
             await changeReadingGap(wish)
+            return true
+        }
+        if !stallAnswerPending, !meeting.isActive, CopySentence.asksForList(text) {
+            heldQuestion = nil
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            wantedPage = .copies
+            guard reading != nil else {
+                sayHere(tr("Here are the sentences you have copied.", "필사한 문장을 열었어요."))
+                return true
+            }
+            if state != .idle || reading?.isPaused == true { restForReading() }
             return true
         }
         if !stallAnswerPending, reading == nil, ReadingPlanner.asksForRecords(text) {
@@ -5383,64 +5394,225 @@ final class SessionViewModel: ObservableObject {
         await sayAndWait(line, patient: true, pace: pace)
     }
 
-    /// "필사하자": a good sentence, a few words at a time
-    private func copySentence() async {
-        await practise { goesOn in
-            let notice = config.readingNoticePace, slow = config.readingPlacePace.said(by: config.voiceBook)
-            let text = await openText(goesOn: goesOn)
-            guard goesOn() else { return }
-            guard !text.isEmpty else { return await sayPractice(Self.noText, pace: notice) }
-            let answer = await askPractice("필사할 문장", system: CopySentence.instructions, user: text.joined(separator: "\n"), maxTokens: CopySentence.maxTokens)
-            guard goesOn() else { return }
-            guard let answer else { return await sayPractice(noPracticeAnswer, pace: notice) }
-            guard let choice = CopySentence.choice(answer, from: text) else {
-                return await sayPractice("이 쪽에는 필사하기에 알맞은 문장을 찾지 못했어요.", pace: notice)
-            }
-            await sayPractice("이 문장을 골랐어요. 먼저 한 번 들어 보세요.", pace: notice)
-            guard goesOn() else { return }
-            transcript.append(TranscriptMessage(role: .assistant, text: "✍️ \(choice.sentence)"))
-            await sayAndWait(choice.sentence, patient: true, pace: config.readingPace)
-            guard goesOn() else { return }
-            await sayPractice("이제 천천히 불러 드릴게요. 다 쓰시면 “다음”, 못 들으셨으면 “다시”라고 해 주세요.", pace: notice)
-            let pieces = CopySentence.pieces(choice.sentence)
-            var index = 0, isSaid = false, silences = 0
-            while index < pieces.count {
-                guard goesOn() else { return }
-                if !isSaid {
-                    await askAloud(pieces[index], pace: slow)
-                    isSaid = true
-                }
-                let words: String
-                switch await hearAnswer(wait: CopySentence.wait, isShort: { CopySentence.reply($0) != nil }, goesOn: goesOn) {
-                case .gone: return
-                case .silent:
-                    silences += 1
-                    guard silences < Self.mostSilences else { return await sayPractice("필사는 여기까지 할게요.", pace: notice) }
-                    isSaid = false
-                    continue
-                case .said(let heard): words = CallNames.current.withoutOwn(heard)
-                }
-                silences = 0
-                switch CopySentence.reply(words) {
-                case .next?: (index, isSaid) = (index + 1, false)
-                case .again?: isSaid = false
-                case .stop?: return await sayPractice("필사는 여기까지 할게요.", pace: notice)
-                case nil where ReadingPlanner.isCommand(words): return handOver(.command(words), heard: words)
-                // The words of the sentence, said while writing, are no question
-                case nil where ReadingTalk.wantsAnswer(words) && !ReadingPlanner.compact(choice.sentence).contains(ReadingPlanner.compact(words)):
-                    return handOver(.question(words), heard: words)
-                case nil: break
-                }
-            }
-            guard goesOn() else { return }
-            await sayPractice("다 쓰셨어요. 쓰신 글을 보면서 한 번 더 들어 보세요.", pace: notice)
-            guard goesOn() else { return }
-            await sayAndWait(choice.sentence, patient: true, pace: config.readingPace)
-            for hint in choice.hints {
-                guard goesOn() else { return }
-                await sayPractice("“\(hint.word)”. \(PoliteStyle.polite(hint.rule))", pace: config.readingNotePace)
+    // MARK: Copying a sentence by hand ("필사", `CopySentence`)
+
+    /// Chosen by touch on the page of sentences
+    enum CopyPick: Equatable { case ours, sentence(String, page: Int?) }
+    var copyPick: CopyPick?
+    /// The page with the sentences is open
+    @Published var picksSentence = false
+    /// The book was stopped for it, not by the user
+    private var heldForCopy = false
+    nonisolated static let copyBookKey = "RayBanClaudeCopyBook"
+
+    /// The button: the book waits while a sentence is being chosen
+    func pickSentence() {
+        guard reading != nil else { return }
+        heldForCopy = !readingHeld && !readsOwn
+        copyPick = nil
+        holdReading()
+        picksSentence = true
+    }
+
+    /// The page is gone: what was tapped is dictated, otherwise the book goes on
+    func sentencePicked() {
+        let held = heldForCopy
+        heldForCopy = false
+        guard reading != nil else { copyPick = nil; return }
+        guard copyPick != nil else {
+            if held, readingHeld { readOnAfterTalk() }
+            return
+        }
+        if held { readingWaitsUntil = .distantPast } // it goes on by itself afterwards
+        handOver(.command("필사하자"), heard: "필사하자")
+    }
+
+    /// Everything that was read in this reading, as it is printed, the open pages last
+    func copyPages() -> [CopySentence.Page] {
+        var sources = ReadingArchive.shared.pages.map { (numbers: $0.pages, text: $0.text) }
+        if let page = kept {
+            // While it is still coming the last line may be half a sentence
+            let answer = page.state == .whole ? page.text : page.text.split(separator: "\n", omittingEmptySubsequences: false).dropLast().joined(separator: "\n")
+            let text = ReadingPlanner.source(answer)
+            if !text.isEmpty, sources.last?.text != text {
+                let numbers = ReadingPages.numbers(inAnswer: answer)
+                sources.removeAll { $0.text == text || !numbers.isEmpty && $0.numbers == numbers }
+                sources.append((numbers, text))
             }
         }
+        let pages = CopySentence.pages(sources)
+        // Turned meanwhile, or the file of the texts is switched off: what stands on the screen
+        guard pages.isEmpty else { return pages }
+        if readsOwn { return ownPages.isEmpty ? [] : [CopySentence.Page(id: 0, number: nil, sentences: ownPages.flatMap(ReadingPlanner.sentences))] }
+        return readingText.pages.map { CopySentence.Page(id: $0.id, number: $0.number, sentences: $0.steps.filter { !$0.isNote }.map(\.text)) }.filter { !$0.sentences.isEmpty }
+    }
+
+    /// As it is printed; nil when nothing of the book has been heard
+    var lastHeardSentence: String? {
+        guard let now = readingText.now, let page = readingText.pages.first(where: { $0.id == now.page }),
+              let text = page.steps.prefix(now.step + 1).last(where: { !$0.isNote })?.text else { return nil }
+        return CopySentence.find(text, in: copyPages())?.sentence
+    }
+
+    /// "필사하자": a sentence the user likes, or one the app picks, a few words at a time. Kept with the page afterwards
+    private func copySentence(_ wish: String) async {
+        let pick = copyPick, last = lastHeardSentence
+        copyPick = nil
+        await practise { goesOn in
+            let notice = config.readingNoticePace
+            // The text of an open page may still be on its way
+            let text = await openText(goesOn: goesOn)
+            guard goesOn() else { return }
+            let pages = copyPages()
+            guard !text.isEmpty || !pages.isEmpty else { return await sayPractice(Self.noText, pace: notice) }
+            func number(of sentence: String) -> Int? { pages.last { $0.sentences.contains(sentence) }?.number ?? CopySentence.find(sentence, in: pages)?.page }
+
+            var start = CopySentence.start(wish) ?? .open
+            var tapped: (sentence: String, page: Int?)?
+            switch pick {
+            case .ours?: start = .ours
+            case .sentence(let sentence, let page)?: tapped = (sentence, page)
+            case nil: break
+            }
+            while goesOn() {
+                var choice: CopySentence.Choice, page: Int?, line = "이 문장이에요. 먼저 한 번 들어 보세요."
+                if let given = tapped {
+                    (choice, page) = (CopySentence.Choice(sentence: given.sentence), given.page)
+                } else if case .named(let words) = start, let found = CopySentence.find(words, in: pages) {
+                    (choice, page) = (CopySentence.Choice(sentence: found.sentence), found.page)
+                } else if start == .last, let last {
+                    (choice, page) = (CopySentence.Choice(sentence: last), number(of: last))
+                } else if start == .ours {
+                    let answer = await askPractice("필사할 문장", system: CopySentence.instructions, user: text.joined(separator: "\n"), maxTokens: CopySentence.maxTokens)
+                    guard goesOn() else { return }
+                    guard let answer else { return await sayPractice(noPracticeAnswer, pace: notice) }
+                    guard let ours = CopySentence.choice(answer, from: text) else {
+                        return await sayPractice("이 쪽에는 필사하기에 알맞은 문장을 찾지 못했어요.", pace: notice)
+                    }
+                    (choice, page, line) = (ours, number(of: ours.sentence), "이 문장을 골랐어요. 먼저 한 번 들어 보세요.")
+                } else {
+                    if case .named = start { await sayPractice("그 문장은 읽은 쪽에서 찾지 못했어요.", pace: notice) }
+                    guard goesOn() else { return }
+                    switch await askForSentence(pages, goesOn: goesOn) {
+                    case .found(let found): (choice, page) = (CopySentence.Choice(sentence: found.sentence), found.page)
+                    case .ours:
+                        start = .ours
+                        continue
+                    case .over: return
+                    }
+                }
+                guard await dictate(choice, page: page, saying: line, goesOn: goesOn) == .another else { return }
+                (start, tapped) = (.open, nil)
+            }
+        }
+    }
+
+    private enum SentenceAnswer { case found(CopySentence.Found), ours, over }
+    private static let mostMisses = 2
+    private static let waitsForSentence: TimeInterval = 45
+
+    /// "어떤 문장을 쓸까요?": the user reads it aloud, or only its beginning
+    private func askForSentence(_ pages: [CopySentence.Page], goesOn: () -> Bool) async -> SentenceAnswer {
+        let notice = config.readingNoticePace
+        let over = "필사는 다음에 해요."
+        var line = "어떤 문장을 쓸까요? 첫머리를 읽어 주시거나, “골라 줘”라고 해 주세요."
+        for _ in 0...Self.mostMisses {
+            guard goesOn() else { return .over }
+            transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
+            await askAloud(line, pace: notice)
+            let words: String
+            switch await hearAnswer(wait: Self.waitsForSentence, isShort: { CopySentence.leavesIt($0) || CopySentence.reply($0) == .stop }, goesOn: goesOn) {
+            case .gone: return .over
+            case .silent:
+                await sayPractice(over, pace: notice)
+                return .over
+            case .said(let heard): words = CallNames.current.withoutOwn(heard)
+            }
+            transcript.append(TranscriptMessage(role: .user, text: words))
+            switch CopySentence.answer(words, in: pages, isCommand: ReadingPlanner.isCommand, isQuestion: ReadingTalk.wantsAnswer) {
+            case .sentence(let found): return .found(found)
+            case .ours: return .ours
+            case .stop:
+                await sayPractice(over, pace: notice)
+                return .over
+            case .command:
+                handOver(.command(words), heard: words)
+                return .over
+            case .question:
+                handOver(.question(words), heard: words)
+                return .over
+            case .unknown: line = "읽은 쪽에서 그 문장을 찾지 못했어요. 첫머리를 조금 더 길게 읽어 주시겠어요?"
+            }
+        }
+        if goesOn() { await sayPractice("아직 못 찾았어요. 화면의 필사 버튼을 누르면 문장을 직접 고를 수 있어요.", pace: notice) }
+        return .over
+    }
+
+    private enum DictationEnd { case over, another }
+
+    private func dictate(_ choice: CopySentence.Choice, page: Int?, saying line: String, goesOn: () -> Bool) async -> DictationEnd {
+        let notice = config.readingNoticePace, slow = config.readingPlacePace.said(by: config.voiceBook)
+        await sayPractice(line, pace: notice)
+        guard goesOn() else { return .over }
+        transcript.append(TranscriptMessage(role: .assistant, text: "✍️ \(choice.sentence)" + (page.map { " (\($0)쪽)" } ?? "")))
+        await sayAndWait(choice.sentence, patient: true, pace: config.readingPace)
+        guard goesOn() else { return .over }
+        await sayPractice("이제 천천히 불러 드릴게요. 다 쓰시면 “다음”, 못 들으셨으면 “다시”라고 해 주세요.", pace: notice)
+        let pieces = CopySentence.pieces(choice.sentence)
+        var index = 0, isSaid = false, silences = 0
+        // Something of it stands on the paper: it belongs to the collection, also when the rest is left for later
+        func keep() {
+            guard index > 0 else { return }
+            CopyStore.shared.add(choice.sentence, page: page, book: UserDefaults.standard.string(forKey: Self.copyBookKey) ?? "")
+        }
+        defer { keep() }
+        while index < pieces.count {
+            guard goesOn() else { return .over }
+            if !isSaid {
+                await askAloud(pieces[index], pace: slow)
+                isSaid = true
+            }
+            let words: String
+            switch await hearAnswer(wait: CopySentence.wait, isShort: { CopySentence.reply($0) != nil }, goesOn: goesOn) {
+            case .gone: return .over
+            case .silent:
+                silences += 1
+                guard silences < Self.mostSilences else {
+                    await sayPractice("필사는 여기까지 할게요.", pace: notice)
+                    return .over
+                }
+                isSaid = false
+                continue
+            case .said(let heard): words = CallNames.current.withoutOwn(heard)
+            }
+            silences = 0
+            switch CopySentence.reply(words) {
+            case .next?: (index, isSaid) = (index + 1, false)
+            case .again?: isSaid = false
+            case .other?: return .another
+            case .stop?:
+                await sayPractice("필사는 여기까지 할게요.", pace: notice)
+                return .over
+            case nil where ReadingPlanner.isCommand(words):
+                handOver(.command(words), heard: words)
+                return .over
+            // The words of the sentence, said while writing, are no question
+            case nil where ReadingTalk.wantsAnswer(words) && !ReadingPlanner.compact(choice.sentence).contains(ReadingPlanner.compact(words)):
+                handOver(.question(words), heard: words)
+                return .over
+            case nil: break
+            }
+        }
+        guard goesOn() else { return .over }
+        await sayPractice("다 쓰셨어요. 쓰신 글을 보면서 한 번 더 들어 보세요.", pace: notice)
+        guard goesOn() else { return .over }
+        await sayAndWait(choice.sentence, patient: true, pace: config.readingPace)
+        for hint in choice.hints {
+            guard goesOn() else { return .over }
+            await sayPractice("“\(hint.word)”. \(PoliteStyle.polite(hint.rule))", pace: config.readingNotePace)
+        }
+        transcript.append(TranscriptMessage(role: .system, text: "✍️ 필사한 문장에 담아 두었어요. 메뉴의 독서에서 다시 볼 수 있어요."))
+        return .over
     }
     private static let mostSilences = 2
 

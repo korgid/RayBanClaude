@@ -134,6 +134,7 @@ struct SmallReadingPlayer: View {
                 item("forward.end.fill", tr("Next", "다음")) { viewModel.jump(.next) }
                     .disabled(place?.target(.next) == nil || viewModel.takesPictures)
                 item("lightbulb", tr("Explain", "설명")) { viewModel.explainNow() }
+                item("pencil.line", tr("Copy", "필사")) { viewModel.pickSentence() }
                 // Needed after every page
                 if isByHand {
                     item("camera", tr("Picture", "촬영")) { viewModel.analyzePage() }.disabled(viewModel.takesPictures)

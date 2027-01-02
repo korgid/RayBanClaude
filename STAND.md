@@ -400,6 +400,14 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - **The microphone goes off when nobody talks with the app** ("얘는 언제까지 듣고 있는거야", "내가 초단위부터 설정 가능해야지", "민자와 대화가 끝나고 카운터"): `HearingLimit`, 20 minutes unless changed, 5 s to 2 h or until the end; Settings → 독서 → 읽기, or "30초만 들어", "듣는 시간 10분으로 바꿔 줘". Counted from the end of the last talk, begun anew by every talk and by a change; explanations nobody asked for only hold the clock. Pages stay; the microphone button switches it on again (iOS: not behind a locked screen).
 - Checks: `ios/Checks/Voice`, `Reading`, `Rest`. Not tested on the iPhone.
 
+## Copying a sentence by hand, "필사" (branch `claude/reading-aide`, 2027-01-02 from 22:01, user: "필사 기능 넣어줘. 독서 기능 중에"; not in 202701021957)
+- "필사하자" asks "어떤 문장을 쓸까요?": the user reads the sentence aloud or only its beginning, and it is found by its sound on the pages of this reading and taken as printed (`CopySentence.find` in `CopiedSentences.swift`), free of charge. "골라 줘" = the app picks one through Claude (0.5 to 1 cent, estimate); "방금 문장 필사할래" = the one just heard; "다른 문장" while writing = choose again.
+- Button "필사" in both players and in "직접 읽기", and in the menu: a page with the sentences in large letters (`CopySentenceViews.swift`), a tap has one dictated. The book waits meanwhile (`pickSentence`, `sentencePicked`) and goes on afterwards, unless the user had stopped it.
+- Collection "필사한 문장" (menu, "필사한 문장 보여 줘"; `CopyStore`, on the iPhone only): sentence, page number, day, and the title of the book as typed once by the user, because the app knows no titles. Kept as soon as the first words are written.
+- Not built: writing from memory days later and comparing a photo of the notebook (costs money, handwriting to be tried first).
+- Full stops with voice 7 were too short on the build's Mac (run 53300165660: 0.10 instead of 0.18 s): the voice does not always rest longer at a full stop. Now the sentence ends in the text are counted and the longest silences get exactly the chosen pause (`NaturalVoiceEngine.stops`).
+- Checks: `ios/Checks/Talk`, `ios/Checks/Voice`. Not tested on the iPhone.
+
 ## Stories for a walk: taken out again (branch `claude/walk-out`, 2027-01-02)
 - Only install file 202701021558 has "산책 이야기 들려줘". The user likes the stories but sees no need for them in the app; no other function for walks either.
 - Everything is kept in `claude/walk-story` (62b81f7: 11 stories with their sources, the telling, its checks, the corrections of the third bug hunt). To bring it back, revert the commit that took it out.

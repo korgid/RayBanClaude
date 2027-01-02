@@ -67,7 +67,7 @@ final class NaturalVoiceEngine {
         // and "독서를 마칠게요" came a quarter faster than the book (user, 2027-01-02). By stretching, see `evened`
         guard let first = sound(spoken, isKorean: isKorean, speed: 1, voice: voice) else { return nil }
         let even = isKorean ? Self.evened(speed, syllables: reading, in: first) : Self.atRate(speed, first)
-        return Self.levelled(rest.map { Self.paced(even, rest: $0) } ?? even)
+        return Self.levelled(rest.map { Self.paced(even, rest: $0, stops: Self.stops(in: spoken)) } ?? even)
     }
 
     /// Suddenly faster (user, 2027-01-01). Measured with this voice, in syllables a second: at normal speed long sentences 6.2 to 6.8,
@@ -184,6 +184,8 @@ final class NaturalVoiceEngine {
     /// Silence up to this long belongs to a word ("입구"), and the one of a full stop or a comma is at least so long (measured with both voices)
     private static let inWord = 0.1
     private static let fullStop = 0.4
+    /// Shorter than this it is no stop but a consonant
+    private static let shortestStop = 0.06
 
     /// How long a silence of the voice may last. Every one used to be cut to the same length: with "아주 짧게" (0.08 s then) two
     /// sentences ran into each other like two syllables, beside 0.9 s in front of an explanation (measured in a record of the user,
@@ -193,35 +195,41 @@ final class NaturalVoiceEngine {
         return min(silence, inWord + (rest - inWord) * min(1, (silence - inWord) / (fullStop - inWord)))
     }
 
+    /// Sentences that end within the text (example: "왔다. 갔다." = 1, https://regex101.com)
+    static func stops(in text: String) -> Int {
+        guard let sentenceEnd = try? NSRegularExpression(pattern: "[.!?…][\"'”’)」』]*\\s+(?=\\S)") else { return 0 }
+        return sentenceEnd.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
+    }
+
     /// No silence longer than `rest`, and just as much between this piece and the next one
-    static func paced(_ sound: SpokenSound, rest: TimeInterval) -> SpokenSound {
+    /// - Parameter stops: so many full stops are in it. The voice does not always rest longer there than at a breath (the build's Mac,
+    ///   2027-01-02: 0.1 to 0.25 s, where the same sentence had 0.46 s elsewhere), so the longest silences get exactly `rest`, shorter ones, too
+    static func paced(_ sound: SpokenSound, rest: TimeInterval, stops: Int = 0) -> SpokenSound {
         guard let last = sound.samples.lastIndex(where: { abs($0) > quiet }) else { return sound }
-        let longest = max(1, Int(rest * Double(sound.rate)))
+        let rate = Double(sound.rate), longest = max(1, Int(rest * rate))
+        var silences: [Range<Int>] = []
+        var begin: Int?
+        for (index, sample) in sound.samples[...last].enumerated() {
+            if abs(sample) <= quiet { begin = begin ?? index } else if let start = begin {
+                silences.append(start..<index)
+                begin = nil
+            }
+        }
+        let atStops = Set(silences.filter { $0.lowerBound > 0 && Double($0.count) / rate >= shortestStop }.sorted { $0.count > $1.count }.prefix(stops).map(\.lowerBound))
         var samples: [Float] = []
         samples.reserveCapacity(sound.samples.count)
-        var silence = 0
-        func keepSilence(upTo end: Int) {
-            guard silence > 0 else { return }
-            let start = end - silence
-            let wanted = max(1, Int((kept(Double(silence) / Double(sound.rate), rest: rest) * Double(sound.rate)).rounded()))
-            if silence <= wanted {
-                samples += sound.samples[start..<end]
-            } else {
-                // Half of what is kept lies behind the word before, half in front of the next one: neither is cut into
-                let half = wanted / 2
-                samples += sound.samples[start..<(start + half)]
-                samples += sound.samples[(end - (wanted - half))..<end]
-            }
-            silence = 0
+        var at = 0
+        for silence in silences {
+            samples += sound.samples[at..<silence.lowerBound]
+            at = silence.upperBound
+            let wanted = atStops.contains(silence.lowerBound) ? longest : max(1, Int((kept(Double(silence.count) / rate, rest: rest) * rate).rounded()))
+            // Half of what is kept lies behind the word before, half in front of the next one: neither is cut into
+            let half = min(wanted, silence.count) / 2, behind = min(wanted, silence.count) - half
+            samples += sound.samples[silence.lowerBound..<(silence.lowerBound + half)]
+            samples += [Float](repeating: 0, count: max(0, wanted - silence.count))
+            samples += sound.samples[(silence.upperBound - behind)..<silence.upperBound]
         }
-        for (index, sample) in sound.samples[...last].enumerated() {
-            if abs(sample) > quiet {
-                keepSilence(upTo: index)
-                samples.append(sample)
-            } else {
-                silence += 1
-            }
-        }
+        samples += sound.samples[at...last]
         // The next piece brings `leadIn` with it
         let behind = max(0, longest - Int(leadIn * Double(sound.rate)))
         let own = sound.samples[(last + 1)...].prefix(behind)

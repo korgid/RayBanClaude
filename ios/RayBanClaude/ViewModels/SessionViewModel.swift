@@ -5457,7 +5457,7 @@ final class SessionViewModel: ObservableObject {
 
     /// Everything that was read in this reading, as it is printed, the open pages last
     func copyPages() -> [CopySentence.Page] {
-        var sources = ReadingArchive.shared.pages.map { (numbers: $0.pages, text: $0.text) }
+        var sources = ReadingArchive.shared.readPages.map { (numbers: $0.pages, text: $0.text) }
         if let page = kept {
             // While it is still coming the last line may be half a sentence
             let answer = page.state == .whole ? page.text : page.text.split(separator: "\n", omittingEmptySubsequences: false).dropLast().joined(separator: "\n")

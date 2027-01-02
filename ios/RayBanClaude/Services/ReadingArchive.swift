@@ -50,7 +50,7 @@ final class ReadingArchive {
     var text: String { running.flatMap { sources[$0.name] }?.map(\.text).joined(separator: "\n") ?? "" }
 
     /// The same, picture by picture
-    var pages: [ReadingRecord.Source] { running.flatMap { sources[$0.name] } ?? [] }
+    var readPages: [ReadingRecord.Source] { running.flatMap { sources[$0.name] } ?? [] }
 
     private var running: Running?
     private let writer = ReadingSoundWriter()

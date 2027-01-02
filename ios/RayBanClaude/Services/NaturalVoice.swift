@@ -67,7 +67,9 @@ final class NaturalVoiceEngine {
         // and "독서를 마칠게요" came a quarter faster than the book (user, 2027-01-02). By stretching, see `evened`
         guard let first = sound(spoken, isKorean: isKorean, speed: 1, voice: voice) else { return nil }
         let even = isKorean ? Self.evened(speed, syllables: reading, in: first) : Self.atRate(speed, first)
-        return Self.levelled(rest.map { Self.paced(even, rest: $0, stops: Self.stops(in: spoken)) } ?? even)
+        // Loudness first: what counts as silence depends on it. The faint end of a word passed for silence before and was heard afterwards
+        let level = Self.levelled(even)
+        return rest.map { Self.paced(level, rest: $0, stops: Self.stops(in: spoken)) } ?? level
     }
 
     /// Suddenly faster (user, 2027-01-01). Measured with this voice, in syllables a second: at normal speed long sentences 6.2 to 6.8,
@@ -153,6 +155,9 @@ final class NaturalVoiceEngine {
     // MARK: Sound
 
     private static let quiet: Float = 0.01
+    /// The same in a sentence that has its loudness already
+    private static let faint: Float = 0.015
+    private static let crackle = 0.005
     private static let leadIn = 0.03
     /// The pause after every piece
     private static let tail = 0.22
@@ -205,13 +210,18 @@ final class NaturalVoiceEngine {
     /// - Parameter stops: so many full stops are in it. The voice does not always rest longer there than at a breath (the build's Mac,
     ///   2027-01-02: 0.1 to 0.25 s, where the same sentence had 0.46 s elsewhere), so the longest silences get exactly `rest`, shorter ones, too
     static func paced(_ sound: SpokenSound, rest: TimeInterval, stops: Int = 0) -> SpokenSound {
-        guard let last = sound.samples.lastIndex(where: { abs($0) > quiet }) else { return sound }
+        guard let last = sound.samples.lastIndex(where: { abs($0) > faint }) else { return sound }
         let rate = Double(sound.rate), longest = max(1, Int(rest * rate))
         var silences: [Range<Int>] = []
         var begin: Int?
         for (index, sample) in sound.samples[...last].enumerated() {
-            if abs(sample) <= quiet { begin = begin ?? index } else if let start = begin {
-                silences.append(start..<index)
+            if abs(sample) <= faint { begin = begin ?? index } else if let start = begin {
+                // A crackle of a few thousandths of a second does not end a silence
+                if let before = silences.last, Double(start - before.upperBound) / rate < crackle, index - start > start - before.upperBound {
+                    silences[silences.count - 1] = before.lowerBound..<index
+                } else {
+                    silences.append(start..<index)
+                }
                 begin = nil
             }
         }

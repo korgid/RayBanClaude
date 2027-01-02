@@ -263,14 +263,19 @@ if arguments.count >= 4 {
                      "미움을 아예 피할 수 없을 때의 우선순위를 말해요. 다수의 미움을 먼저 피하되, 안 되면 가장 힘센 집단의 미움을 피하라는 것이라 상대는 힘에 따라 정해져요.",
                      "144쪽 아래에서 다섯 번째 줄, 그가 파멸에 이르게."]
         func silences(_ sound: SpokenSound) -> [Double] {
+            // As the ear does, in steps of 5 ms: loud enough or not
+            let step = sound.rate / 200
             var (all, length) = ([Double](), 0)
-            for sample in sound.samples { if abs(sample) > 0.012 { all.append(Double(length) / Double(sound.rate)); length = 0 } else { length += 1 } }
+            for start in stride(from: 0, to: sound.samples.count - step, by: step) {
+                let part = sound.samples[start..<(start + step)], level = (part.reduce(0) { $0 + $1 * $1 } / Float(step)).squareRoot()
+                if level > 0.012 { all.append(Double(length * step) / Double(sound.rate)); length = 0 } else { length += 1 }
+            }
             return all.filter { $0 > 0.02 }
         }
         for (rest, voice) in [(0.18, Int32(6)), (0.28, 6), (0.18, 0)] {
             let sounds = lines.compactMap { engine.speak($0, speed: 1, rest: rest, voice: voice) }
             let longest = sounds.prefix(3).map { silences($0).max() ?? 0 }
-            check(longest.allSatisfy { abs($0 - rest) < 0.05 }, "a full stop lasts as long as chosen, \(rest) s, voice \(voice + 1): \(longest.map { String(format: "%.2f", $0) })")
+            check(longest.allSatisfy { abs($0 - rest) < 0.05 }, "a full stop lasts as long as chosen, \(rest) s, voice \(voice + 1): \(sounds.prefix(3).map { silences($0).map { String(format: "%.2f", $0) }.joined(separator: " ") })")
             let levels = sounds.map { 20 * log10(Double(NaturalVoiceEngine.spokenLoudness($0))) }
             check((levels.max() ?? 0) - (levels.min() ?? 0) < 1 && sounds.allSatisfy { ($0.samples.map(abs).max() ?? 1) < 0.96 }, "every sentence equally loud: \(levels.map { String(format: "%.1f", $0) }) dB")
         }

@@ -361,7 +361,8 @@ final class SessionViewModel: ObservableObject {
             setupEngines()
             startMusicWatch()
             // The glasses take priority: if paired, they are the camera (iPhone only as a fallback)
-            if rayBanManager.isRegistered { useGlassesUnlessRefused() }
+            // Set here and not through the function: in `init` nothing is switched yet
+            if rayBanManager.isRegistered, !UserDefaults.standard.bool(forKey: Self.keepsPhoneCameraKey) { activeFrameSource = .rayBan }
             refreshReinstallReminder()
         }
     }

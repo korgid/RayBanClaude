@@ -29,7 +29,7 @@ for (text, wanted) in [("집중 끝", FocusWish.end), ("집중 종료해 줘", .
 same(FocusWish.of("몇 분 남았어", runs: false), nil, "nothing runs: not ours")
 same(FocusWish.of("우유 사기 나중에 할게", runs: false), nil, "nothing runs: nothing is put down")
 same(FocusWish.of("나중에 할게", runs: true), nil, "nothing to put down")
-for text in ["끝", "그만", "집으로 안내해 줘", "이 문장 무슨 뜻이야"] { same(FocusWish.of(text, runs: true), nil, "does not end it: \(text)") }
+for text in ["끝", "그만", "집으로 안내해 줘", "이 문장 무슨 뜻이야", "이것 좀 기억해 줘", "조금 이따 하자"] { same(FocusWish.of(text, runs: true), nil, "does not end it: \(text)") }
 
 print("The goal")
 same(FocusTalk.goal("책 열 쪽 읽기"), .named("책 열 쪽 읽기", minutes: nil), "named")

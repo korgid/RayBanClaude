@@ -207,7 +207,13 @@ enum FocusWish: Equatable {
         let patterns = ["^(?:민자야[, ]*)?(?:이거|이 생각|딴생각|생각)?(?:을|를|도|좀)? ?(?:맡길게|맡아 ?줘)요?[,.: ]+(.{2,})$",
                         "^(?:민자야[, ]*)?(.{2,}?)(?:은|는|을|를|라고)? ?(?:나중에|이따가|이따) ?(?:생각할게|생각하자|볼게|할게|하자|해야지)요?$",
                         "^(?:민자야[, ]*)?(.{2,}?)(?:은|는|을|를|라고)? ?(?:맡아|맡길|적어|기억해) ?(?:줘|둬|둘게|놔|놔 ?줘|둘래|게)요?$"]
-        return patterns.lazy.compactMap { groups($0, in: text)?.first }.first.flatMap { compact($0).count >= 2 ? $0 : nil }
+        return patterns.lazy.compactMap { groups($0, in: text)?.first }.first.flatMap { compact($0).count >= 2 && !says($0, nothingNamed) ? $0 : nil }
+    }
+
+    /// "이것 좀 기억해 줘", "조금 이따 하자": no thought is named
+    private static let nothingNamed = "^(?:이것?|이거|그것?|그거|저거|조금|좀|잠깐|지금)+$"
+    private static func says(_ text: String, _ pattern: String) -> Bool {
+        compact(text).range(of: pattern, options: .regularExpression) != nil
     }
 
     private static func groups(_ pattern: String, in text: String) -> [String]? {

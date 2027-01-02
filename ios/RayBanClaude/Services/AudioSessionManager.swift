@@ -39,6 +39,8 @@ final class AudioSessionManager {
 
     /// Behind a locked screen iOS may refuse a sound that does not mix: then better without the buttons than without the voice
     private func activate(_ session: AVAudioSession) throws {
+        giveBackTurn += 1 // a giving back that is still being tried must not take the sound from what begins now
+        if !session.categoryOptions.contains(.mixWithOthers), session.isOtherAudioPlaying { stoppedOthers = true }
         do { try session.setActive(true) } catch {
             guard ownsButtons, quiet || hearsReader else { throw error }
             try session.setCategory(session.category, mode: session.mode, options: session.categoryOptions.union(.mixWithOthers))
@@ -400,6 +402,8 @@ final class AudioSessionManager {
         holdsMusic = true
         let session = AVAudioSession.sharedInstance()
         guard session.isOtherAudioPlaying else { return }
+        giveBackTurn += 1
+        stoppedOthers = true
         // For a moment a sound that does not mix: that is what stops the others
         let isOpen = session.category == .playAndRecord || session.category == .playback
         try? session.setCategory(isOpen ? session.category : .playback, mode: isOpen ? session.mode : .default,
@@ -419,7 +423,47 @@ final class AudioSessionManager {
         guard !keepsSession else { return }
         holdsMusic = false
         ownsButtons = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: resumeOthers ? .notifyOthersOnDeactivation : [])
+        madeSound = false
+        giveBackTurn += 1
+        let stopped = stoppedOthers
+        stoppedOthers = false
+        giveBack(resumeOthers: resumeOthers, turn: giveBackTurn, tries: 0)
+        if stopped, resumeOthers { onMusicMayGoOn?() }
+    }
+
+    // MARK: - Music goes on when a function is over
+
+    /// Other sound was playing when this app took over
+    private var stoppedOthers = false
+    /// A tone was played while the app held nothing: iOS has given it the sound all the same
+    private var madeSound = false
+    /// Counts taking and giving back, so that a late try does not hit what has begun since
+    private var giveBackTurn = 0
+    /// Something has to be given back before music can go on
+    var owesSound: Bool { holdsSound || (madeSound && !interrupted) }
+    /// The sound was given back to music that had been playing before
+    var onMusicMayGoOn: (() -> Void)?
+
+    /// Before a tone: played without a session of this app it stops music, too
+    func toneStarts() {
+        giveBackTurn += 1
+        guard !sessionActive else { return }
+        madeSound = true
+        if AVAudioSession.sharedInstance().isOtherAudioPlaying { stoppedOthers = true }
+    }
+
+    /// With a voice or tone just fading out iOS answers "busy" (Apple's forum 759553), and music might never hear that it may go on
+    private func giveBack(resumeOthers: Bool, turn: Int, tries: Int) {
+        do {
+            try AVAudioSession.sharedInstance().setActive(false, options: resumeOthers ? .notifyOthersOnDeactivation : [])
+        } catch {
+            print("[Audio] Giving the sound back, try \(tries + 1): \(error)")
+            guard let wait = MusicReturn.wait(afterTry: tries) else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self, self.giveBackTurn == turn else { return }
+                self.giveBack(resumeOthers: resumeOthers, turn: turn, tries: tries + 1)
+            }
+        }
     }
 
     private func setupNotifications() {

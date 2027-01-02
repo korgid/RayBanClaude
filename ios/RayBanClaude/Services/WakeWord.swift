@@ -117,6 +117,7 @@ final class Chime {
         }
         beepPlayer = try? AVAudioPlayer(data: beepWav)
         beepPlayer?.volume = Chime.beepVolume
+        AudioSessionManager.shared.toneStarts()
         beepPlayer?.play()
     }
 
@@ -142,6 +143,7 @@ final class Chime {
         do {
             let player = try AVAudioPlayer(data: data)
             player.volume = volume
+            AudioSessionManager.shared.toneStarts()
             player.play()
             self.player = player
         } catch {

@@ -3,6 +3,13 @@
 ## What it is
 Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears – "like Meta AI, but with Claude". The iPhone app (wake word "Hey Claude"/"Claudi") talks over Wi-Fi or Tailscale to Claude Code (Claude subscription) on the Windows PC; without a PC, as a fallback, directly via the Claude API. A copy of `mrdulasolutions/visionclaude`, renamed to RayBan Claude and tailored to Ray-Ban Meta Gen 2.
 
+## Music goes on after every function (branch `claude/music-returns`, 2027-01-02, a rule of the user)
+- Music that a function has stopped plays on when the function is over. This counts for every function, also new ones. After a command that is after the 20 s of waiting for the next one.
+- Functions end through `goIdle()` / `releaseEverything()`, which give the sound back with a notice. New: `MusicReturn` (`LockAndRest.swift`) looks every 2 s and gives it back when nobody has used it for 3 s, so a function that was broken off or forgot it no longer keeps music silent. A new function that is silent for longer has to be added to `usesSound` in `SessionViewModel`.
+- Closed gaps: iOS answers "busy" while a voice is fading out (up to four more tries), a tone played while the app held nothing, going to the background while listening, disconnecting, the glasses' camera started outside a conversation.
+- Whether the music app really starts again is its own decision; iOS lets no app press play for another one. If it stays silent for 6 s, one 🎵 line in the conversation says so.
+- Checks: `ios/Checks/Rest`. Not tested on the iPhone.
+
 ## Calendar and KakaoNavi (branch `claude/claude-style-theme`, 2026-12-23)
 - Tool `calendar` (read/add/save/discard, `CalendarStore.swift`, decisions in `CalendarPlanner.swift`): the user's Google calendar through EventKit. An entry is saved only after the user's yes in a later message.
 - Route to a calendar entry: KakaoNavi through Kakao's SDK when the native app key is entered in Settings, otherwise KakaoMap.

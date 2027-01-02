@@ -144,3 +144,36 @@ struct SoundHold {
         return true
     }
 }
+
+/// The rule for every function (user, 2027-01-02: "음악을 듣다가 기능을 하다가 기능이 종료되면 음악이 자동 재생"): whoever ends without giving
+/// the sound back is caught here. iOS lets interrupted music go on only when this app lets go of the sound
+struct MusicReturn {
+    private var idleSince: Date?
+
+    /// Nobody speaks, listens or works for so long: the function is over. Longer than every pause inside one
+    static let idle: TimeInterval = 3
+    /// Something of this app still made a sound when it was given back, and iOS reported "busy": once more after these waits
+    static let again: [TimeInterval] = [0.3, 0.7, 1.5, 3]
+    /// A music app that goes on by itself is heard by then
+    static let heardWithin: TimeInterval = 6
+
+    var isWaiting: Bool { idleSince != nil }
+
+    /// - Parameter holds: this app has the sound, or has made one
+    /// - Parameter busy: some function is running
+    /// - Returns: true when the sound has to be given back now
+    mutating func isDue(holds: Bool, busy: Bool, now: Date) -> Bool {
+        guard holds, !busy else {
+            idleSince = nil
+            return false
+        }
+        let since = idleSince ?? now
+        idleSince = since
+        guard now.timeIntervalSince(since) >= Self.idle else { return false }
+        idleSince = nil
+        return true
+    }
+
+    /// The wait before the next try; nil = no further one
+    static func wait(afterTry tries: Int) -> TimeInterval? { again.indices.contains(tries) ? again[tries] : nil }
+}

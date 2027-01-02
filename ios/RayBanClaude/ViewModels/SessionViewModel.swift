@@ -334,6 +334,7 @@ final class SessionViewModel: ObservableObject {
             self?.refreshListeningPlace()
             self?.earsChanged()
         }
+        AudioSessionManager.shared.onMusicMayGoOn = { [weak self] in self?.noteMusicReturn() }
         AudioSessionManager.shared.onDeviceGone = { [weak self] in self?.earsGone() }
         callWatch.onChange = { [weak self] connected in self?.callChanged(connected: connected) }
         // "듣기 시작" shortcut (Action button, Back Tap, Siri)
@@ -1825,6 +1826,8 @@ final class SessionViewModel: ObservableObject {
                 // End the glasses session cleanly before the app is suspended – otherwise the glasses can get stuck
                 rayBanManager.releaseCamera()
                 if state == .standby || state == .listening { state = .idle }
+                // The listening is over: music that it had stopped goes on
+                if !usesSound { AudioSessionManager.shared.deactivate() }
             }
         case .active:
             engines.revive()
@@ -1950,6 +1953,7 @@ final class SessionViewModel: ObservableObject {
         bridge.disconnect()
         frameSourceStatus = .disconnected
         state = .disconnected
+        if !meeting.isActive, reading == nil { AudioSessionManager.shared.deactivate() }
     }
 
     /// Links into the app: pairing (`raybanclaude://pair?…`) or callback from the Meta AI app.
@@ -2145,7 +2149,51 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
+    // Every function, also a future one: when it is over, interrupted music goes on (user, 2027-01-02, as a rule)
+    private var musicReturn = MusicReturn()
+    private let musicWork = BackgroundWork()
+    private var musicNote: Task<Void, Never>?
+
+    /// Some function is running or about to go on
+    private var usesSound: Bool {
+        reading != nil || meeting.isActive || isProcessing || callPause != nil || callWatch.inProgress || readsRecord || handoff != nil
+            || state == .listening || state == .speaking || state == .thinking || stallAnswerPending
+            || speechManager.isSpeaking || speechManager.isListening || speechManager.isTakingCommand || speechManager.isBriefSpeaking
+            || rayBanManager.isRunning || AudioSessionManager.shared.beside
+    }
+
+    /// The functions give the sound back themselves. This catches the one that was broken off or forgot it
+    private func giveMusicBack() {
+        guard !DemoMode.isActive else { return }
+        let due = musicReturn.isDue(holds: AudioSessionManager.shared.owesSound, busy: usesSound, now: Date())
+        if musicReturn.isWaiting { musicWork.begin() } // without a sound iOS would put the app to sleep with the music still stopped
+        if due {
+            // With the wake word it listens again only when no music comes: at once it would take the sound back
+            if !config.wakeWordEnabled || config.powerSave { releaseEverything() }
+            else if musicYield { AudioSessionManager.shared.deactivate() }
+            else { enterMusicYield(deactivate: true) }
+        }
+        if !musicReturn.isWaiting, musicNote == nil { musicWork.end() }
+    }
+
+    /// Some music apps stay silent although they may go on. Written down, because nobody else can tell afterwards whose turn it was
+    private func noteMusicReturn() {
+        musicNote?.cancel()
+        musicWork.begin()
+        musicNote = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(MusicReturn.heardWithin * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.musicNote = nil
+            defer { if !self.musicReturn.isWaiting { self.musicWork.end() } }
+            guard !self.usesSound, !self.openedElsewhere, !AudioSessionManager.shared.holdsSound,
+                  !AVAudioSession.sharedInstance().isOtherAudioPlaying else { return }
+            self.transcript.append(TranscriptMessage(role: .system, text: tr("🎵 I gave the sound back, but the music app did not go on by itself.",
+                                                                             "🎵 소리를 돌려줬는데 음악 앱이 스스로 이어 재생하지 않았어요.")))
+        }
+    }
+
     private func checkMusic() {
+        giveMusicBack()
         let playing = AVAudioSession.sharedInstance().isOtherAudioPlaying
         if playing != musicPlaying {
             musicPlaying = playing

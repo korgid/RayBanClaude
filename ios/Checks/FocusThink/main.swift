@@ -109,6 +109,7 @@ for text in ["모르겠어", "그만두는 게 낫다고 생각해", "끝까지 
 print("Answers of the model")
 same(ThinkTalk.reply("R|약속이 믿음을 만든다는 말이네요.\nQ|언제 그렇게 느끼셨어요?\nK|held"), .next(line: "약속이 믿음을 만든다는 말이네요.", question: "언제 그렇게 느끼셨어요?", mark: "held"), "next question")
 same(ThinkTalk.reply("R|처음보다 좁아졌어요.\nP|상대가 모를 때는 어떨지요.\nK|great"), .closing(line: "처음보다 좁아졌어요. 더 생각해 볼 것도 하나 있어요. 상대가 모를 때는 어떨지요.", mark: nil), "the end")
+same(ThinkTalk.reply("R|괜찮아요.\nQ|컵이라면 어떨까요?\nK|stay"), .next(line: "괜찮아요.", question: "컵이라면 어떨까요?", mark: ThinkTalk.stay), "the same once more")
 same(ThinkTalk.reply("OTHER"), .other, "something else")
 same(ThinkTalk.reply("CARE|많이 힘드셨겠어요."), .care("많이 힘드셨겠어요."), "care comes first")
 check(ThinkTalk.reply("  ") == nil, "nothing")

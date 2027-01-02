@@ -7536,6 +7536,8 @@ final class SessionViewModel: ObservableObject {
     /// What was asked last, word for word
     private var thinkAsked = ""
     private var thinkSilences = 0
+    /// "모르겠어": the same was asked once more, in an easier way
+    private var thinkStayed = false
     /// "무엇을 생각해 보고 싶으세요?" is open: the next sentence is the question itself
     private var wantsOwnQuestion = false
 
@@ -7584,7 +7586,7 @@ final class SessionViewModel: ObservableObject {
     private func handleFocus(_ spoken: String) async -> Bool {
         let asked = focusAsk
         focusAsk = nil
-        guard usesKorean, !meeting.isActive, reading == nil, !isProcessing, !stallAnswerPending else { return false }
+        guard usesKorean, !meeting.isActive, reading == nil, !isProcessing, !stallAnswerPending, !callWatch.inProgress else { return false }
         let wish = FocusWish.of(spoken, runs: focus != nil && focus?.endedAt == nil)
         if let asked, wish == nil, await focusAnswered(asked, spoken) { return true }
         guard let wish else { return false }
@@ -7807,7 +7809,7 @@ final class SessionViewModel: ObservableObject {
     // MARK: Thinking a question through
 
     private func handleThinking(_ spoken: String) async -> Bool {
-        guard usesKorean, !meeting.isActive, reading == nil, !isProcessing, !stallAnswerPending else { return false }
+        guard usesKorean, !meeting.isActive, reading == nil, !isProcessing, !stallAnswerPending, !callWatch.inProgress else { return false }
         let wish = ThinkWish.of(spoken)
         if wantsOwnQuestion {
             wantsOwnQuestion = false
@@ -7887,6 +7889,7 @@ final class SessionViewModel: ObservableObject {
     private func beginThinking(_ question: String, isOwn: Bool, area: String? = nil, skill: ThinkSkill? = nil, again: Thought? = nil) {
         let first = ThoughtBook.stored.thoughts.isEmpty
         thinkStep = .opinion
+        thinkStayed = false
         thinkSilences = 0
         thinking = Thought(at: Date(), question: question, area: area, skill: skill ?? ThoughtBook.stored.nextSkill, again: again?.id)
         let line: String
@@ -7919,7 +7922,7 @@ final class SessionViewModel: ObservableObject {
         let (step, next) = (thinkStep, thinkStep.next(again: asked.again != nil))
         let before = asked.again.flatMap { id in ThoughtBook.stored.thoughts.first { $0.id == id }?.view }
         let answer = await askThinking(system: next == nil ? ThinkTalk.closingInstructions : ThinkTalk.instructions,
-                                       user: ThinkTalk.request(asked, step: step, asked: thinkAsked, heard: spoken, next: next, before: before), maxTokens: ThinkTalk.maxTokens)
+                                       user: ThinkTalk.request(asked, step: step, asked: thinkAsked, heard: spoken, next: next, before: before, stayed: thinkStayed), maxTokens: ThinkTalk.maxTokens)
         // Ended meanwhile, by a button or a call
         guard var thought = thinking, thought.id == asked.id, !turnDropped else { return leaveFocusAndThought() }
         let reply = answer.flatMap(ThinkTalk.reply)
@@ -7931,14 +7934,16 @@ final class SessionViewModel: ObservableObject {
         var mark: String?
         if case .next(_, _, let found) = reply { mark = found }
         if case .closing(_, let found) = reply { mark = found }
-        thought.turns.append(.init(step: step, asked: thinkAsked, said: spoken, mark: mark))
+        let stays = mark == ThinkTalk.stay && !thinkStayed
+        thinkStayed = stays
+        thought.turns.append(.init(step: step, asked: thinkAsked, said: spoken, mark: mark == ThinkTalk.stay ? "open" : mark))
         thinking = thought
         switch reply {
         case .next(let line, let question, _) where next != nil:
             let question = PoliteStyle.polite(question)
-            thinkStep = next ?? .final
+            if !stays { thinkStep = next ?? .final }
             thinkAsked = question
-            let hint = next == .skill ? "이번에는 \(thought.skill.korean)예요. " : ""
+            let hint = next == .skill && !stays ? "이번에는 \(thought.skill.korean)예요. " : ""
             let said = [PoliteStyle.polite(line), hint + question].filter { !$0.isEmpty }.joined(separator: " ")
             transcript.append(TranscriptMessage(role: .assistant, text: "💭 \(said)"))
             sayOrKeepForAfterCall(said)

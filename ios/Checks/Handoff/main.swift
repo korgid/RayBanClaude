@@ -10,7 +10,7 @@ func check(_ ok: Bool, _ what: String) {
 }
 
 print("What counts as \"talk to Claude\"")
-for yes in ["클로드랑 대화할래", "클로드와 대화", "클로드 앱 열어 줘", "클로드 불러 줘", "클로드 연결해 줘", "클로드한테 넘겨 줘", "클로드랑 얘기할래", "open Claude", "동구", "동구야", "동구 불러 줘", "동구랑 대화할래", "동구한테 연결해 줘"] {
+for yes in ["클로드랑 대화할래", "클로드와 대화", "클로드 앱 열어 줘", "클로드 불러 줘", "클로드 연결해 줘", "클로드한테 넘겨 줘", "클로드랑 얘기할래", "open Claude", "동구", "동구야", "동구 불러 줘", "동구랑 대화할래", "동구한테 연결해 줘", "동구 켜 줘", "클로드 켜 줘", "동구 좀 불러 줘"] {
     check(TalkHandoff.asksToTalk(yes), "yes: \(yes)")
 }
 for no in ["", "대화 시작", "대화하자.", "대화할래", "오늘 날씨 어때", "안경 클로드 불러 줘", "대화 종료", "클로드 대화 그만", "클로드가 뭐야", "회의듣기 시작", "집으로 가자", "유튜브 틀어 줘",
@@ -74,7 +74,7 @@ check(CallNames(own: " ", claude: "") == CallNames(), "empty: the standard names
 check(CallNames.problem("민자", other: "동구") == nil && CallNames.problem("내 대화", other: "민자") == nil, "allowed")
 check(CallNames.problem("자", other: "동구") == .length && CallNames.problem("동 구", other: "동구") == .taken && CallNames.problem("종료", other: "동구") == .command, "refused")
 check(CallNames().ownQuoted == "“민자”라고" && CallNames(own: "은별").ownQuoted == "“은별”이라고", "라고, 이라고")
-check(CallNames().wakePhrases == [["민자야"], ["민자아"], ["헤이", "민자"]], "called in a meeting")
+check(CallNames().wakePhrases == [["민자야"], ["민자아"], ["민자", "야"], ["헤이", "민자"]], "called in a meeting")
 check(CallNames.shortcutPage("동구 A&B")?.absoluteString == "shortcuts://open-shortcut?name=%EB%8F%99%EA%B5%AC%20A%26B", "link to the shortcut")
 
 print("Claude may open its app only when the user named it")

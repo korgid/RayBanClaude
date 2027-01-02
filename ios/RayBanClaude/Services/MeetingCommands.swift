@@ -89,6 +89,13 @@ enum InterpretLanguage: String, CaseIterable {
         return allCases.first { language in language.words.contains { compact.contains($0) } }
     }
 
+    /// "프랑스어", "독일어로요": a language the recognition does not know
+    static func isUnknown(_ text: String) -> Bool {
+        let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+        // Example: "음 프랑스어로요" – https://regex101.com/?regex=%5E%28%EC%9D%8C%7C%EC%96%B4%29%3F
+        return compact.range(of: "^(음|어|그럼)?(프랑스|불|독일|독|스페인|베트남|태국|러시아|이탈리아|아랍|인도네시아|몽골|포르투갈|힌디|튀르키예|터키|우즈베크|네덜란드|스위스)(어|말)?(로|으로|를)?(요|이요|예요|번역해줘|통역해줘)?$", options: .regularExpression) != nil
+    }
+
     /// The answer to "어떤 언어를 번역할까요?": the language and nothing else. "영어로 메일 써 줘" is something new
     static func answer(in text: String) -> InterpretLanguage? {
         let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
@@ -151,6 +158,7 @@ enum MeetingCommands {
         guard !compact.isEmpty, compact.count <= maxCommandLetters, !stopWords.contains(where: { compact.contains($0) }) else { return false }
         guard interpretWords.contains(where: { compact.contains($0) }), !isQuestion(compact) else { return false }
         if interpretStartWords.contains(where: { compact.contains($0) }) || interpretAlone.contains(compact) { return true }
+        if interpretPlease.contains(compact) { return true }
         // "일본어 번역", "영어 통역": the language and the word, nothing else
         guard let language = InterpretLanguage.named(in: text) else { return false }
         let bare = language.words.reduce(compact) { $0.replacingOccurrences(of: $1, with: "") }

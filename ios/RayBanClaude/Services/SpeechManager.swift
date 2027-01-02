@@ -257,12 +257,25 @@ final class SpeechManager: NSObject, ObservableObject {
                 engineNoted = false
                 if usesMeetingEngine { meetingListener.begin() }
             } else {
-                meetingListener.end()
+                let (written, end) = AsyncStream<Void>.makeStream()
+                lastPieces = usesMeetingEngine ? [] : nil
+                meetingListener.end { end.finish() }
+                meetingRest = Task { [weak self] in
+                    for await _ in written {}
+                    guard let self, !self.meetingMode else { return [] }
+                    defer { self.lastPieces = nil }
+                    return self.lastPieces ?? []
+                }
                 moveModelsIn()
             }
             updateHolding()
         }
     }
+    /// What was said in the last seconds of a meeting and is still being written down when it ends
+    private(set) var meetingRest: Task<[String], Never>?
+    private var lastPieces: [String]?
+    /// Said before the user began a command, written down only now: part of the meeting, and never a command itself
+    var onMeetingTalk: ((String) -> Void)?
     /// A piece of meeting speech: handed over sentence by sentence while the speaker is still talking
     var onMeetingSegment: ((String) -> Void)?
     /// How often a recognition was started in this meeting (for the note at the end)
@@ -641,6 +654,10 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// The app's own recognition wrote down a piece of the meeting
     private func handleEngineText(_ text: String) {
+        if !meetingMode, lastPieces != nil {
+            lastPieces?.append(text)
+            return
+        }
         if hearsTalk, !meetingMode, listenMode == nil {
             if MetaCall.isHeard(in: text) { return giveWayToMeta() }
             onReaderTalk?(text, recentlySaid.flatMap { echoes(of: $0) })
@@ -656,7 +673,7 @@ final class SpeechManager: NSObject, ObservableObject {
         guard meetingMode, usesMeetingEngine else { return }
         meetingLastResult = Date()
         meetingTextResults += 1
-        handOver([text])
+        if listenMode == .command { onMeetingTalk?(text) } else { handOver([text]) }
     }
 
     /// The model could not be opened (damaged app, no memory): Apple's recognition takes over, and the record says so
@@ -1804,6 +1821,9 @@ final class SpeechManager: NSObject, ObservableObject {
     private static let readingPatience: TimeInterval = 30
     /// No notice lasts this long: whatever never reported its end must not hold up the next one
     private static let longestBrief: TimeInterval = 60
+    /// Syllables a second at half the speed, with a margin: a long sentence of a book was cut off after a minute
+    private static let slowestSyllables = 1.8
+    static func longest(_ text: String) -> TimeInterval { max(longestBrief, Double(text.count) / slowestSyllables) }
 
     private func enqueueBrief(_ brief: Brief, text: String) {
         briefQueue.append((brief, text))
@@ -1830,7 +1850,7 @@ final class SpeechManager: NSObject, ObservableObject {
             }
         }
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.longestBrief * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(Self.longest(next.text) * 1_000_000_000))
             guard let self, self.briefPlaying, self.briefToken == token else { return }
             self.stopBrief()
             self.pumpBriefs()

@@ -18,6 +18,12 @@ for text in ["네이버 열어 봐", "예산이 얼마야", "예전에 갔던 �
     check(YesNo.of(text) == nil, "neither: \(text)")
 }
 
+print("The last answer once more")
+for text in ["방금 답 읽어 줘", "다시 말해 줘", "한 번 더 말해 줘", "뭐라고?", "못 들었어"] { check(SayAgain.isAsked(text), "again: \(text)") }
+for text in ["책 다시 읽어 줘", "방금 온 메일 읽어 줘", "다시 안내해 줘", "뭐라고 쓰여 있어"] { check(!SayAgain.isAsked(text), "not again: \(text)") }
+for text in ["아니", "아니요 괜찮아요", "됐어"] { check(YesNo.isPlainNo(text), "no and nothing else: \(text)") }
+for text in ["아니 대구", "안동", "그만큼 추워"] { check(!YesNo.isPlainNo(text), "more than a no: \(text)") }
+
 print("Seconds before a photo")
 for (text, seconds) in [("십오 초 뒤에 찍어 줘", 10), ("삼십 초 뒤에 찍어 줘", 10), ("오 초 뒤에 찍어 줘", 5), ("3초 뒤에 찍어 줘", 3), ("십 초 후에 찍어 줘", 10)] {
     check(CaptureTiming.delay(in: text) == seconds, "\(text) -> \(seconds)")

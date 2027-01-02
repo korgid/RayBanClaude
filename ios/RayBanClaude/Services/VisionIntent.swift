@@ -49,7 +49,7 @@ enum VisionIntent {
     private static let koreanVisualParts = [
         "보여", "보이", "봐줘", "봐 줘", "봐봐", "봐 봐", "보고 있", "보는", "읽어", "사진", "찍어", "촬영", "카메라",
         "이거", "이건", "이게", "이것", "저거", "저건", "저게", "저것", "요거", "내 앞", "눈앞", "눈 앞", "손에",
-        "장면", "간판", "표지", "메뉴판", "라벨", "화면", "바코드", "큐알", "설명서", "글씨", "글자", "포장", "성분표",
+        "장면", "앞에 있는 거", "앞에 있는 게", "여기 뭐라고", "간판", "표지", "메뉴판", "라벨", "화면", "바코드", "큐알", "설명서", "글씨", "글자", "포장", "성분표",
     ]
 
     /// "오늘 일정 읽어 줘", "내일 일정 보여 줘" mean the calendar on the iPhone – no camera, no light on the glasses …
@@ -86,11 +86,23 @@ enum VisionIntent {
     private static let lookalikes = "(?<=[가-힣])이거(나|든|니)|이것저것|보이(스|콧|차|쉬|저)|(시험|면접|선|맛|손해|이익|이득|득|눈치|흉) ?(을 |를 )?보는|(^| )(가|간|장) ?보는|(와|해|먹어|써|물어|읽어|입어|들어) ?보는"
         + "|(사진|화면|카메라)?[가-힣 ]{0,6}(찍|촬영하|보여 ?주|읽)지 ?(마|말)[가-힣]*"
 
+    /// Said about the talk itself or about such things in general: "이건 비밀인데", "이거 말고 다른 얘기", "손에 땀이 나", "카메라 추천해 줘",
+    /// "사진 잘 찍는 법", "재미있는 이야기 읽어 줘" (but "이 이야기 읽어 줘" points at something).
+    /// Example: "사진 잘 찍는 법" – https://regex101.com/?regex=%EC%82%AC%EC%A7%84%20%3F(%EC%9D%84%20)%3F(%EC%9E%98%20)%3F%EC%B0%8D%EB%8A%94%20%3F(%EB%B2%95%7C%EB%B0%A9%EB%B2%95)
+    private static let onlyTalk = "이(건|거) ?비밀|이(거|것|건) ?말고|이(거|것)[은도만]?( 좀| 꼭)? ?기억|손에 ?땀|눈 ?앞이 ?(깜깜|캄캄)|포장 ?(마차|이사)|(카메라|사진기) ?추천|바코드(가|는|란) ?(뭐|무엇)"
+        + "|사진 ?(을 )?(잘 )?찍는 ?(법|방법)|(?<!(^|[ ])[이저] )(이야기|동화|(?<![가-힣])시)[를을]? ?(하나 |한 ?편 |좀 )?읽어"
+
+    /// "이 꽃 이름이 뭐야", "저 건물 뭐야": things one points at and cannot mean without seeing them
+    /// Example: "저 건물" – https://regex101.com/?regex=(%5E%7C%20)%5B%EC%9D%B4%EC%A0%80%5D%20(%EA%BD%83%7C%EB%82%98%EB%AC%B4%7C%EA%B1%B4%EB%AC%BC)
+    private static let pointedAt = "(^| )[이저] (꽃|나무|건물|벌레|버섯|옷|열매)"
+
     static func needsImage(_ text: String) -> Bool {
         let lowered = text.lowercased().replacingOccurrences(of: lookalikes, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: onlyTalk, with: " ", options: .regularExpression)
         if asksForKnowledge(lowered) { return false }
         if asksForCalendar(lowered) { return false }
         if koreanVisualParts.contains(where: { lowered.contains($0) }) { return true }
+        if lowered.range(of: pointedAt, options: .regularExpression) != nil { return true }
         let words = lowered.components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
         if words.contains(where: { word in visualWords.contains(word) || visualStems.contains { word.hasPrefix($0) } }) {
             return true

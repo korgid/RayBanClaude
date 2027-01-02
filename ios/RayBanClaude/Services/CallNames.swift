@@ -53,7 +53,7 @@ struct CallNames: Equatable {
         let name = NSRegularExpression.escapedPattern(for: own)
         let space = Self.isPlaceLike(own) ? "\\s*[,.!?~]+\\s*|\\s*$" : "[\\s,.!?~]+(?!고속|도로|사업|투자|유치|철도|터널|역사|구간|발전)|$"
         // Example: "민자야 집으로 가자" matches "민자야 " – https://regex101.com/?regex=%5E%EB%AF%BC%EC%9E%90(%5B%EC%95%BC%EC%95%84%5D%5B%5Cs%2C.!%3F~%5D*%7C%5B%5Cs%2C.!%3F~%5D%2B%7C%24)
-        let pattern = "^\\s*(?:(?:헤이|안녕)\\s+)?\(name)(?:[야아](?![가-힣])[\\s,.!?~]*|\(space))"
+        let pattern = "^\\s*(?:(?:헤이|안녕)\\s+)?\(name)(?:\\s?[야아](?![가-힣])[\\s,.!?~]*|\(space))"
         return text.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -61,7 +61,8 @@ struct CallNames: Equatable {
     var wakePhrases: [[String]] {
         let words = own.lowercased().split(separator: " ").map(String.init)
         guard let last = words.last else { return [] }
-        return ["야", "아"].map { words.dropLast() + [last + $0] } + [["헤이"] + words]
+        // The recognition also writes the call apart: "민자 야"
+        return ["야", "아"].map { words.dropLast() + [last + $0] } + [words + ["야"], ["헤이"] + words]
     }
 
     // MARK: - The Claude app's name
@@ -75,7 +76,7 @@ struct CallNames: Equatable {
     /// wanted follows at once
     func callsClaude(_ compact: String, wanted: [String]) -> Bool {
         let name = Self.compact(claude)
-        return Self.endings.contains { ending in wanted.contains { compact.hasPrefix(name + ending + $0) } }
+        return Self.endings.contains { ending in wanted.contains { compact.hasPrefix(name + ending + $0) || compact.hasPrefix(name + ending + "좀" + $0) } }
     }
 
     // MARK: - Said to the user

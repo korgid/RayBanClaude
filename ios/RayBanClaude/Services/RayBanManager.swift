@@ -602,6 +602,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     /// A second shot must not hold up the answer for long
     private let secondShotTimeout: UInt64 = 4_000_000_000
     private var photoGeneration = 0
+    private var latestFrameAt = Date.distantPast
+    private let freshFrame: TimeInterval = 3
     private static let sharpnessProbeSize = 384
 
     /// Two shots, the sharper one wins (a moving head blurs one of them easily). No photo at all → one more
@@ -616,7 +618,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             still = await takeStill(timeout: secondShotTimeout)
         }
         lastCaptureWasFrame = still == nil
-        return still ?? latestFrame
+        // Only a frame of this moment stands in for the photo
+        return still ?? (Date().timeIntervalSince(latestFrameAt) < freshFrame ? latestFrame : nil)
     }
 
     /// One photo from the glasses; nil if the camera is not streaming or nothing arrives in time
@@ -878,7 +881,7 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
                 guard let self, self.camera === cam else { return }
                 self.latestImage = image
                 self.frameCount += 1
-                if let jpeg { self.latestFrame = jpeg }
+                if let jpeg { (self.latestFrame, self.latestFrameAt) = (jpeg, Date()) }
             }
         }.store(in: streamTokens)
 
@@ -911,7 +914,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
             isRunning = true
             connectionStatus = .connected
         case .paused:
-            // Tapped the touchpad once → stream paused; don't restart
+            // Tapped the touchpad once → stream paused; don't restart. Not running: the last frame would pass for what is in view now
+            isRunning = false
             connectionStatus = .error(Self.pausedMessage)
         case .waitingForDevice, .starting, .stopping:
             connectionStatus = .connecting
@@ -1214,8 +1218,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     }
 
     /// Count rapid taps: four within `quadTapWindow` fire `.quadTap`; a lone double-tap falls back to `.listen`.
-    private func registerTap() {
-        tapCount += 1
+    private func registerTap(_ taps: Int) {
+        tapCount += taps
         tapResetTask?.cancel()
         if tapCount >= 4 {
             tapCount = 0
@@ -1236,6 +1240,8 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
     /// glasses split double press and swipe has not yet been measured on hardware.
     /// Taps counted inside the quad-tap window
     private var tapCount = 0
+    /// Four taps arrive as two of these events; counted as one each, eight taps were needed
+    private let tapsPerSelect = 2
     private var tapResetTask: Task<Void, Never>?
     /// Four taps must arrive within this time to count as a quad tap
     private let quadTapWindow: TimeInterval = 1.2
@@ -1245,14 +1251,14 @@ final class RayBanManager: NSObject, ObservableObject, FrameSource {
         switch event {
         case .select:
             // Double tap on the touchpad. Four quick taps = power-save toggle; a single double-tap = listen.
-            registerTap()
+            registerTap(tapsPerSelect)
         case .capture(let pressType, _, _):
             // Short press only – hold and double press stay unused
             guard pressType == .shortPress else { return }
             onGesture?(.photo)
         case .button:
             // Action button (Oakley Meta Vanguard) like double tap
-            registerTap()
+            registerTap(1)
         case .back:
             onGesture?(.cancel)
         case .nav, .drag:

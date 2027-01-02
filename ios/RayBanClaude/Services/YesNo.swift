@@ -25,6 +25,13 @@ enum YesNo {
     private static let koreanYesWord = "^(예스|그러지|그럴게|그럴게요|할게|할게요|해봐|해봐요|네+|넵|넹|넷|예+|옙|응+|엉|그래|그래요|그럼|그럼요|그러자|그렇게|그러세요|그래줘|좋아|좋아요|좋지|좋습니다|맞아|맞아요|맞습니다|당연하지|당연히|물론|물론이지|물론이에요|오케이|오키|콜|알았어|부탁해|부탁해요|부탁할게|부탁드려요)$"
     /// The thing itself instead of a yes: "보내 줘", "지금 바로 시작해", "카카오맵으로 열어 줘" – the whole answer, or "회의 시작이 언제야" would be one
     private static let koreanDo = "^(어|음|자)?(지금|바로|그냥|그렇게|그거|이거|그것도|얼른|빨리|한도|카카오맵으로|카카오내비로|길|길안내|메시지|문자|전화)*(허용|보내|걸어|시작|해|열어|안내|진행|계속|올려|사용|저장|불러|켜|가자)(해|하|할게|해도돼|도돼|도괜찮아)?(줘|줘요|주세요|봐|봐요|요|자|라)*$"
+    /// "아니", "됐어요", "괜찮아" and nothing else
+    static func isPlainNo(_ text: String) -> Bool {
+        let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+        // Example: "아니 됐어" – https://regex101.com/?regex=%5E%28%EC%95%84%EB%8B%88%7C%EB%90%90%EC%96%B4%29%2B%24
+        return matches(compact, "^(아니|아니야|아니요|아뇨|아냐|됐어|됐어요|괜찮아|괜찮아요|취소|취소해줘|그만|안해|안할래|필요없어|필요없어요|나중에|나중에할게|다음에)+$")
+    }
+
     private static let fillers: Set<String> = ["어", "음", "아", "자", "저기", "그", "민자야"]
 
     /// Whole words of other languages the speech language can be set to
@@ -33,4 +40,15 @@ enum YesNo {
         ["nein", "nö", "ne", "nicht", "ablehnen", "lehne", "stopp", "stop", "no", "abbrechen", "nope", "deny", "reject", "cancel", "never", "nop", "nunca", "cancelar", "cancela", "cancelá", "rechazar", "rechaza", "detente", "basta", "not", "don"])
 
     private static func matches(_ text: String, _ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+}
+
+/// "방금 답 읽어 줘", "다시 말해 줘", "뭐라고?": the last answer once more, without the API
+enum SayAgain {
+    static func isAsked(_ text: String) -> Bool {
+        let compact = String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+        // Example: "방금 답 다시 읽어 줘" – https://regex101.com/?regex=%5E%28%EB%B0%A9%EA%B8%88%7C%EC%95%84%EA%B9%8C%29
+        return ["^(방금|아까|마지막)(그|한|준)?(답|대답|답변|말)(을|를)?(좀)?(다시|한번더)?(읽어|말해|들려|얘기해)(줘|줘요|줄래|주세요)?$",
+                "^(다시|한번더|다시한번)(좀)?(말해|읽어|들려|얘기해)(줘|줘요|줄래|주세요|봐)?$", "^(방금|지금)?(뭐라고|뭐라고했어|뭐라고했어요|뭐라고요|못들었어|못들었어요)$"]
+            .contains { compact.range(of: $0, options: .regularExpression) != nil }
+    }
 }

@@ -379,13 +379,17 @@ final class AudioSessionManager {
         AVAudioSession.sharedInstance().currentRoute.inputs.contains(where: Self.isBluetooth)
     }
 
-    /// For display: what are the microphone and voice currently routed through?
+    /// For display: where the sound comes out. The microphone can be the iPhone's while the sound is in the earphones
     var currentRouteLabel: String {
         let route = AVAudioSession.sharedInstance().currentRoute
-        guard let input = route.inputs.first else { return "–" }
-        if isGlasses(input) { return tr("Glasses (\(input.portName))", "안경 (\(input.portName))") }
-        if device(input).kind.isOther { return tr("Bluetooth (\(input.portName))", "블루투스 (\(input.portName))") }
-        return "iPhone"
+        guard let output = route.outputs.first ?? route.inputs.first else { return "–" }
+        if isGlasses(output) { return tr("Glasses (\(output.portName))", "안경 (\(output.portName))") }
+        switch output.portType {
+        case .builtInSpeaker, .builtInReceiver, .builtInMic: return "iPhone"
+        case .headphones, .headsetMic: return tr("Earphones with a cable", "줄 이어폰")
+        case .carAudio: return tr("Car (\(output.portName))", "차 (\(output.portName))")
+        default: return tr("Bluetooth (\(output.portName))", "블루투스 (\(output.portName))")
+        }
     }
 
     /// While a book is read music stays stopped, and it goes on when the reading is over (user, 2027-01-01). iOS tells the
@@ -427,7 +431,29 @@ final class AudioSessionManager {
             self, selector: #selector(handleRouteChange),
             name: AVAudioSession.routeChangeNotification, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleReset),
+            name: AVAudioSession.mediaServicesWereResetNotification, object: nil
+        )
     }
+
+    /// iOS has started its sound service anew (rare): every player and microphone made before is dead. Without this the app
+    /// showed "listening" or went on with a reading nobody heard, until it was closed. Treated like a short interruption
+    @objc private func handleReset(notification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.silence = nil
+            guard self.sessionActive else { return }
+            self.interrupted = true
+            NotificationCenter.default.post(name: .audioInterruptionBegan, object: nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.afterReset) { [weak self] in
+                guard let self else { return }
+                if self.sessionActive { try? self.configureForVoiceChat() }
+                NotificationCenter.default.post(name: .audioInterruptionEnded, object: nil)
+            }
+        }
+    }
+    private static let afterReset: TimeInterval = 0.5
 
     @objc private func handleRouteChange(notification: Notification) {
         guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,

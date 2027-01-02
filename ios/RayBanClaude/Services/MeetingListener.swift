@@ -114,9 +114,13 @@ final class MeetingListener: @unchecked Sendable {
     }
 
     /// The meeting is over: the model leaves the memory once the last piece is written down
-    func end() {
+    /// - Parameter done: called on the main thread behind the last `onText`
+    func end(done: (() -> Void)? = nil) {
         pause()
-        work.async { [weak self] in self?.transcriber = nil }
+        work.async { [weak self] in
+            self?.transcriber = nil
+            if let done { DispatchQueue.main.async(execute: done) }
+        }
     }
 
     func append(_ buffer: AVAudioPCMBuffer) {

@@ -29,7 +29,7 @@ struct TalkHandoff {
     // MARK: - What the user said
 
     private static let claudeWords = ["클로드", "claude"]
-    private static let talkWords = ["대화", "얘기", "이야기", "열어", "불러", "연결", "바꿔", "넘겨", "넘어", "talk", "open", "switch"]
+    private static let talkWords = ["대화", "얘기", "이야기", "열어", "불러", "연결", "바꿔", "넘겨", "넘어", "켜줘", "켜주", "켜봐", "talk", "open", "switch"]
     /// This app itself, a question about something, or a file kept here
     private static let otherMeaning = ["안경", "종료", "끝", "그만", "요약", "기록", "뭐", "무엇", "어떻게", "왜", "?", "검색", "일정", "하지마", "말고", "전화", "문자", "카톡"]
     private static let maxCommandLetters = 18

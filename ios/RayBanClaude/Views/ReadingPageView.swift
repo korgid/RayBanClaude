@@ -145,7 +145,7 @@ struct ReadingPageView: View {
 }
 
 /// The finger moves the text, not the app
-private struct ScrolledByHand: ViewModifier {
+struct ScrolledByHand: ViewModifier {
     let action: () -> Void
 
     func body(content: Content) -> some View {

@@ -125,6 +125,9 @@ enum ListeningPlanner {
         if matches(compact, "^\(lead)안경(스피커)?(으로|로|에서|쪽으로)?\(filler)(\(listen)|\(change))$") { return .glasses }
         if matches(compact, "^\(lead)\(car)(스피커)?(으로|로|에서|쪽으로)?\(filler)\(listen)$") { return .other }
         if matches(compact, "^\(lead)\(device)(으로|로|에서|쪽으로)?\(filler)(\(listen)|\(change))$") { return .other }
+        // "스피커로 해 줘", "소리 안경으로": short, and only with the place as a direction
+        if matches(compact, "^\(lead)안경(스피커)?(으로|로)해(줘요?|주세요)$") || matches(compact, "^(이제|그럼)?(소리|음성)[를는]?안경(으로|로)$") { return .glasses }
+        if matches(compact, "^\(lead)\(device)(으로|로)해(줘요?|주세요)$") || matches(compact, "^(이제|그럼)?(소리|음성)[를는]?\(device)(으로|로)$") { return .other }
         // "차로 바꿔 줘" alone may mean a route by car – with "소리" it is about the sound
         if compact.contains("소리"), matches(compact, "^\(lead)\(car)(스피커)?(으로|로|쪽으로)?\(filler)\(change)$") { return .other }
         if matches(compact, "^(listen|switch|sound|play)(back)?(to|on|through|over)?(the|my)?glasses$") { return .glasses }

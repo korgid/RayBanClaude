@@ -13,6 +13,10 @@ struct TranscriptView: View {
     /// (probably the user's screenshot of 2027-01-01 21:56; not confirmed)
     private static let page = 40
     @State private var shown = page
+    /// So few are on the screen anyway
+    private static let fits = 3
+    /// Whoever scrolls up to read is not pulled back to the end by every new line
+    @State private var follows = true
 
     private var lastAnswerId: String? { messages.last { $0.role == .assistant }?.id }
 
@@ -43,15 +47,37 @@ struct TranscriptView: View {
                 .padding(.top, 14)
             }
             .scrollDismissesKeyboard(.interactively)
+            .modifier(ScrolledByHand { follows = false })
             .onAppear { proxy.scrollTo(Self.endId, anchor: .bottom) }
-            .onChange(of: messages.last?.id) { _, _ in toEnd(proxy) }
+            .onChange(of: messages.last?.id) { _, _ in
+                if messages.last?.role == .user { follows = true }
+                toEnd(proxy)
+            }
             // A streamed answer grows without a new message
-            .onChange(of: messages.last?.text) { _, _ in proxy.scrollTo(Self.endId, anchor: .bottom) }
-            .onChange(of: live) { _, _ in proxy.scrollTo(Self.endId, anchor: .bottom) }
+            .onChange(of: messages.last?.text) { _, _ in if follows { proxy.scrollTo(Self.endId, anchor: .bottom) } }
+            .onChange(of: live) { _, _ in if follows { proxy.scrollTo(Self.endId, anchor: .bottom) } }
+            .overlay(alignment: .bottom) {
+                if !follows, messages.count > Self.fits {
+                    Button {
+                        follows = true
+                        toEnd(proxy)
+                    } label: {
+                        Label(tr("To the end", "맨 아래로"), systemImage: "arrow.down")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Color.hudBackground)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 46)
+                            .background(Color.hudInk, in: Capsule())
+                    }
+                    .buttonStyle(.press)
+                    .padding(.bottom, 10)
+                }
+            }
         }
     }
 
     private func toEnd(_ proxy: ScrollViewProxy) {
+        guard follows else { return }
         withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(Self.endId, anchor: .bottom) }
     }
 }

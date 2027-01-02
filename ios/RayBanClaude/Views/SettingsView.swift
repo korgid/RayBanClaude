@@ -77,6 +77,12 @@ struct SettingsView: View {
             .tint(.hudCyan)
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(Color.hudPanel)
+        } else if let notice = viewModel.notice {
+            // The main screen's line for notices lies behind this sheet: a button seemed to do nothing
+            Text(notice)
+                .font(.footnote.weight(.medium)).foregroundStyle(Color.hudInk)
+                .frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.vertical, 14)
+                .background(Color.hudPanel)
         } else if let saved {
             Label(saved, systemImage: "checkmark.circle.fill")
                 .font(.footnote.weight(.medium)).foregroundStyle(Color.hudOK)
@@ -258,7 +264,7 @@ struct SettingsView: View {
         if DirectClaudeClient.keyWasRefused { return (.api, tr("The key is not accepted any more", "키가 더는 통하지 않아요. 새로 넣어 주세요")) }
         if costTracker.isOverBudget(viewModel.config.monthlyBudgetUSD) { return (.api, tr("This month's limit is reached", "이번 달 요금 한도에 닿았어요")) }
         if viewModel.engineStatus?.offersAgain == true { return (.engines, tr("The voice could not be fetched", "목소리를 다 받지 못했어요")) }
-        if !rayBanManager.isRegistered { return (.link, tr("The glasses are not connected yet", "안경이 아직 연결되지 않았어요")) }
+        if !rayBanManager.isRegistered, viewModel.activeFrameSource == .rayBan { return (.link, tr("The glasses are not connected yet", "안경이 아직 연결되지 않았어요")) }
         return nil
     }
 
@@ -471,7 +477,7 @@ struct SettingsView: View {
             // Records written earlier stay readable
             if AppFeatures.meetingListening || !viewModel.meetingStore.records.isEmpty {
                 NavigationLink {
-                    MeetingsView(store: viewModel.meetingStore, korean: korean)
+                    MeetingsView(store: viewModel.meetingStore, korean: korean, makeSummary: viewModel.makeSummary)
                 } label: {
                     Label(korean ? "회의 기록" : "Meeting records", systemImage: "doc.text")
                 }

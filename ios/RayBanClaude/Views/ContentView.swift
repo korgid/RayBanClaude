@@ -59,6 +59,8 @@ struct ContentView: View {
                 page = wanted
                 viewModel.wantedPage = nil
             }
+            // The next book opens with its text again
+            .onChange(of: viewModel.reading == nil) { _, over in if over { showsChat = false } }
             .onChange(of: viewModel.notice) { _, notice in hideNoticeLater(notice) }
             .onAppear {
                 // Default: the iPhone may lock – the app keeps listening through the glasses (pocket mode)
@@ -372,7 +374,7 @@ struct ContentView: View {
         case .settings:
             SettingsView(viewModel: viewModel, costTracker: viewModel.costTracker, rayBanManager: viewModel.rayBanManager, modeManager: viewModel.modeManager)
         case .meetings:
-            sheetPage { MeetingsView(store: viewModel.meetingStore, korean: viewModel.usesKorean) }
+            sheetPage { MeetingsView(store: viewModel.meetingStore, korean: viewModel.usesKorean, makeSummary: viewModel.makeSummary) }
         case .places:
             sheetPage { PlacesView(store: viewModel.places) }
         case .playlists:

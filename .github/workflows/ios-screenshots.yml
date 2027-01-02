@@ -161,8 +161,8 @@ jobs:
           NAME=29-settings-advanced-page shoot -demoSettings -demoSettingsPage advanced "${KO[@]}"
           NAME=21-reading shoot -demoReading "${KO[@]}"
           NAME=32-reading-open shoot -demoReading -demoReadingOpen "${KO[@]}"
-          NAME=33-copy-pick shoot -demoReading -demoCopyPick "${KO[@]}"
-          NAME=34-copies shoot -demoCopies "${KO[@]}"
+          NAME=35-copy-pick shoot -demoReading -demoCopyPick "${KO[@]}"
+          NAME=36-copies shoot -demoCopies "${KO[@]}"
           NAME=22-book-camera shoot -demoBookCamera "${KO[@]}"
           xcrun simctl ui "$UDID" appearance dark
           NAME=14-conversation-dark shoot "${KO[@]}"

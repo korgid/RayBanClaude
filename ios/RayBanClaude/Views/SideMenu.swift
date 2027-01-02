@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Pages that open over the main screen
 enum AppPage: String, Identifiable {
-    case settings, meetings, places, playlists, readings
+    case settings, meetings, places, playlists, readings, thoughts
 
     var id: String { rawValue }
 }
@@ -24,6 +24,11 @@ enum FunctionTap {
     case read(ReadingStyle)
     /// Several pages are photographed first
     case collectPages
+    /// Concentrate for so many minutes; nil = as the last times suggest
+    case focus(Int?)
+    case endFocus
+    /// Think a question through: one of the user's own, or one the app chooses
+    case think(own: Bool)
     case listeningPlace
     /// A registered YouTube playlist by its name
     case playlist(String, shuffle: Bool)
@@ -39,10 +44,10 @@ struct SideMenu: View {
     @ObservedObject private var playlists = YouTubePlaylists.shared
     let onTap: (FunctionTap) -> Void
 
-    @State private var openGroups: Set<FunctionGroup> = DemoMode.showOtherGroups ? [.photo, .reading, .youTube] : [.route]
+    @State private var openGroups: Set<FunctionGroup> = DemoMode.showOtherGroups ? [.photo, .reading, .youTube] : DemoMode.showMenuMind ? [.focus, .think] : [.route]
     @State private var functionsShown = true
 
-    private enum FunctionGroup { case route, meeting, interpret, photo, reading, youTube }
+    private enum FunctionGroup { case route, meeting, interpret, photo, reading, focus, think, youTube }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -125,6 +130,23 @@ struct SideMenu: View {
             }
             child("square.stack", tr("Photograph several pages, then read", "여러 쪽 찍어 두고 읽기")) { onTap(.collectPages) }
             child("headphones", tr("Listen again", "다시 듣기")) { onTap(.open(.readings)) }
+        }
+        group(.focus, icon: "timer", color: .hudOK, title: tr("Concentrating", "집중 시간")) {
+            if viewModel.focus != nil, viewModel.focus?.endedAt == nil {
+                child("stop.circle", tr("End", "집중 끝내기")) { onTap(.endFocus) }
+            } else {
+                let next = FocusLog.stored.next
+                child("play.circle", tr("\(next) minutes, as it suits you now", "\(next)분 (지금 나에게 맞는 시간)")) { onTap(.focus(nil)) }
+                ForEach([10, 25, 45].filter { $0 != next }, id: \.self) { minutes in
+                    child("play.circle", tr("\(minutes) minutes", "\(minutes)분")) { onTap(.focus(minutes)) }
+                }
+            }
+            child("chart.bar", tr("What has become of it", "집중·생각 기록")) { onTap(.open(.thoughts)) }
+        }
+        group(.think, icon: "bubble.left.and.bubble.right", color: .hudGold, title: tr("Thinking", "생각 훈련")) {
+            child("play.circle", tr("Today's question", "오늘의 물음")) { onTap(.think(own: false)) }
+            child("person.crop.circle", tr("A question of my own", "내 고민으로 하기")) { onTap(.think(own: true)) }
+            child("doc.text", tr("My thoughts", "집중·생각 기록")) { onTap(.open(.thoughts)) }
         }
         row(viewModel.listeningPlace == .glasses ? "eyeglasses" : "hifispeaker", color: .hudOK,
             title: viewModel.listeningPlace == .glasses ? tr("Sound: glasses", "안경으로 듣는 중")

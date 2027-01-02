@@ -68,7 +68,8 @@ struct ContentView: View {
                 AppearanceController.apply(viewModel.config)
                 if DemoMode.showSettings { page = .settings }
                 if DemoMode.showPlaylists { page = .playlists }
-                if DemoMode.showMenu || DemoMode.showOtherGroups { menuOpen = true }
+                if DemoMode.showThoughts { page = .thoughts }
+                if DemoMode.showMenuMind || DemoMode.showMenu || DemoMode.showOtherGroups { menuOpen = true }
             }
             .onChange(of: viewModel.config.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
             .onChange(of: scenePhase) { _, phase in
@@ -324,6 +325,8 @@ struct ContentView: View {
                 .accessibilityAddTraits(.isHeader)
             if !DemoMode.isActive && !viewModel.canTalk && !viewModel.config.isConfigured && !viewModel.config.hasDirectKey { pairingHint }
             example("book", tr("Reading", "독서"), tr("“Start reading”", "“독서시작”"))
+            example("timer", tr("Concentrating", "집중 시간"), tr("In the menu", "“집중 시작”"))
+            example("bubble.left.and.bubble.right", tr("Thinking", "생각 훈련"), tr("In the menu", "“생각 훈련 시작”"))
             example("location", tr("Directions", "길 안내"), tr("“Take me to work”", "“회사로 안내해 줘”"))
             example("calendar", tr("Calendar", "구글 일정"), tr("“Take me to my next appointment”", "“다음 일정 장소로 안내해 줘”"))
             if AppFeatures.meetingListening {
@@ -381,6 +384,8 @@ struct ContentView: View {
             sheetPage { YouTubePlaylistsView(playlists: .shared) }
         case .readings:
             sheetPage { ReadingRecordsView(viewModel: viewModel) }
+        case .thoughts:
+            sheetPage { ThoughtsView() }
         }
     }
 
@@ -432,6 +437,12 @@ struct ContentView: View {
             viewModel.read(style)
         case .collectPages:
             Task { await viewModel.collectPages() }
+        case .focus(let minutes):
+            viewModel.startFocus(minutes: minutes)
+        case .endFocus:
+            viewModel.endFocus()
+        case .think(let own):
+            viewModel.startThinking(own: own)
         case .listeningPlace:
             viewModel.toggleListeningPlace()
         case .playlist(let name, let shuffle):
@@ -571,6 +582,9 @@ struct ContentView: View {
             }
             if let reading = viewModel.reading {
                 readingBanner(reading).padding(.horizontal, 16).padding(.top, 6)
+            }
+            if let focus = viewModel.focus {
+                FocusCard(viewModel: viewModel, focus: focus).padding(.horizontal, 16).padding(.top, 6)
             }
             if let engines = viewModel.engineStatus {
                 EngineBanner(viewModel: viewModel, status: engines).padding(.horizontal, 16).padding(.top, 6)

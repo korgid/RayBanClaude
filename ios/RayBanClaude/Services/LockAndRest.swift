@@ -57,6 +57,9 @@ enum LockedRequest: Equatable {
         }
         if ReadingPlanner.asksToStop(text) { return .stopReading }
         if ReadingPlanner.asksToStart(text) { return .later }
+        // Both begin with a question of the app, so they need the microphone
+        if case .start = FocusWish.of(text, runs: false) { return .later }
+        if ThinkWish.of(text) != nil { return .later }
         let words = compact(text)
         // The same words as in front of the app, the live translation included
         if MeetingCommands.asksToStopAnything(text) { return .stopMeeting }

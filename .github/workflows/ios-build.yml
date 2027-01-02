@@ -175,7 +175,7 @@ jobs:
       - name: Checks for power save, the locked iPhone and other apps' sound
         working-directory: ios
         run: |
-          xcrun swiftc -swift-version 5 RayBanClaude/Services/LockAndRest.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/ReadingGrowth.swift RayBanClaude/Services/MeetingCommands.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/WeatherPlanner.swift RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/Rest/main.swift -o "$RUNNER_TEMP/rest-checks"
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/LockAndRest.swift RayBanClaude/Services/FocusTime.swift RayBanClaude/Services/ThinkTraining.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/ReadingGrowth.swift RayBanClaude/Services/MeetingCommands.swift RayBanClaude/Services/OwnVoice.swift RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/WeatherPlanner.swift RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/Rest/main.swift -o "$RUNNER_TEMP/rest-checks"
           "$RUNNER_TEMP/rest-checks"
 
       - name: Checks for starting and ending a meeting or a live translation by voice
@@ -225,6 +225,12 @@ jobs:
         run: |
           xcrun swiftc -swift-version 5 RayBanClaude/Services/FreeCommand.swift RayBanClaude/Services/WeatherPlanner.swift RayBanClaude/Services/InboxPlanner.swift RayBanClaude/Services/PlacePlanner.swift RayBanClaude/Services/CalendarPlanner.swift Checks/FreeCommands/main.swift -o "$RUNNER_TEMP/free-checks"
           "$RUNNER_TEMP/free-checks"
+
+      - name: Checks for concentrating and thinking
+        working-directory: ios
+        run: |
+          xcrun swiftc -swift-version 5 RayBanClaude/Services/FocusTime.swift RayBanClaude/Services/ThinkTraining.swift RayBanClaude/Services/ReadingPlanner.swift RayBanClaude/Services/ReadingFlow.swift RayBanClaude/Services/ReadingPractice.swift RayBanClaude/Services/ReadingGrowth.swift RayBanClaude/Services/OwnVoice.swift Checks/FocusThink/main.swift -o "$RUNNER_TEMP/focus-think-checks"
+          "$RUNNER_TEMP/focus-think-checks"
 
       - name: Checks for the tone (every sentence ends in ~요)
         working-directory: ios

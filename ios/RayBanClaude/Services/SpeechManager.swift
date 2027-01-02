@@ -1577,7 +1577,7 @@ final class SpeechManager: NSObject, ObservableObject {
     private func resetSilenceTimer() {
         silenceTimer?.invalidate()
         let session = generation
-        var interval = listenMode == .meeting ? meetingPause : pauseThreshold
+        var interval = listenMode == .meeting ? meetingPause : max(pauseThreshold, patientPause ?? 0)
         if listenMode == .command, let quick = awaited?.pause(after: transcribedText) ?? quickPause?(transcribedText), quick < interval {
             // The same words reported again do not make it longer
             interval = max(Self.shortestPause, quick - spokenCommand.quiet())
@@ -1960,6 +1960,8 @@ final class SpeechManager: NSObject, ObservableObject {
     var awaited: FreshQuestion.Awaited?
     /// Commands that are complete as they are; nil: the usual pause
     var quickPause: ((String) -> TimeInterval?)?
+    /// Somebody thinks aloud: a longer silence between two sentences is not the end (`ThinkTalk.pause`)
+    var patientPause: TimeInterval?
     /// When the last new word of the command came
     private(set) var lastWordAt = Date()
 

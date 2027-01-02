@@ -37,6 +37,7 @@ for text in ["오늘 대구 날씨 어때", "가자지구 소식", "산업안전
     check(LockedRequest.of(text) == nil, "a question for Claude: \(text)")
 }
 
+for text in ["집중 시작", "25분 집중할게", "생각 훈련 시작"] { check(LockedRequest.of(text) == .later, "kept until the iPhone is unlocked: \(text)") }
 print("Waiting for the iPhone to be unlocked")
 let start = Date(timeIntervalSince1970: 1_800_000_000)
 func at(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }

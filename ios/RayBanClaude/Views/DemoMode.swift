@@ -40,5 +40,11 @@ enum DemoMode {
     static var showReadingOpen: Bool { isActive && arguments.contains("-demoReadingOpen") }
     /// The page with the shutter while several pages are being photographed
     static var showBookCamera: Bool { isActive && arguments.contains("-demoBookCamera") }
+    /// A stretch of concentrated work, running or over
+    static var showFocus: Bool { isActive && arguments.contains("-demoFocus") }
+    static var showThoughts: Bool { isActive && arguments.contains("-demoThoughts") }
+    /// The menu with concentrating and thinking unfolded
+    static var showMenuMind: Bool { isActive && arguments.contains("-demoMenuMind") }
+    static var showFocusOver: Bool { isActive && arguments.contains("-demoFocusOver") }
     static var showPowerSave: Bool { isActive && arguments.contains("-demoPowerSave") }
 }

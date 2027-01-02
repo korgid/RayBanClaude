@@ -6,6 +6,7 @@ import UserNotifications
 enum AppNotices {
     private static let waitingId = "raybanclaude.waiting"
     private static let readingId = "raybanclaude.reading-paused"
+    private static let focusId = "raybanclaude.focus-over"
     private static let meetingId = "raybanclaude.meeting-paused"
     /// Siri takes the sound for a few seconds, too: only a longer pause is worth a message
     private static let meetingDelay: TimeInterval = 20
@@ -25,6 +26,13 @@ enum AppNotices {
              body: tr("Tap to go on with pictures and explanations.", "누르면 사진 찍기와 설명을 이어서 해요."), after: meetingDelay)
     }
 
+    /// The chosen time is up. iOS rings by itself, so the app holds no sound and no microphone meanwhile
+    static func focusOver(_ goal: String, minutes: Int, after delay: TimeInterval) {
+        post(id: focusId, title: tr("\(minutes) minutes are over", "\(minutes)분이 지났어요"),
+             body: (goal.isEmpty ? "" : "“\(goal)” · ") + tr("Finish here, or go on as long as it runs well.", "여기서 마치셔도 되고, 잘되면 더 이어 가셔도 돼요."), after: max(1, delay))
+    }
+
+    static func clearFocus() { clear(focusId) }
     static func clearReading() { clear(readingId) }
     static func clearWaiting() { clear(waitingId) }
     static func clearMeeting() { clear(meetingId) }

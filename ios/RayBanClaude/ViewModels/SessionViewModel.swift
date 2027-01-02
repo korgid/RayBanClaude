@@ -3,6 +3,7 @@ import AVFoundation
 import Combine
 import SwiftUI
 import UIKit
+import UserNotifications
 import MWDATCore
 
 enum SessionState: String {
@@ -836,6 +837,7 @@ final class SessionViewModel: ObservableObject {
         }
         wakeFromPowerSave() // otherwise the next change of a setting would switch the microphone off again
         soundHold.givenBack()
+        leaveFocusAndThought()
         forgetReading() // one of the two: a meeting needs the microphone all the time
         meeting.korean = korean
         meeting.interpretOnly = interpretOnly
@@ -1148,6 +1150,11 @@ final class SessionViewModel: ObservableObject {
             phoneActions.showDemo(ActionConfirmation(kind: .navigate, title: tr("Start route to “Work” (car)?", "“회사”까지 자동차 길 안내를 시작할까요?"),
                                                      options: [.init(label: tr("Start route", "카카오맵으로 길 안내"), value: "")]))
         }
+        if DemoMode.showFocus {
+            transcript = []
+            focus = FocusSession(goal: "책 열 쪽 읽기", minutes: 25, startedAt: Date().addingTimeInterval(-7 * 60 - 20), parked: ["우유 사기"])
+            if DemoMode.showFocusOver { focus?.end(at: Date()) }
+        }
         if DemoMode.showReading || DemoMode.showBookCamera {
             var session = ReadingSession(startedAt: Date())
             session.isByHand = DemoMode.showBookCamera
@@ -1240,6 +1247,7 @@ final class SessionViewModel: ObservableObject {
     /// Stop everything that drains the battery; the app stays open but quiet
     private func enterPowerSave() {
         forgetReading()
+        leaveFocusAndThought()
         dropTurn()
         callPause = nil
         Chime.shared.stopWorkingBeep()
@@ -1440,6 +1448,7 @@ final class SessionViewModel: ObservableObject {
             if self.awaitsReader { return ReadingPlanner.reply(heard) == nil ? nil : Self.answerPause }
             if self.awaitsGoingOn { return ReadingPlanner.goesOn(heard) == nil ? nil : Self.answerPause }
             if self.awaitsGuess { return self.isShortAnswer(heard) ? Self.answerPause : nil }
+            if self.thinking != nil { return ThinkTalk.isShort(CallNames.current.withoutOwn(heard)) ? Self.answerPause : nil }
             // The command is complete: the camera can wake up almost two seconds sooner
             if self.reading == nil, !self.meeting.isActive, ReadingPlanner.asksToStart(CallNames.current.withoutOwn(heard)) { return Self.answerPause }
             guard self.config.talkInClaude, !self.meeting.isActive else { return nil }
@@ -1499,6 +1508,7 @@ final class SessionViewModel: ObservableObject {
                 return
             }
             if self.goesOnAfterTalk() { return }
+            if self.hearsFocusOrThought() { return }
             // A playlist was just started and this app cannot listen beside it: hand the sound to YouTube at once
             let beside = AudioSessionManager.shared.beside
             if self.playbackStarted {
@@ -1560,6 +1570,7 @@ final class SessionViewModel: ObservableObject {
                 }
                 return
             }
+            if self.nothingSaidToFocusOrThought() { return }
             if self.endsQuietly { self.endQuietly() } else { self.endConversation(.silence) }
         }
     }
@@ -1740,6 +1751,8 @@ final class SessionViewModel: ObservableObject {
             sayHeldInterpretations()
             return
         }
+        // Nobody answers any more: what was thought so far is kept
+        if !isProcessing { leaveFocusAndThought() }
         // "상시 듣기" (wake word) needs the glasses' microphone all the time; without it the app holds nothing
         let alwaysListening = canTalk && config.wakeWordEnabled && !config.powerSave
         // After a reading the music it stopped plays on; listening for the name again would hold the sound
@@ -1768,6 +1781,7 @@ final class SessionViewModel: ObservableObject {
     /// no glasses session. Music, touchpad and the Meta AI app then work as if this app were not there.
     /// - Parameter resumeOthers: false = whatever was playing before (the Claude app's conversation) is not asked to go on
     private func releaseEverything(resumeOthers: Bool = true) {
+        leaveFocusAndThought()
         forgetSoundReturn()
         pauseReading() // a route or the Claude app takes over; it goes on when this app is in front again
         callPause = nil
@@ -1907,6 +1921,19 @@ final class SessionViewModel: ObservableObject {
 
     /// Said to Siri: what works without this app in front is done at once, the rest is kept. nil = a question for Claude
     private func answerLocked(_ text: String) -> String? {
+        if let running = focus, running.endedAt == nil {
+            switch FocusWish.of(text, runs: true) {
+            case .end:
+                focus?.end(at: Date())
+                AppNotices.clearFocus()
+                return "집중 시간을 마쳤어요. 어떠셨는지는 나중에 화면에서 골라 주세요."
+            case .status: return FocusTalk.left(running, at: Date())
+            case .park(let thought):
+                focus?.parked.append(String(thought.prefix(Self.longestNote)))
+                return "맡아 둘게요."
+            default: break
+            }
+        }
         switch LockedRequest.of(text) {
         case .stopMeeting where meeting.isActive:
             return stopMeeting(because: tr("Siri", "시리"))
@@ -2877,7 +2904,7 @@ final class SessionViewModel: ObservableObject {
         if !stallAnswerPending, !meeting.isActive, GrowthLog.asks(text) {
             heldQuestion = nil
             transcript.append(TranscriptMessage(role: .user, text: text))
-            await confirmReading(tr("This is kept in Korean only, under Settings, Reading, Thinking along.", GrowthLog.stored.told()))
+            await confirmReading(tr("This is kept in Korean only, under Settings, Reading, Thinking along.", Self.growthTold))
             if reading != nil, state != .idle || reading?.isPaused == true { restForReading() }
             return true
         }
@@ -3332,6 +3359,7 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func startReading() async {
+        leaveFocusAndThought()
         wakeFromPowerSave()
         speechManager.stopListening()
         readingText = ReadingText()
@@ -7154,6 +7182,8 @@ final class SessionViewModel: ObservableObject {
         calendarInTurn = false
         openedElsewhere = false
         answeringLocked = false
+        if await handleFocus(spoken) { return }
+        if await handleThinking(spoken) { return }
         if await handleReading(spoken) { return }
         // Answer to "동구에게 물어볼까요?"
         let asked = offer.flatMap { $0.isOpen(at: Date()) && !meeting.isActive ? $0 : nil }
@@ -7488,6 +7518,473 @@ final class SessionViewModel: ObservableObject {
 
     private func noteFreeTurn(_ spoken: String, _ answer: String) {
         freeTurns = Array((freeTurns + [(Date(), "User: \(spoken)\nApp: \(answer)")]).suffix(Self.maxFreeTurns))
+    }
+
+    // MARK: - Concentrating and thinking (user, 2027-01-02: "생각의 힘을 키우는 … 집중력의 시간을 증대시킬 수 있는 기능")
+
+    /// The stretch that is running. The app holds nothing for it: no microphone, no sound, so music goes on and Meta keeps the glasses
+    @Published private(set) var focus: FocusSession? = DemoMode.isActive ? nil : FocusSession.stored {
+        didSet { if !DemoMode.isActive, focus != oldValue { FocusSession.stored = focus } }
+    }
+    /// A short question of the app is open
+    private var focusAsk: FocusTalk.Question?
+    /// The question that is being thought through
+    @Published private(set) var thinking: Thought? {
+        didSet { speechManager.patientPause = thinking == nil ? nil : ThinkTalk.pause }
+    }
+    private var thinkStep = ThinkStep.opinion
+    /// What was asked last, word for word
+    private var thinkAsked = ""
+    private var thinkSilences = 0
+    /// "무엇을 생각해 보고 싶으세요?" is open: the next sentence is the question itself
+    private var wantsOwnQuestion = false
+
+    private static var growthTold: String {
+        let more = [FocusLog.stored.told(at: Date()), ThoughtBook.stored.told].compactMap { $0 }
+        return ((more.isEmpty || !GrowthLog.stored.entries.isEmpty ? [GrowthLog.stored.told()] : []) + more).joined(separator: " ")
+    }
+
+    /// Nothing else has the microphone or the sound
+    private var mayAsk: Bool { reading == nil && !meeting.isActive && !isProcessing && !callWatch.inProgress && callPause == nil && !silentAnswer && usesKorean && canTalk }
+
+    /// The app has finished a sentence and waits for the answer to it
+    private func hearsFocusOrThought() -> Bool {
+        guard !meeting.isActive, reading == nil else { return false }
+        guard focusAsk != nil || thinking != nil || wantsOwnQuestion else { return false }
+        lastAnswer = ""
+        listenWithChime(noSpeechTimeout: focusAsk == nil ? ThinkTalk.wait : FocusTalk.wait, quietly: true)
+        return true
+    }
+
+    private func nothingSaidToFocusOrThought() -> Bool {
+        if let asked = focusAsk {
+            focusAsk = nil
+            // Said "집중 시작" and is at work already
+            if case .goal(let minutes) = asked { Task { await beginFocus(minutes: minutes, goal: "") } } else { endQuietly() }
+            return true
+        }
+        guard thinking != nil, thinkSilences + 1 < ThinkTalk.mostSilences else { return false } // `goIdle` keeps it
+        thinkSilences += 1
+        answerHere("천천히 생각하셔도 돼요. 물음은 이거였어요. \(thinkAsked)")
+        return true
+    }
+
+    /// Ended by anything else: what was thought so far stays
+    private func leaveFocusAndThought() {
+        focusAsk = nil
+        wantsOwnQuestion = false
+        guard let thought = thinking else { return }
+        thinking = nil
+        ThoughtBook.stored.keep(thought)
+    }
+
+    // MARK: Concentrating
+
+    /// Done by the app itself: no cost, no network. true = it was meant for it
+    private func handleFocus(_ spoken: String) async -> Bool {
+        let asked = focusAsk
+        focusAsk = nil
+        guard usesKorean, !meeting.isActive, reading == nil, !isProcessing, !stallAnswerPending else { return false }
+        let wish = FocusWish.of(spoken, runs: focus != nil && focus?.endedAt == nil)
+        if let asked, wish == nil, await focusAnswered(asked, spoken) { return true }
+        guard let wish else { return false }
+        // "그 일은 나중에 할게" belongs to what is being thought about
+        if thinking != nil, case .park = wish { return false }
+        leaveFocusAndThought()
+        switch wish {
+        case .start(let minutes, let goal):
+            if let focus, focus.endedAt == nil {
+                answerFree(spoken, "이미 집중 시간이에요. \(FocusTalk.left(focus, at: Date()))")
+                return true
+            }
+            let minutes = minutes ?? FocusLog.stored.next
+            if let goal {
+                transcript.append(TranscriptMessage(role: .user, text: spoken))
+                await beginFocus(minutes: minutes, goal: goal)
+            } else {
+                answerFree(spoken, FocusTalk.goalQuestion(minutes))
+                focusAsk = .goal(minutes: minutes)
+            }
+        case .end:
+            guard focus != nil else { return noFocus(spoken) }
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            endFocus()
+        case .pause:
+            guard focus?.endedAt == nil, focus != nil else { return noFocus(spoken) }
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            toggleFocus(pauses: true)
+        case .goOn:
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            toggleFocus(pauses: false)
+        case .status:
+            guard let focus else { return noFocus(spoken) }
+            answerFree(spoken, FocusTalk.left(focus, at: Date()))
+        case .park(let thought):
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            park(thought)
+        }
+        return true
+    }
+
+    private func noFocus(_ spoken: String) -> Bool {
+        answerFree(spoken, "지금은 집중 시간이 아니에요. “집중 시작”이라고 하시면 시작해요.")
+        return true
+    }
+
+    /// Another command instead of an answer is done as such
+    private func focusAnswered(_ asked: FocusTalk.Question, _ spoken: String) async -> Bool {
+        if asked != .park, AnswerPause.of(spoken) == .again {
+            switch asked {
+            case .goal(let minutes): answerFree(spoken, FocusTalk.goalQuestion(minutes))
+            case .drift: answerFree(spoken, FocusTalk.driftQuestion)
+            case .note: answerFree(spoken, FocusTalk.noteQuestion)
+            case .park: break
+            }
+            focusAsk = asked
+            return true
+        }
+        let isCommand = freeCommand(in: spoken) != nil || ReadingPlanner.asksToStart(spoken) || ThinkWish.of(spoken) != nil || MeetingCommands.asksToStart(spoken)
+        switch asked {
+        case .goal(let minutes):
+            guard !isCommand else { return false }
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            switch FocusTalk.goal(spoken) {
+            case .cancelled: answerHere("네, 다음에 할게요.")
+            case .open(let other): await beginFocus(minutes: other ?? minutes, goal: "")
+            case .named(let goal, let other): await beginFocus(minutes: other ?? minutes, goal: goal)
+            }
+        case .drift:
+            guard let drift = FocusDrift.of(spoken) else { return false }
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            closeFocus(drift, aloud: true)
+        case .park:
+            if FocusTalk.goal(spoken) == .cancelled || Self.isEndCommand(spoken) {
+                endQuietly()
+                return true
+            }
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            park(spoken)
+        case .note:
+            guard !isCommand, !Self.isEndCommand(spoken) else { return false }
+            transcript.append(TranscriptMessage(role: .user, text: spoken))
+            focus?.resumeNote = String(spoken.prefix(Self.longestNote))
+            await sayThenLetGo("적어 두었어요. 쉬고 오세요.")
+        }
+        return true
+    }
+    private static let longestNote = 80
+
+    /// From the menu. In a meeting or while a book is open nobody is asked anything
+    func startFocus(minutes: Int?) {
+        guard !DemoMode.isActive, focus == nil || focus?.endedAt != nil else { return }
+        let minutes = minutes ?? FocusLog.stored.next
+        guard mayAsk else {
+            Task { await beginFocus(minutes: minutes, goal: "", silently: true) }
+            return
+        }
+        Task { await sendText("집중 \(minutes)분 시작") }
+    }
+
+    private func beginFocus(minutes: Int, goal: String, silently: Bool = false) async {
+        // How the last one went was never said
+        if let left = focus { FocusLog.stored.add(left, drift: nil) }
+        let log = FocusLog.stored
+        let session = FocusSession(goal: goal, minutes: minutes, startedAt: Date())
+        focus = session
+        let allowed = await ringFocus()
+        transcript.append(TranscriptMessage(role: .system, text: "⏳ " + tr("Concentrating: \(minutes) minutes.", "집중 시간 \(minutes)분") + (goal.isEmpty ? "" : " · \(goal)")))
+        if !allowed {
+            transcript.append(TranscriptMessage(role: .system, text: tr("🔔 Notifications are off, so no sound comes when the time is up.", "🔔 아이폰 설정에서 민자의 알림이 꺼져 있어서 시간이 되어도 소리가 나지 않아요. 남은 시간은 화면에 보여요.")))
+        }
+        guard !silently, focus?.id == session.id else { return }
+        let grown = log.entries.last.map { $0.planned < minutes && log.next == minutes } ?? false
+        await sayThenLetGo(FocusTalk.startLine(session, grown: grown, explains: log.entries.count < FocusTalk.explainedTimes))
+        // The time begins when the app is quiet
+        if focus?.id == session.id, focus?.pausedAt == nil, focus?.endedAt == nil {
+            focus?.startedAt = Date()
+            _ = await ringFocus()
+        }
+    }
+
+    /// Sets the bell of iOS for the time that is left. false = not allowed
+    private func ringFocus() async -> Bool {
+        AppNotices.clearFocus()
+        let allowed = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+        guard let focus, let due = focus.due(from: Date()) else { return allowed }
+        AppNotices.focusOver(focus.goal, minutes: focus.minutes, after: due.timeIntervalSinceNow)
+        return allowed
+    }
+
+    /// One sentence, and then the sound goes back: nobody at work wants the app to listen on
+    private func sayThenLetGo(_ line: String) async {
+        speechManager.stopListening()
+        state = canTalk ? .idle : .disconnected
+        transcript.append(TranscriptMessage(role: .assistant, text: line))
+        await sayAndWait(line)
+        guard !speechManager.isListening, !speechManager.isTakingCommand, !speechManager.isSpeaking, !isProcessing else { return }
+        goIdle()
+    }
+
+    /// The button on the card: one thought is put down, and back to work. Only a tone, no words
+    func parkThought() {
+        guard focus?.endedAt == nil, focus != nil, mayAsk else { return }
+        focusAsk = .park
+        speechManager.stopSpeaking()
+        listenWithChime(noSpeechTimeout: FocusTalk.parkWait, quietly: true)
+        if state != .listening { focusAsk = nil } else { focusAsk = .park }
+    }
+
+    var canPark: Bool { reading == nil && !meetingActive && usesKorean }
+
+    private func park(_ thought: String) {
+        focus?.parked.append(String(thought.prefix(Self.longestNote)))
+        transcript.append(TranscriptMessage(role: .system, text: "📌 " + tr("Kept for later", "맡아 둘게요") + ": \(thought)"))
+        endQuietly()
+    }
+
+    /// The button on the card, or by voice
+    func toggleFocus(pauses: Bool) {
+        guard focus?.endedAt == nil, focus != nil else { return }
+        if pauses {
+            guard focus?.pausedAt == nil else {
+                if mayAsk { answerHere("이미 멈춰 있어요.") }
+                return
+            }
+            if case .over = focus?.phase(at: Date()) { return endFocus() }
+            focus?.pause(at: Date())
+            AppNotices.clearFocus()
+            guard mayAsk else { return }
+            speechManager.stopListening()
+            answerHere(FocusTalk.noteQuestion)
+            focusAsk = .note
+        } else {
+            focus?.goOn(at: Date())
+            Task { _ = await ringFocus() }
+            guard let focus, mayAsk else { return }
+            let line = FocusTalk.resumeLine(focus, at: Date())
+            self.focus?.resumeNote = nil
+            Task { await sayThenLetGo(line) }
+        }
+    }
+
+    /// Over: how it went is asked aloud when nothing else is going on, and stands on the card in any case
+    func endFocus() {
+        guard focus != nil else { return }
+        focus?.end(at: Date())
+        AppNotices.clearFocus()
+        guard let focus, focus.minutesWorked >= 1 else {
+            self.focus = nil
+            if mayAsk { answerHere("1분이 안 되어서 기록하지 않고 마쳤어요.") }
+            return
+        }
+        guard mayAsk else { return }
+        speechManager.stopListening()
+        answerHere(FocusTalk.driftQuestion)
+        focusAsk = .drift
+    }
+
+    func closeFocus(_ drift: FocusDrift?, aloud: Bool = false) {
+        guard let session = focus, session.endedAt != nil else { return }
+        // Tapped while the same question was being said or heard
+        let wasAsked = focusAsk == .drift
+        focusAsk = nil
+        var log = FocusLog.stored
+        log.add(session, drift: drift)
+        FocusLog.stored = log
+        focus = nil
+        guard let entry = log.entries.last else { return }
+        let line = log.told(entry, parked: session.parked)
+        guard aloud || wasAsked, mayAsk else {
+            transcript.append(TranscriptMessage(role: .assistant, text: line))
+            return
+        }
+        speechManager.stopListening()
+        if speechManager.isSpeaking { speechManager.stopSpeaking() }
+        transcript.append(TranscriptMessage(role: .assistant, text: line))
+        answerHere(line)
+    }
+
+    // MARK: Thinking a question through
+
+    private func handleThinking(_ spoken: String) async -> Bool {
+        guard usesKorean, !meeting.isActive, reading == nil, !isProcessing, !stallAnswerPending else { return false }
+        let wish = ThinkWish.of(spoken)
+        if wantsOwnQuestion {
+            wantsOwnQuestion = false
+            guard wish == nil, !isOtherCommand(spoken) else { return await handleThinking(spoken) }
+            if case .thought(let question) = ThinkTalk.heard(spoken, atStart: false), !YesNo.isPlainNo(spoken) {
+                transcript.append(TranscriptMessage(role: .user, text: spoken))
+                beginThinking(question, isOwn: true)
+            } else {
+                answerFree(spoken, "네, 다음에 같이 생각해요.")
+            }
+            return true
+        }
+        if let thinking {
+            if wish == nil, !isOtherCommand(spoken) {
+                await think(spoken, about: thinking)
+                return true
+            }
+            leaveFocusAndThought()
+        }
+        guard let wish else { return false }
+        heldQuestion = nil
+        transcript.append(TranscriptMessage(role: .user, text: spoken))
+        switch wish {
+        case .own(let question?): beginThinking(question, isOwn: true)
+        case .own(nil):
+            answerHere(ThinkTopic.ownQuestion)
+            wantsOwnQuestion = true
+        case .start: await chooseQuestion()
+        }
+        return true
+    }
+
+    /// Something that has nothing to do with the question
+    private func isOtherCommand(_ text: String) -> Bool {
+        freeCommand(in: text) != nil || ReadingPlanner.asksToStart(text) || MeetingCommands.asksToStart(text) || MeetingCommands.asksToInterpret(text)
+            || config.talkInClaude && TalkHandoff.asksToTalk(text, answering: false)
+    }
+
+    /// One request, with the signs of thinking; nil = no answer
+    private func askThinking(system: String, user: String, maxTokens: Int) async -> String? {
+        refreshMonthlyLimit()
+        guard config.hasDirectKey, !costTracker.isOverBudget(config.monthlyBudgetUSD) else { return nil }
+        speechManager.stopListening()
+        currentTranscription = ""
+        turnDropped = false
+        isProcessing = true
+        processingRoute = .none
+        state = .thinking
+        Chime.shared.playHeard()
+        let work = BackgroundWork()
+        work.begin()
+        defer {
+            work.end()
+            finishProcessing()
+        }
+        return try? await directClient.complete(system: system, user: user, model: ReadingPlanner.model(careful: true), apiKey: config.anthropicAPIKey, maxTokens: maxTokens)
+    }
+
+    private func chooseQuestion(skipsOld: Bool = false) async {
+        let book = ThoughtBook.stored
+        if !skipsOld, let old = book.due(at: Date()) {
+            ThoughtBook.stored.cameBack(old.id, at: Date())
+            beginThinking(old.question, isOwn: old.area == nil, area: old.area, again: old)
+            return
+        }
+        let area = book.nextArea(), skill = book.nextSkill
+        let notes = recalls.items.map { "\($0.term): \($0.explanation)" }
+        let answer = await askThinking(system: ThinkTopic.instructions(area: area, skill: skill), user: ThinkTopic.request(earlier: book.thoughts.map(\.question), reading: notes), maxTokens: ThinkTopic.maxTokens)
+        guard !turnDropped else { return }
+        guard let question = answer.flatMap(ThinkTopic.question) else {
+            answerHere(costTracker.isOverBudget(config.monthlyBudgetUSD) ? "이번 달 API 한도에 닿아서 물음을 만들 수 없어요." : "물음을 받지 못했어요. 인터넷 연결을 확인하고 다시 말해 주세요.")
+            return
+        }
+        beginThinking(PoliteStyle.polite(question), isOwn: false, area: area, skill: skill)
+    }
+
+    private func beginThinking(_ question: String, isOwn: Bool, area: String? = nil, skill: ThinkSkill? = nil, again: Thought? = nil) {
+        let first = ThoughtBook.stored.thoughts.isEmpty
+        thinkStep = .opinion
+        thinkSilences = 0
+        thinking = Thought(at: Date(), question: question, area: area, skill: skill ?? ThoughtBook.stored.nextSkill, again: again?.id)
+        let line: String
+        if let again {
+            line = ThinkTopic.again(again, at: Date())
+            thinkAsked = question
+        } else {
+            thinkAsked = isOwn ? "지금은 어떻게 생각하세요?" : question
+            line = isOwn ? "좋아요, 같이 생각해 봐요. 지금은 어느 쪽으로 기우세요? 떠오르는 대로 말해 주세요." : question
+        }
+        transcript.append(TranscriptMessage(role: .assistant, text: "💭 \(line)"))
+        answerHere(first ? line + " 정답은 없으니 천천히 생각하고 소리 내어 말해 주세요." : line)
+    }
+
+    private func think(_ spoken: String, about asked: Thought) async {
+        transcript.append(TranscriptMessage(role: .user, text: spoken))
+        switch ThinkTalk.heard(spoken, atStart: thinkStep == .opinion && asked.area != nil) {
+        case .stop: return closeThinking(asked.turns.isEmpty ? "네, 다음에 해요." : "네, 여기까지 하신 생각을 적어 두었어요.")
+        case .again: return answerHere(thinkAsked)
+        case .wait:
+            // Nothing is said into the thinking
+            speechManager.stopListening()
+            return listenWithChime(noSpeechTimeout: ThinkTalk.wait, quietly: true)
+        case .another:
+            thinking = nil
+            return await chooseQuestion(skipsOld: true)
+        case .thought: break
+        }
+        thinkSilences = 0
+        let (step, next) = (thinkStep, thinkStep.next(again: asked.again != nil))
+        let before = asked.again.flatMap { id in ThoughtBook.stored.thoughts.first { $0.id == id }?.view }
+        let answer = await askThinking(system: next == nil ? ThinkTalk.closingInstructions : ThinkTalk.instructions,
+                                       user: ThinkTalk.request(asked, step: step, asked: thinkAsked, heard: spoken, next: next, before: before), maxTokens: ThinkTalk.maxTokens)
+        // Ended meanwhile, by a button or a call
+        guard var thought = thinking, thought.id == asked.id, !turnDropped else { return leaveFocusAndThought() }
+        let reply = answer.flatMap(ThinkTalk.reply)
+        if reply == .other {
+            leaveFocusAndThought()
+            return await sendOn(spoken)
+        }
+        if case .care(let line) = reply { return closeThinking(PoliteStyle.polite(line)) }
+        var mark: String?
+        if case .next(_, _, let found) = reply { mark = found }
+        if case .closing(_, let found) = reply { mark = found }
+        thought.turns.append(.init(step: step, asked: thinkAsked, said: spoken, mark: mark))
+        thinking = thought
+        switch reply {
+        case .next(let line, let question, _) where next != nil:
+            let question = PoliteStyle.polite(question)
+            thinkStep = next ?? .final
+            thinkAsked = question
+            let hint = next == .skill ? "이번에는 \(thought.skill.korean)예요. " : ""
+            let said = [PoliteStyle.polite(line), hint + question].filter { !$0.isEmpty }.joined(separator: " ")
+            transcript.append(TranscriptMessage(role: .assistant, text: "💭 \(said)"))
+            sayOrKeepForAfterCall(said)
+        case .closing(let line, _) where next == nil:
+            let line = PoliteStyle.polite(line)
+            thinking?.closing = line
+            closeThinking(line)
+        default:
+            closeThinking(ThinkTalk.noAnswer)
+        }
+    }
+
+    /// The same words as an ordinary question
+    private func sendOn(_ spoken: String) async {
+        if transcript.last?.text == spoken { transcript.removeLast() }
+        await handleUserSpeech(spoken)
+    }
+
+    /// A call rings: the next question waits until it is declined
+    private func sayOrKeepForAfterCall(_ line: String) {
+        guard callPause == nil else {
+            callPause?.rest = line
+            return
+        }
+        answerHere(line)
+    }
+
+    private func closeThinking(_ line: String) {
+        if let thought = thinking {
+            ThoughtBook.stored.keep(thought)
+            // "그럼 너는 어떻게 생각해?" goes to Claude as an ordinary question: it has to know what was talked about
+            if let view = thought.view { noteFreeTurn(thought.question, "(the user thought it through aloud and ended with: \(view)) \(line)") }
+            thinking = nil
+        }
+        transcript.append(TranscriptMessage(role: .assistant, text: "💭 \(line)"))
+        sayOrKeepForAfterCall(line)
+    }
+
+    /// From the menu
+    func startThinking(own: Bool) {
+        guard !DemoMode.isActive else { return }
+        guard mayAsk else {
+            notice = tr("Not while something else is running", "독서나 회의듣기, 통화가 끝난 뒤에 할 수 있어요")
+            return
+        }
+        Task { await sendText(own ? "같이 생각해 보자" : "생각 훈련 시작") }
     }
 
     // MARK: Today's web: the Claude app first
@@ -8348,6 +8845,7 @@ final class SessionViewModel: ObservableObject {
     func resetConversation() {
         // An answer still on its way, or still being said, belongs to the old conversation
         dropTurn()
+        leaveFocusAndThought()
         if reading == nil, speechManager.isSpeaking { speechManager.stopSpeaking() }
         heldQuestion = nil
         (playlistAskedAt, weatherAsked, interpretAskedAt, calendarReadAt) = (nil, nil, nil, nil)

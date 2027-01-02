@@ -116,6 +116,8 @@ final class SessionViewModel: ObservableObject {
             speechManager.forgetPrepared(except: [])
             readingSpeedChanged() // the sentence that is being heard begins anew in the other voice
         }
+        // Another time without words: counted anew from now on, and the microphone is on again
+        if config.readingHearsFor != old.readingHearsFor { hearAgain() }
         microphoneChanges = hearsWhileReading != speechManager.hearsReader
     }
     /// The reading needs the microphone now or not any more, and somebody is still speaking
@@ -835,10 +837,10 @@ final class SessionViewModel: ObservableObject {
                 ? "이 아이폰은 지금 받아쓰기를 기기 안에서 할 수 없어 회의듣기를 시작하지 않았어요. 아이폰 설정의 일반, 키보드에서 받아쓰기를 켜고 한국어가 내려받아졌는지 확인해 주세요."
                 : "This iPhone cannot transcribe on the device right now, so meeting listening was not started. Switch on Dictation under Settings, General, Keyboard."
         }
-        wakeFromPowerSave() // otherwise the next change of a setting would switch the microphone off again
         soundHold.givenBack()
         leaveFocusAndThought()
         forgetReading() // one of the two: a meeting needs the microphone all the time
+        wakeFromPowerSave() // otherwise the next change of a setting would switch the microphone off again
         meeting.korean = korean
         meeting.interpretOnly = interpretOnly
         interpretingOnly = interpretOnly
@@ -1227,7 +1229,7 @@ final class SessionViewModel: ObservableObject {
         cameraManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         rayBanManager.configure(frameInterval: config.videoFrameInterval, jpegQuality: config.videoJPEGQuality)
         updateGestures()
-        if config.powerSave, !DemoMode.isActive, !meeting.isActive { enterPowerSave() }
+        if config.powerSave, !DemoMode.isActive, !meeting.isActive, reading == nil { enterPowerSave() }
     }
 
     /// Toggle power save from the UI (one tap)
@@ -1236,11 +1238,49 @@ final class SessionViewModel: ObservableObject {
         if !config.powerSave, meeting.isActive { stopMeeting(because: tr("power save", "절전")) }
         config.powerSave.toggle()
         if config.powerSave {
+            guard reading == nil else {
+                restWithBook()
+                notice = hearsTalk ? tr("Power save – the book stays. Say “explain” when you want it", "절전 모드 – 책은 그대로 두었어요. “설명해 줘”라고 하면 설명해요")
+                    : tr("Power save – the book stays. Press the mic and say “explain”", "절전 모드 – 책은 그대로 두었어요. 마이크를 누르고 “설명해 줘”라고 해 주세요")
+                return
+            }
             enterPowerSave()
             notice = usesKorean ? "절전 모드 – 마이크 버튼이나 뒷면 탭으로 깨우세요" : "Power save – tap the mic or use the shortcut to wake"
         } else {
             notice = usesKorean ? "절전 모드 해제" : "Power save off"
-            goIdle()
+            if reading != nil, readingHeld, heldByPowerSave { readOnAfterTalk() } else { goIdle() }
+        }
+    }
+
+    /// The book was stopped by power save, not by the user before
+    private var heldByPowerSave = false
+    /// "설명해 줘" during power save, reading aloud: afterwards the book stands still again
+    private var explainsAsleep = false
+
+    /// Photographed, then power save, then the user reads and says "설명해 줘" (user, 2027-01-02: "촬영하고 절전으로 변경하고 …
+    /// 설명해 줘라고 했는데 안되네"): the reading used to end here and threw away what had been worked out. Now the camera rests and
+    /// nothing is photographed by itself; the pages, their explanations and the iPhone's own microphone stay
+    private func restWithBook() {
+        dropTurn()
+        heldByPowerSave = !readingHeld
+        explainsAsleep = false
+        // A picture that is on its way is still wanted; the camera goes off by itself behind it
+        if !takesPictures {
+            cameraManager.stop()
+            rayBanManager.releaseCamera()
+        }
+        if reading?.isPaused == true {
+            // Another app or Siri has the sound: it is not taken back for this
+            guard config.readingMode == .aloud else { return }
+            readingHeld = true
+            readingWaitsUntil = .distantFuture
+        } else if config.readingMode == .aloud || shelfRuns {
+            holdReading()
+        } else {
+            // Only explaining, or reading oneself: nothing speaks by itself
+            speechManager.dropBriefs()
+            if speechManager.isSpeaking { speechManager.stopSpeaking() }
+            restForReading()
         }
     }
 
@@ -1264,7 +1304,8 @@ final class SessionViewModel: ObservableObject {
 
     /// Any manual wake (mic button, glasses) leaves power save
     private func wakeFromPowerSave() {
-        guard config.powerSave else { return }
+        // Beside a book the microphone button is for a question; power save goes on (`restWithBook`)
+        guard config.powerSave, reading == nil else { return }
         config.powerSave = false
     }
 
@@ -1938,6 +1979,7 @@ final class SessionViewModel: ObservableObject {
         case .stopMeeting where meeting.isActive:
             return stopMeeting(because: tr("Siri", "시리"))
         case .sleep where !config.powerSave:
+            if RestCommand.endsAll(text) { forgetReading() }
             togglePowerSave()
             return SiriAnswer.sleeping
         case .stopReading where reading != nil:
@@ -2322,7 +2364,8 @@ final class SessionViewModel: ObservableObject {
         await sayAndWait(tr("Stopped. Resting now.", "종료하고 절전으로 쉴게요.")) // finished before the audio goes off
         // Called again meanwhile: the new command counts
         guard !speechManager.isListening, !speechManager.isTakingCommand, !speechManager.isSpeaking, !isProcessing || directTask?.isCancelled != false else { return }
-        if !config.powerSave { togglePowerSave() }
+        forgetReading()
+        if !config.powerSave { togglePowerSave() } else { enterPowerSave() }
     }
 
     // MARK: - Cutting in
@@ -2968,6 +3011,12 @@ final class SessionViewModel: ObservableObject {
             await changeReadingSpeed(wish)
             return true
         }
+        if !stallAnswerPending, reading != nil, let wish = ReadingPlanner.hearing(askedBy: text) {
+            heldQuestion = nil
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            await changeHearingLimit(wish)
+            return true
+        }
         if !stallAnswerPending, let wish = ReadingPlanner.gap(askedBy: text, reading: reading != nil) {
             heldQuestion = nil
             transcript.append(TranscriptMessage(role: .user, text: text))
@@ -3149,6 +3198,7 @@ final class SessionViewModel: ObservableObject {
     private func readingSpeedChanged() {
         guard reading != nil else { return }
         speechManager.bookPace = config.readingNoticePace
+        speechManager.bookAnswerPace = config.readingAnswerPace
         speechManager.forgetPrepared(except: [config.readingPace, config.readingNotePace, config.readingPlacePace, config.readingAnswerPace, config.readingNoticePace])
         let steps = repeated.isEmpty ? ReadingStep.order(unread, notes: pageNotes, complete: pageRequest == nil) : repeated
         prepare(steps.dropFirst())
@@ -3425,6 +3475,7 @@ final class SessionViewModel: ObservableObject {
         // Wakes up while this is being said; with a long wait `readingStep` does it later
         if collectsFirst || (config.readingMode == .aloud ? TimeInterval(config.readingWait) <= ReadingSession.cameraLead : !explainsOnRequest) { wakeCamera() }
         speechManager.bookPace = config.readingNoticePace
+        speechManager.bookAnswerPace = config.readingAnswerPace
         speechManager.readsBook = true
         // Reading oneself, with reading glasses on: the iPhone is touched only when a place is asked about
         takesSeveral = collectsFirst
@@ -3573,6 +3624,10 @@ final class SessionViewModel: ObservableObject {
         wantsNotesNow = false
         explainsAtOnce = false
         readingHeld = false
+        explainsAsleep = false
+        heldByPowerSave = false
+        hearingLimit = HearingLimit()
+        toldRest = false
         wantsBookCamera = false
         handPicture = nil
         handTurned = false
@@ -3707,9 +3762,12 @@ final class SessionViewModel: ObservableObject {
         let hint = readsOwn ? (usesKorean ? OwnReading.closing(ownAsked) : "Now close the book and recall in one sentence what you read.") : nil
         defer { if let hint { transcript.append(TranscriptMessage(role: .system, text: "📖 " + hint)) } }
         speechManager.stopListening()
+        // The last sentence as all the others: without the book's pace it came suddenly faster (user, 2027-01-02)
+        let pace = config.readingNoticePace
         forgetReading()
         if state == .listening { state = .idle }
-        await sayAndWait(line, patient: true)
+        await sayAndWait(line, patient: true, pace: pace)
+        await pauseReading(0.01) // until the sound is really over
         guard reading == nil, !speechManager.isTakingCommand, !speechManager.isSpeaking, !isProcessing else { return }
         releaseEverything()
     }
@@ -3741,6 +3799,10 @@ final class SessionViewModel: ObservableObject {
             if hearsWhileReading != speechManager.hearsReader { restForReading() }
         }
         let now = Date()
+        if countQuiet(session, at: now) {
+            await restMicrophone()
+            return
+        }
         countEnergy(now)
         if let ending = session.ending(at: now), isFreeForReading {
             switch ending {
@@ -3753,7 +3815,7 @@ final class SessionViewModel: ObservableObject {
             return
         }
         // Explained only when asked for: the glasses take no picture before (their battery, the iPhone's and the costs)
-        let (minutes, mode, wait) = (explainsOnRequest && !byHand ? ReadingPlanner.never : config.readingMinutes, config.readingMode, config.readingWait)
+        let (minutes, mode, wait) = (explainsOnRequest && !byHand || config.powerSave ? ReadingPlanner.never : config.readingMinutes, config.readingMode, config.readingWait)
         // Awake when the picture is due, or as soon as the user says that the page is turned
         // Siri or this app's own listening had stopped the music, and it comes back in the first moments
         if now.timeIntervalSince(session.startedAt) < Self.musicReturns, !session.isPaused, !callWatch.inProgress, now.timeIntervalSince(musicStopped) >= Self.musicSettles, AVAudioSession.sharedInstance().isOtherAudioPlaying {
@@ -3788,7 +3850,7 @@ final class SessionViewModel: ObservableObject {
         // "설명 시작": before the text goes on, and before the question behind the page
         if wantsNotesNow {
             // The first sentences are still on their way
-            guard pageReader == nil || pageRequest == nil || !unread.isEmpty else { return }
+            guard pageReader == nil || pageRequest == nil || !unread.isEmpty && !config.powerSave else { return }
             wantsNotesNow = false
             await sayNotesNow(session.id)
             return
@@ -3796,6 +3858,18 @@ final class SessionViewModel: ObservableObject {
         // Called away in the middle of an explanation, or of a page that is heard once more: first the rest of it
         if shelfAt < shelf.count {
             await runShelf(session.id)
+            return
+        }
+        // Power save, and the explanations that were asked for have been said: the book stands still again. Anything else that made
+        // it go on (the play button, "계속 읽어 줘", a new picture) was the user, who wants to be read to
+        if config.powerSave, mode == .aloud {
+            guard explainsAsleep else {
+                config.powerSave = false
+                notice = tr("Power save off", "절전 모드 해제")
+                return
+            }
+            explainsAsleep = false
+            holdReading()
             return
         }
         // Called away in the middle of a page: first the rest of it
@@ -3878,6 +3952,58 @@ final class SessionViewModel: ObservableObject {
         guard !toldDeaf else { return }
         toldDeaf = true
         await sayReading(tr("The microphone is on, but no sound arrives. Please use the buttons, or end the reading and start it again.", "마이크를 켰는데 소리가 들어오지 않아요. 지금은 버튼으로 눌러 주시고, 계속 이러면 독서를 끝냈다가 다시 시작해 주세요."))
+    }
+
+    // MARK: Nobody talks with the app: the microphone goes off (user, 2027-01-02: "얘는 언제까지 듣고 있는거야")
+
+    private var hearingLimit = HearingLimit()
+    private var toldRest = false
+
+    /// The time begins when the talk with the app is over, and anew with every talk
+    private func hearAgain() {
+        hearingLimit = HearingLimit()
+        microphoneChanges = true
+    }
+
+    /// Returns true when the time is over and nobody is speaking
+    private func countQuiet(_ session: ReadingSession, at now: Date) -> Bool {
+        let asked = config.readingMode == .aloud || explainsOnRequest || readsOwn
+        let speaks = speechManager.isBriefSpeaking || shelfRuns
+        let works = takesPictures || readingWork != nil
+        let talks = speechManager.isTakingCommand || state == .listening || isProcessing || speechManager.isSpeaking || talksIn
+            || readerAnswers || awaitsReader || awaitsGoingOn || awaitsGuess || asked && speaks || (byHand || asked) && works
+        let wasOver = hearingLimit.isOver
+        let isOver = hearingLimit.note(talks ? .talk : session.isPaused || callWatch.inProgress || speaks || works || readsRecord ? .busy : .quiet,
+                                       asked: asked, limit: config.readingHearsFor, at: now)
+        if wasOver != hearingLimit.isOver { microphoneChanges = true }
+        return isOver && speechManager.hearsReader
+    }
+
+    /// Said once in a reading, because the eyes are on the book; afterwards two soft tones. Pages and explanations stay
+    private func restMicrophone() async {
+        microphoneChanges = false
+        restForReading()
+        let time = config.readingHearsFor
+        let line = tr("No word for \(HearingLimit.english(time)), so the microphone is off. Press the microphone button to speak.", "\(HearingLimit.korean(time)) 동안 말씀이 없어서 마이크를 껐어요. 다시 말하려면 마이크 버튼을 눌러 주세요.")
+        if let id = reading?.id, readingGoesOn(id), !toldRest {
+            toldRest = true
+            await sayReading(line)
+        } else {
+            transcript.append(TranscriptMessage(role: .system, text: "🎤 " + line))
+            Chime.shared.playEnd()
+        }
+        hearingLimit.skip(to: Date())
+    }
+
+    private func changeHearingLimit(_ wish: ReadingPlanner.HearWish) async {
+        guard case .seconds(let seconds) = wish else {
+            await confirmReading(tr("The time can be from 5 seconds to 2 hours.", "듣는 시간은 5초부터 2시간까지 정할 수 있어요."))
+            return
+        }
+        config.readingHearsFor = seconds
+        hearAgain()
+        await confirmReading(seconds == HearingLimit.untilEnd ? tr("I listen until the reading ends.", "독서를 끝낼 때까지 계속 들을게요.")
+            : tr("Without a word for \(HearingLimit.english(seconds)) the microphone goes off.", "이제 이야기가 끝나고 \(HearingLimit.korean(seconds)) 동안 말씀이 없으면 마이크를 끌게요."))
     }
 
     /// The page has been read to its end, and the app waits for the user
@@ -5027,12 +5153,12 @@ final class SessionViewModel: ObservableObject {
         if let lead = step.lead {
             // The place, slowly; then the eyes look for it in the book before the explanation comes (user, 2026-12-31: too fast)
             let search = config.readingPlaceRest.seconds
-            await pauseReading(max(pause, search * ReadingPlaceRest.beforeShare))
+            await pauseReading(max(pause, config.readingPlaceRest.before))
             guard let id = reading?.id, readingGoesOn(id) else { return (config.readingPace, pause) }
             let slow = config.readingPlacePace
             await sayAndWait(lead, patient: true, pace: slow)
             guard readingGoesOn(id), !hasMoved else { return (config.readingPace, pause) }
-            if isNew { keep(lead, pace: slow, pause: max(pause, search * ReadingPlaceRest.beforeShare)) }
+            if isNew { keep(lead, pace: slow, pause: max(pause, config.readingPlaceRest.before)) }
             pause = search
         }
         if isNew, let id = reading?.id, case .note(let note, _) = step.piece, mayAskFirst(note) {
@@ -5651,9 +5777,9 @@ final class SessionViewModel: ObservableObject {
     private static let waitsForUser: TimeInterval = 1200
 
     /// The microphone runs for the answers after every page, and for whatever is said in between
-    private var hearsWhileReading: Bool { config.readingMode != .explain || config.readingHears || explainsOnRequest || config.readingAsks != .off || config.readingMends }
+    private var hearsWhileReading: Bool { !hearingLimit.isOver && (config.readingMode != .explain || config.readingHears || explainsOnRequest || config.readingAsks != .off || config.readingMends) }
     /// Reading oneself, and explanations on request, are nothing without it
-    private var hearsTalk: Bool { config.readingHears || readsOwn || explainsOnRequest }
+    private var hearsTalk: Bool { !hearingLimit.isOver && (config.readingHears || readsOwn || explainsOnRequest) }
     /// Nothing is being read aloud: what is said now is meant for the app, or it is only the app's own answer coming back
     private var isQuietWay: Bool { readsOwn || config.readingMode == .explain }
 
@@ -5826,6 +5952,7 @@ final class SessionViewModel: ObservableObject {
         talkHold = nil
         talkSign = nil
         missedTask?.cancel()
+        hearingLimit = HearingLimit() // commands that are done without a word count, too
         takesTalk = true
         noteReadText(sayingNow)
         speechManager.dropBriefs()
@@ -6355,6 +6482,7 @@ final class SessionViewModel: ObservableObject {
         if config.readingMode == .aloud {
             stopShelf()
             wantsNotesNow = true
+            explainsAsleep = config.powerSave
             hasMoved = true
             readingWaitsUntil = .distantPast
             if state != .idle || session.isPaused { restForReading() }
@@ -6422,9 +6550,12 @@ final class SessionViewModel: ObservableObject {
             return
         }
         if changed, new?.isEmpty != false { return }
-        var pieces = new ?? ReadingPlanner.notesNow(read: pageRead.map(\.piece), unread: heldNotes + unread).filter { isWanted($0) }
+        // During power save the user has read the page themselves: all of it, not only what was read aloud
+        let alone = config.powerSave
+        var pieces = new ?? (alone ? ReadingPlanner.allNotes(read: pageRead.map(\.piece), unread: heldNotes + unread)
+            : ReadingPlanner.notesNow(read: pageRead.map(\.piece), unread: heldNotes + unread)).filter { isWanted($0) }
         if pieces.isEmpty {
-            let passages = (pageRead.map(\.piece) + unread.prefix(1)).compactMap(\.text)
+            let passages = (pageRead.map(\.piece) + (alone ? unread[...] : unread.prefix(1))).compactMap(\.text)
             guard !passages.isEmpty else {
                 await sayReading(tr("Nothing has been read yet.", "아직 읽은 글이 없어요. 듣다가 필요할 때 “설명 시작”이라고 말해 주세요."))
                 return
@@ -6469,7 +6600,7 @@ final class SessionViewModel: ObservableObject {
         }
         isThrough = true
         reading?.askAfresh()
-        if pageReader == nil { ReadingArchive.shared.closePart() } else if unread.contains(where: { !$0.isNote }) { await sayAndWait(tr("I read on.", "이어서 읽을게요.")) }
+        if pageReader == nil { ReadingArchive.shared.closePart() } else if !alone, unread.contains(where: { !$0.isNote }) { await sayAndWait(tr("I read on.", "이어서 읽을게요.")) }
     }
 
     /// Read without explanations, or there were none so far: asked for with the text alone
@@ -7106,6 +7237,8 @@ final class SessionViewModel: ObservableObject {
         state = canTalk ? .idle : .disconnected
         let line: String
         switch command {
+        case .sleep where reading != nil && !RestCommand.endsAll(spoken):
+            line = tr("Resting now. I keep the book: say “explain” when you want it.", "절전으로 쉴게요. 책은 그대로 두었으니, 필요할 때 “설명해 줘”라고 말해 주세요.")
         case .sleep: line = tr("Resting now. Call me again and I am back.", "절전으로 쉴게요. 다시 부르면 바로 깨어나요.")
         case .endClaude: line = tr("I took the sound from Claude and will not give it back.", "클로드로 소리를 돌려주지 않고 끝낼게요.")
         }
@@ -7114,7 +7247,13 @@ final class SessionViewModel: ObservableObject {
         // Called again in the meantime: the new command counts
         guard !speechManager.isListening, !speechManager.isTakingCommand, !speechManager.isSpeaking, !isProcessing || turnDropped else { return }
         switch command {
-        case .sleep: if !config.powerSave { togglePowerSave() }
+        case .sleep:
+            let wasResting = config.powerSave
+            if RestCommand.endsAll(spoken), reading != nil {
+                forgetReading()
+                if wasResting { enterPowerSave() }
+            }
+            if !wasResting { togglePowerSave() }
         case .endClaude: releaseEverything(resumeOthers: false)
         }
     }

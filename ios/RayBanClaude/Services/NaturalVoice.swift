@@ -63,10 +63,11 @@ final class NaturalVoiceEngine {
         guard let (reading, isKorean) = KoreanReading.sayable(text) else { return nil }
         // Cut at a comma: with the comma the voice stays up, without it the model ends the sentence there
         let spoken = isKorean ? reading + (KoreanReading.goesOn(text) ? "," : "") : reading
-        guard let rest else { return sound(spoken, isKorean: isKorean, speed: speed, voice: voice).map(Self.levelled) }
-        // In a book: every sentence at the same tempo. Slowly by stretching, see `evened`
+        // Every sentence at the same tempo, whoever says it and wherever: notices and answers used to be left as the voice made them,
+        // and "독서를 마칠게요" came a quarter faster than the book (user, 2027-01-02). By stretching, see `evened`
         guard let first = sound(spoken, isKorean: isKorean, speed: 1, voice: voice) else { return nil }
-        return Self.levelled(Self.paced(isKorean ? Self.evened(speed, syllables: reading, in: first) : Self.atRate(speed, first), rest: rest))
+        let even = isKorean ? Self.evened(speed, syllables: reading, in: first) : Self.atRate(speed, first)
+        return Self.levelled(rest.map { Self.paced(even, rest: $0) } ?? even)
     }
 
     /// Suddenly faster (user, 2027-01-01). Measured with this voice, in syllables a second: at normal speed long sentences 6.2 to 6.8,
@@ -74,7 +75,7 @@ final class NaturalVoiceEngine {
     /// always speaks at normal speed, and the sound is stretched or shortened at the same pitch. Fast, too: asked for 1.5 the voice itself
     /// swallows syllables (36 of 153 letters not recognized), shortened 0 at 1.5, 0 at 1.8 and 4 at 2.0 (cloud, 2027-01-01)
     static func evened(_ speed: Float, syllables text: String, in sound: SpokenSound) -> SpokenSound {
-        let count = text.unicodeScalars.filter { (0xAC00...0xD7A3).contains($0.value) }.count
+        let count = syllables(in: text)
         let step = sound.rate / 50
         guard count >= fewestSyllables, step > 0, sound.samples.count > step else { return atRate(speed, sound) }
         let voiced = stride(from: 0, to: sound.samples.count - step, by: step).filter { loudness(Array(sound.samples[$0..<($0 + step)])) > quiet }.count
@@ -82,6 +83,17 @@ final class NaturalVoiceEngine {
         let longer = Float(count) * 50 / Float(voiced) / (tempo * speed)
         guard abs(longer - 1) > evenEnough else { return sound }
         return SpokenSound(samples: stretched(sound.samples, rate: sound.rate, by: min(max(longer, 1 / mostChange), mostChange)), rate: sound.rate)
+    }
+    /// A foreign word in between ("Claude") has about as many as it has groups of vowels; left out, the sentence would be taken for
+    /// a slow one and made faster
+    static func syllables(in text: String) -> Int {
+        var (count, inVowel) = (0, false)
+        for scalar in text.lowercased().unicodeScalars {
+            let isVowel = "aeiouy".unicodeScalars.contains(scalar)
+            if (0xAC00...0xD7A3).contains(scalar.value) || isVowel && !inVowel { count += 1 }
+            inVowel = isVowel
+        }
+        return count
     }
     /// English, or too short for counting
     private static func atRate(_ speed: Float, _ sound: SpokenSound) -> SpokenSound {
@@ -169,23 +181,36 @@ final class NaturalVoiceEngine {
         return SpokenSound(samples: samples, rate: sound.rate)
     }
 
+    /// Silence up to this long belongs to a word ("입구"), and the one of a full stop or a comma is at least so long (measured with both voices)
+    private static let inWord = 0.1
+    private static let fullStop = 0.4
+
+    /// How long a silence of the voice may last. Every one used to be cut to the same length: with "아주 짧게" (0.08 s then) two
+    /// sentences ran into each other like two syllables, beside 0.9 s in front of an explanation (measured in a record of the user,
+    /// 2027-01-02: "띄어 읽기의 공백의 차이"). Now a breath stays shorter than a full stop, and a full stop longer than the gap in a word
+    static func kept(_ silence: TimeInterval, rest: TimeInterval) -> TimeInterval {
+        guard silence > inWord, rest > inWord else { return min(silence, rest) }
+        return min(silence, inWord + (rest - inWord) * min(1, (silence - inWord) / (fullStop - inWord)))
+    }
+
     /// No silence longer than `rest`, and just as much between this piece and the next one
     static func paced(_ sound: SpokenSound, rest: TimeInterval) -> SpokenSound {
         guard let last = sound.samples.lastIndex(where: { abs($0) > quiet }) else { return sound }
         let longest = max(1, Int(rest * Double(sound.rate)))
-        // Half of what is kept lies behind the word before, half in front of the next one: neither is cut into
-        let half = longest / 2
         var samples: [Float] = []
         samples.reserveCapacity(sound.samples.count)
         var silence = 0
         func keepSilence(upTo end: Int) {
             guard silence > 0 else { return }
             let start = end - silence
-            if silence <= longest {
+            let wanted = max(1, Int((kept(Double(silence) / Double(sound.rate), rest: rest) * Double(sound.rate)).rounded()))
+            if silence <= wanted {
                 samples += sound.samples[start..<end]
             } else {
+                // Half of what is kept lies behind the word before, half in front of the next one: neither is cut into
+                let half = wanted / 2
                 samples += sound.samples[start..<(start + half)]
-                samples += sound.samples[(end - (longest - half))..<end]
+                samples += sound.samples[(end - (wanted - half))..<end]
             }
             silence = 0
         }
@@ -209,16 +234,31 @@ final class NaturalVoiceEngine {
         samples.isEmpty ? 0 : (samples.reduce(0) { $0 + $1 * $1 } / Float(samples.count)).squareRoot()
     }
 
-    private static let wantedLoudness: Float = 0.12
+    /// Of what is spoken, without the silence in between
+    static let wantedLoudness: Float = 0.14
     private static let ceiling: Float = 0.95
+    /// Above this a peak is rounded off
+    private static let knee: Float = 0.7
+    private static let mostGain: Float = 12
 
-    /// The voice is quiet by itself. Louder for the street, but never over the edge
+    static func spokenLoudness(_ sound: SpokenSound) -> Float {
+        let step = max(1, sound.rate / 50)
+        let parts = stride(from: 0, to: max(1, sound.samples.count - step), by: step).map { loudness(Array(sound.samples[$0..<min($0 + step, sound.samples.count)])) }.filter { $0 > quiet }
+        return parts.isEmpty ? 0 : (parts.reduce(0) { $0 + $1 * $1 } / Float(parts.count)).squareRoot()
+    }
+
+    /// The voice is quiet by itself. Louder for the street, and every sentence alike: one sharp peak used to keep a whole sentence
+    /// up to 3 dB softer than the others (measured in a record of the user, 2027-01-02). Now only the peak itself gives way
     static func levelled(_ sound: SpokenSound) -> SpokenSound {
-        let peak = sound.samples.map(abs).max() ?? 0
-        let level = loudness(sound.samples)
-        guard peak > 0, level > 0 else { return sound }
-        let gain = min(wantedLoudness / level, ceiling / peak)
-        return SpokenSound(samples: sound.samples.map { $0 * gain }, rate: sound.rate)
+        let level = spokenLoudness(sound)
+        guard level > 0 else { return sound }
+        let gain = min(wantedLoudness / level, mostGain)
+        let room = ceiling - knee
+        return SpokenSound(samples: sound.samples.map { sample in
+            let wanted = sample * gain, size = abs(wanted)
+            guard size > knee else { return wanted }
+            return (wanted < 0 ? -1 : 1) * (knee + room * tanh((size - knee) / room))
+        }, rate: sound.rate)
     }
 
     /// 16 bit WAV

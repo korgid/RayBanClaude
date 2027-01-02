@@ -820,6 +820,8 @@ final class SpeechManager: NSObject, ObservableObject {
 
     /// Everything said while a book is read keeps to its speed: a question or notice at the usual one sounded suddenly fast
     var bookPace: ReadingPace?
+    /// Answers during a reading: as fast as its explanations
+    var bookAnswerPace: ReadingPace?
     /// Who says notices and questions outside a reading, and who answers (Settings)
     var noticeVoice: ReadingVoice = .woman { didSet { if noticeVoice != oldValue { forgetNotices() } } }
     var answerVoice: ReadingVoice = .woman
@@ -2220,7 +2222,7 @@ final class SpeechManager: NSObject, ObservableObject {
             let pause = naturalBefore.map { KoreanReading.goesOn($0) ? 0 : NaturalVoiceEngine.betweenSentences } ?? 0
             naturalBefore = pieces.last
             let token = speakToken
-            let job = naturalVoice.make(pieces.joined(separator: " "), speed: readsBook ? bookPace?.rate ?? 1 : 1, pause: pause, voice: answerVoice.rawValue) { [weak self] wave in
+            let job = naturalVoice.make(pieces.joined(separator: " "), speed: readsBook ? bookAnswerPace?.rate ?? 1 : 1, pause: pause, voice: answerVoice.rawValue) { [weak self] wave in
                 MainActor.assumeIsolated {
                     guard let self, self.speakToken == token, self.isSpeaking else { return }
                     self.naturalJob = nil

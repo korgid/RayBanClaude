@@ -585,6 +585,32 @@ for text in ["마침표 뒤에 짧게 쉬어 줘", "마침표에서 더 짧게 �
     check(ReadingPlanner.gap(askedBy: text, reading: true) == .shorter && ReadingPlanner.speed(askedBy: text, reading: true) == nil && ReadingPlanner.reply(text) == nil, text)
 }
 for text in ["문장 사이 좀 더 길게 쉬어 줘", "쉬는 시간 늘려 줘"] { check(ReadingPlanner.gap(askedBy: text, reading: true) == .longer, text) }
+// How long the microphone stays on (user, 2027-01-02)
+for (text, seconds) in [("30초만 들어", 30), ("민자야 1분 30초 동안 듣고 있어 줘", 90), ("듣는 시간 10분으로 바꿔 줘", 600), ("마이크 삼십 초 뒤에 꺼 줘", 30), ("듣는 시간을 이십 분으로 해 줘", 1200), ("끝날 때까지 들어 줘", 0), ("듣는 시간 1시간으로 해 줘", 3600)] {
+    check(ReadingPlanner.hearing(askedBy: text) == .seconds(seconds) && ReadingPlanner.isCommand(text) && ReadingPlanner.wait(askedBy: text, reading: true) == nil && ReadingPlanner.delay(askedBy: text) == nil && ReadingPlanner.reply(text) == nil, "\(text): \(String(describing: ReadingPlanner.hearing(askedBy: text)))")
+}
+check(ReadingPlanner.hearing(askedBy: "2초만 들어") == .outOfRange && ReadingPlanner.hearing(askedBy: "듣는 시간 세 시간") == nil, "too short is said")
+for text in ["들어 봐", "이 말 들어 봤어?", "촬영 시간 5초로 바꿔 줘", "3분 뒤에 설명해 줘", "마이크 꺼 줘", "끝까지 읽어 줘", "그만 들어", "5초 뒤에 찍어 줘", "한 시간 동안 읽어 줘"] { check(ReadingPlanner.hearing(askedBy: text) == nil, "not: \(text)") }
+do {
+    let start = Date(timeIntervalSince1970: 0)
+    /// Four looks a second; the second at which the time was over
+    func over(_ limit: Int, seconds: Double, asked: Bool = true, _ moment: (Double) -> HearingLimit.Moment) -> Double? {
+        var hearing = HearingLimit()
+        return stride(from: 0, through: seconds, by: 0.25).first { hearing.note(moment($0), asked: asked, limit: limit, at: start.addingTimeInterval($0)) }
+    }
+    check(over(30, seconds: 60) { _ in .quiet } == 30, "off after the time")
+    check(over(30, seconds: 100) { $0 == 25 ? .talk : .quiet } == 55, "counted anew from the end of a talk")
+    check(over(30, seconds: 100) { (10...20).contains($0) ? .busy : .quiet }.map { (40...41).contains($0) } == true, "an explanation nobody asked for only holds the clock")
+    check(over(HearingLimit.untilEnd, seconds: 9000) { _ in .quiet } == nil, "until the end")
+    var long = HearingLimit()
+    _ = long.note(.quiet, asked: true, limit: 30, at: start)
+    check(!long.note(.quiet, asked: true, limit: 30, at: start.addingTimeInterval(200)) && !long.isOver, "a page read aloud for minutes is no silence")
+    check(long.note(.quiet, asked: false, limit: 1, at: start.addingTimeInterval(201)) && long.isOver, "over")
+    long.skip(to: start.addingTimeInterval(210))
+    check(!long.note(.quiet, asked: true, limit: 1, at: start.addingTimeInterval(210.2)) && long.isOver, "its own notice does not switch the microphone on again")
+    check(!long.note(.talk, asked: true, limit: 1, at: start.addingTimeInterval(210.4)) && !long.isOver, "the microphone button does")
+    check(HearingLimit.offered(nil) == 1200 && HearingLimit.offered(0) == 0 && HearingLimit.offered(2) == 5 && HearingLimit.korean(90) == "1분 30초" && HearingLimit.korean(1200) == "20분" && HearingLimit.korean(45) == "45초", "times and their names")
+}
 check(ReadingPlanner.gap(askedBy: "마침표에서 아주 짧게 쉬어 줘", reading: false) == .set(.shortest) && ReadingPlanner.gap(askedBy: "문장 사이 쉬는 시간 보통으로 해 줘", reading: false) == .set(.medium), "named outright")
 for text in ["쉬는 시간 줄여 줘", "잠깐 쉬어", "쉬는 시간이 언제야", "문장 짧게 줄여 줘", "책 읽어 줘", "빨리 읽어 줘"] { check(ReadingPlanner.gap(askedBy: text, reading: false) == nil, "not: \(text)") }
 for text in ["잠깐 쉬어", "네", "다시 읽어 줘", "조금 천천히 읽어 줘"] { check(ReadingPlanner.gap(askedBy: text, reading: true) == nil, "not while reading: \(text)") }
@@ -708,7 +734,7 @@ for text in ["페이지 사진", "찍은 사진 보여 줘", "사진 보여줘",
 for text in ["페이지 사진 찍어 줘", "페이지 분석", "사진", "사진첩 열어 줘", "이 사진 무슨 뜻이야"] { check(!ReadingPlanner.asksToShowPicture(text), "does not: \(text)") }
 check(ReadingPlanner.asksToPhotograph("페이지 사진 찍어 줘") && ReadingPlanner.asksToPhotograph("페이지 분석해 줘"), "takes a new one")
 check(ReadingTrouble.allCases.allSatisfy { !$0.korean.contains("가까이") }, "never: hold it closer")
-check(ReadingSpeed.normal.forPlaces == .slow && ReadingSpeed.slowest.forPlaces == .slowest && ReadingSpeed.fastest.forPlaces.rawValue == 130 && ReadingPlaceRest.allCases.map(\.korean) == ["0.8초", "1.5초", "2.5초", "4초"], "the place slowly, then time to look")
+check(ReadingSpeed.normal.forPlaces == .calmer && ReadingSpeed.slowest.forPlaces == .slowest && ReadingSpeed.fastest.forPlaces.rawValue == ReadingSpeed.fastest.rawValue - 10 && ReadingPlaceRest.short.before == 0.8 && ReadingPlaceRest.long.before == 0.8 && ReadingPlaceRest.allCases.map(\.korean) == ["0.8초", "1.5초", "2.5초", "4초"], "the place slowly, then time to look")
 
 print("What is said while somebody waits")
 check(ReadingWork.receiving(share: nil).korean == "사진 받는 중" && ReadingWork.receiving(share: 0.426).korean == "사진 받는 중 43%", "the screen shows how much is here")

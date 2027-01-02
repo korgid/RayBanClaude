@@ -27,6 +27,12 @@ enum RestCommand: Equatable {
         if forms.contains(where: sleepWords.contains) { return .sleep }
         return forms.contains(where: endClaudeWords.contains) ? .endClaude : nil
     }
+
+    /// "앱 종료" ends a reading, too; "절전" keeps the book
+    static func endsAll(_ text: String) -> Bool {
+        let words = compact(text)
+        return command(in: text) == .sleep && (words.contains("종료") || words.contains("꺼"))
+    }
 }
 
 private func compact(_ text: String) -> String {

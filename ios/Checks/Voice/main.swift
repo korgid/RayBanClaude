@@ -249,16 +249,36 @@ if arguments.count >= 4 {
     check(halves.samples.count == 1 + 30 + 1 + 27 && halves.samples[31] == 0.5, "a long silence is shortened, the one at the end, too")
     let brief = NaturalVoiceEngine.paced(SpokenSound(samples: [0.5, 0, 0, 0.5], rate: 100), rest: 0.3)
     check(brief.samples.prefix(4) == [0.5, 0, 0, 0.5] && brief.samples.count == 4 + 27, "a short one stays")
+    check([0.05, 0.25, 0.45, 0.7].map { NaturalVoiceEngine.kept($0, rest: 0.18) }.enumerated().allSatisfy { abs($0.element - [0.05, 0.14, 0.18, 0.18][$0.offset]) < 0.001 }, "within a word, a breath, a full stop: each longer than the one before")
+    do {
+        // The explanations of a record the user found uneven (2027-01-02)
+        let lines = ["고등법원의 핵심은 귀족을 누르는 일의 원성이 왕에게 오지 않게 하는 데 있어요. 평민 보호 못지않게 군주가 미움을 피하는 장치라서 높이 평가해요.",
+                     "양자는 인민과 병사예요. 평온을 바라는 인민과 호전적인 군주를 바라는 병사의 요구가 서로 어긋난다는 뜻이에요.",
+                     "미움을 아예 피할 수 없을 때의 우선순위를 말해요. 다수의 미움을 먼저 피하되, 안 되면 가장 힘센 집단의 미움을 피하라는 것이라 상대는 힘에 따라 정해져요.",
+                     "144쪽 아래에서 다섯 번째 줄, 그가 파멸에 이르게."]
+        func silences(_ sound: SpokenSound) -> [Double] {
+            var (all, length) = ([Double](), 0)
+            for sample in sound.samples { if abs(sample) > 0.012 { all.append(Double(length) / Double(sound.rate)); length = 0 } else { length += 1 } }
+            return all.filter { $0 > 0.02 }
+        }
+        for (rest, voice) in [(0.18, Int32(6)), (0.28, 6), (0.18, 0)] {
+            let sounds = lines.compactMap { engine.speak($0, speed: 1, rest: rest, voice: voice) }
+            let longest = sounds.prefix(3).map { silences($0).max() ?? 0 }
+            check(longest.allSatisfy { abs($0 - rest) < 0.05 }, "a full stop lasts as long as chosen, \(rest) s, voice \(voice + 1): \(longest.map { String(format: "%.2f", $0) })")
+            let levels = sounds.map { 20 * log10(Double(NaturalVoiceEngine.spokenLoudness($0))) }
+            check((levels.max() ?? 0) - (levels.min() ?? 0) < 1 && sounds.allSatisfy { ($0.samples.map(abs).max() ?? 1) < 0.96 }, "every sentence equally loud: \(levels.map { String(format: "%.1f", $0) }) dB")
+        }
+    }
     let english = engine.speak("Thank you very much for your help today.", speed: 1).map { ear.transcribe(NaturalVoiceEngine.resampled($0, to: 16_000)) } ?? ""
     check(english.lowercased().contains("thank you"), "an English sentence in between: \(english)")
     check(engine.speak("会議を始めます", speed: 1) == nil, "another language is left to the iPhone's voice")
     check(engine.speak("🙂", speed: 1) == nil, "nothing sayable gives no sound")
 
-    func tempo(_ text: String, _ speed: Float, voice: Int32 = NaturalVoiceEngine.voice) -> Double {
-        guard let sound = engine.speak(text, speed: speed, rest: 0.28, voice: voice) else { return 0 }
+    func tempo(_ text: String, _ speed: Float, rest: TimeInterval? = 0.28, voice: Int32 = NaturalVoiceEngine.voice) -> Double {
+        guard let sound = engine.speak(text, speed: speed, rest: rest, voice: voice) else { return 0 }
         let step = sound.rate / 50
         let voiced = stride(from: 0, to: sound.samples.count - step, by: step).filter { NaturalVoiceEngine.loudness(Array(sound.samples[$0..<($0 + step)])) > 0.01 }.count
-        return Double(KoreanReading.spoken(text).unicodeScalars.filter { (0xAC00...0xD7A3).contains($0.value) }.count) * 50 / Double(max(voiced, 1))
+        return Double(NaturalVoiceEngine.syllables(in: KoreanReading.spoken(text))) * 50 / Double(max(voiced, 1))
     }
     for speed: Float in [0.5, 0.7, 1.5, 2] {
         let slow = "그리고 대신은 군주를 속일 수 없다는 점을 알기 때문에 처신을 잘하려고 노력해요."
@@ -279,6 +299,15 @@ if arguments.count >= 4 {
         let tempos = ["째는 무용지물입니다.", "그는 왔다.", "제22장 군주의 측근 신하들", "그리고 대신은 자신이 군주를 속일 수 없다는 점을 알기 때문에 처신을 잘하려고 노력하게 됩니다."].map { tempo($0, speed) / Double(speed) }
         // Four syllables last 0.7 s: a tenth of a second more or less at the edges is 15 %. Unstretched they had 10.6 at 70 %
         check(tempos.enumerated().allSatisfy { ($0.offset == 1 ? 5.5...8.7 : 5.8...7.3).contains($0.element) }, "every sentence of a book at the same tempo, slowly, too: \(tempos.map { String(format: "%.1f", $0) })")
+    }
+
+    do {
+        // Notices and answers, which have no pace of a book (user, 2027-01-02: "독서를 마칠게요의 말이 갑자기 빨라져")
+        for voice: Int32 in [0, 6] {
+            let lines = ["독서를 마칠게요.", "촬영할게요.", "글을 읽고 있어요.", "오른쪽을 읽을까요?", "내일 대구는 오전에 흐리고 오후부터 비가 조금 와요.", "Claude 앱을 열게요."]
+            let tempos = lines.map { tempo($0, 1, rest: nil, voice: voice) }
+            check(tempos.allSatisfy { (5.5...7.5).contains($0) }, "notices and answers at one tempo, voice \(voice + 1): \(tempos.map { String(format: "%.1f", $0) })")
+        }
     }
 
     print("4b. Somebody begins to speak into a reading")

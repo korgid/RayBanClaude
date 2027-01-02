@@ -18,6 +18,9 @@ for text in ["", "절전 모드가 뭐야", "종료", "회의듣기 종료", "�
     check(RestCommand.command(in: text) == nil, "neither: \(text)")
 }
 
+for text in ["앱 종료", "앱 꺼 줘", "앱 종료해 주세요"] { check(RestCommand.endsAll(text), "ends a reading, too: \(text)") }
+for text in ["절전", "절전 모드 켜 줘", "이제 쉬어", "클로드 꺼 줘"] { check(!RestCommand.endsAll(text), "keeps the book: \(text)") }
+
 print("Said to Siri while the iPhone may be locked")
 for text in ["집으로 가자", "집으로 안내해 줘", "회사까지 길 안내해 줘", "한국댓와일러 길 안내", "걸어서 대구역 가는 길 안내해 줘", "카카오내비로 회사로 안내해 줘",
              "유튜브 연주곡 틀어 줘", "연주곡 재생목록 섞어서 틀어 줘", "최근 사진 분석해 줘", "사진 찍어서 설명해 줘", "회의듣기 시작", "회의듣기"] {

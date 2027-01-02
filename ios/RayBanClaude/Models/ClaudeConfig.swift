@@ -159,6 +159,8 @@ struct ClaudeConfig: Codable, Equatable {
     var readingEvensLight: Bool = true
     /// The iPhone's microphone hears on while a book is read or explained, and what is said is done
     var readingHears: Bool = true
+    /// Seconds without a talk after which the microphone goes off; 0 = only when the reading ends
+    var readingHearsFor: Int = HearingLimit.standard
     /// Sound and notes of a reading are kept as files
     var readingKeeps: Bool = true
     /// Earphone buttons and the lock screen control the reading; the sound does not mix with other apps then
@@ -227,7 +229,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingButtons, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingPlaceRest, readingNoteRate, readingFields, readingKnowsPronouns, readingGist, readingGuess, readingMends, readingGrowth
+        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingButtons, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingHearsFor, readingPlaceRest, readingNoteRate, readingFields, readingKnowsPronouns, readingGist, readingGuess, readingMends, readingGrowth
         case voiceBook, voiceExplain, voiceAnswer, voiceNotice
         case ownName, formerTalkShortcut, formerOwnName
     }
@@ -461,6 +463,7 @@ extension ClaudeConfig {
         readingCompresses = try c.decodeIfPresent(Bool.self, forKey: .readingCompresses) ?? defaults.readingCompresses
         readingEvensLight = try c.decodeIfPresent(Bool.self, forKey: .readingEvensLight) ?? defaults.readingEvensLight
         readingHears = try c.decodeIfPresent(Bool.self, forKey: .readingHears) ?? defaults.readingHears
+        readingHearsFor = HearingLimit.offered(try c.decodeIfPresent(Int.self, forKey: .readingHearsFor))
         lightFromMinutes = try c.decodeIfPresent(Int.self, forKey: .lightFromMinutes) ?? defaults.lightFromMinutes
         darkFromMinutes = try c.decodeIfPresent(Int.self, forKey: .darkFromMinutes) ?? defaults.darkFromMinutes
     }

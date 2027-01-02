@@ -85,8 +85,14 @@ enum ReadingRecord {
         }).joined(separator: "\n\n") + "\n"
     }
 
+    /// What the reader still knew with the book closed: the one thing in the note that is their own
+    struct Recalled: Equatable {
+        let said: String
+        let reply: String
+    }
+
     /// Written anew after every round, so that an app that was ended loses nothing
-    static func note(startedAt date: Date, levels: [ReadingLevel], parts: [ReadingRecordPart], in zone: TimeZone = .current) -> String {
+    static func note(startedAt date: Date, levels: [ReadingLevel], parts: [ReadingRecordPart], recalled: Recalled? = nil, in zone: TimeZone = .current) -> String {
         let head = "독서 설명\n\(stamp(date, "yyyy-MM-dd HH:mm", in: zone)) 시작, 설명 수준: \(levels.map(\.korean).joined(separator: ", 그다음 "))"
         let body = parts.compactMap { part -> String? in
             guard !part.notes.isEmpty || part.sound != nil else { return nil }
@@ -103,7 +109,8 @@ enum ReadingRecord {
             return terms.isEmpty ? nil : "\(field.korean): \(terms.joined(separator: ", "))"
         }
         let learned = fields.isEmpty ? [] : ["분야별로 모아 보기\n" + fields.joined(separator: "\n")]
-        return ([head] + body + learned).joined(separator: "\n\n") + "\n"
+        let own = recalled.map { ["책을 덮고 떠올린 말\n내가 한 말: \($0.said)" + ($0.reply.isEmpty ? "" : "\n민자가 덧붙인 말: \($0.reply)")] } ?? []
+        return ([head] + own + body + learned).joined(separator: "\n\n") + "\n"
     }
 }
 

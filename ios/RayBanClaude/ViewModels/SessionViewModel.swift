@@ -2863,7 +2863,7 @@ final class SessionViewModel: ObservableObject {
     /// Button on the screen and in the menu
     func toggleReading() {
         if reading != nil {
-            Task { await endReading(saying: tr("Ending the reading.", "독서를 마칠게요.")) }
+            Task { await closeReading(saying: tr("Ending the reading.", "독서를 마칠게요.")) }
         } else {
             Task { await sendText(tr("Start reading", "독서시작")) }
         }
@@ -2874,7 +2874,7 @@ final class SessionViewModel: ObservableObject {
         if reading != nil, !stallAnswerPending, !isProcessing, ReadingPlanner.asksToStop(text) || Self.isEndCommand(text) {
             heldQuestion = nil
             transcript.append(TranscriptMessage(role: .user, text: text))
-            await endReading(saying: tr("Ending the reading.", "독서를 마칠게요."))
+            await closeReading(saying: tr("Ending the reading.", "독서를 마칠게요."))
             return true
         }
         guard !isProcessing else { return false }
@@ -2890,9 +2890,27 @@ final class SessionViewModel: ObservableObject {
         if !stallAnswerPending, let asks = ReadingGuess.wanted(by: text) {
             heldQuestion = nil
             transcript.append(TranscriptMessage(role: .user, text: text))
-            if !asks { config.readingGuess = .off } else if config.readingGuess == .off { config.readingGuess = .once }
+            if !asks {
+                config.readingGuess = .off
+                if config.readingGrowth == .deep { config.readingGrowth = .light }
+            } else if config.readingGuess == .off { config.readingGuess = .once }
             await confirmReading(asks ? tr("I ask what you think before I explain.", "이제 설명하기 전에 어떻게 생각하시는지 먼저 물어볼게요.") : tr("I explain without asking first.", "이제 묻지 않고 바로 설명할게요."))
             if state != .idle || reading?.isPaused == true { restForReading() }
+            return true
+        }
+        if !stallAnswerPending, ReadingGrowth.isRefused(by: text) {
+            heldQuestion = nil
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            config.readingGrowth = .off
+            await confirmReading(tr("I no longer ask at the start and the end.", "이제 시작할 때와 끝날 때 묻지 않을게요. 설정의 독서에서 다시 켤 수 있어요."))
+            if state != .idle || reading?.isPaused == true { restForReading() }
+            return true
+        }
+        if !stallAnswerPending, !meeting.isActive, GrowthLog.asks(text) {
+            heldQuestion = nil
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            await confirmReading(tr("This is kept in Korean only, under Settings, Reading, Thinking along.", GrowthLog.stored.told()))
+            if reading != nil, state != .idle || reading?.isPaused == true { restForReading() }
             return true
         }
         let question = AuthorTalk.asks(text)
@@ -3416,7 +3434,7 @@ final class SessionViewModel: ObservableObject {
         // Reading oneself, with reading glasses on: the iPhone is touched only when a place is asked about
         takesSeveral = collectsFirst
         collects = collectsFirst
-        let recall = config.readingRecalls && config.readingExplains && usesKorean && !collectsFirst && recap.isEmpty ? recalls.due(at: Date()) : nil
+        let recall = config.readingGrowth != .off && config.readingExplains && usesKorean && !collectsFirst && recap.isEmpty ? recalls.due(at: Date()) : nil
         if byHand, !readsOwn, recall == nil { wantsBookCamera = true }
         if hearsWhileReading { speechManager.prepareAnswers() }
         let told = Date()
@@ -3574,6 +3592,7 @@ final class SessionViewModel: ObservableObject {
         guessedNotes = []
         mended = [:]
         toldToGuess = false
+        isClosing = false
         recalls.add(ended.learned, at: Date())
         speechManager.endAnswers()
         ReadingArchive.shared.end()
@@ -3594,6 +3613,97 @@ final class SessionViewModel: ObservableObject {
         let read = session.readings > 0 && !covered.isEmpty ? tr(" Pages read aloud: \(covered).", " \(covered) 읽어 드렸어요.") : ""
         guard !session.tally.isEmpty else { return line + read }
         return line + read + tr(" Explained: \(session.explanations).", " 오늘 짚어 본 것은 \(session.tally)예요.")
+    }
+
+    /// The user ends it: before that the book is closed and they say what has stayed (`ClosingRecall`). Recalling is what helps most with
+    /// the least effort. Ended a second time, by voice or by the button, it is over at once
+    private func closeReading(saying line: String) async {
+        guard let session = reading else { return }
+        // In the middle of another question to the user the button means the end, not one more
+        guard !isClosing, !practises, !awaitsGuess, let text = textToRecall(of: session) else { return await endReading(saying: line) }
+        isClosing = true
+        // By the button the book may still be speaking, or waiting for "네"
+        noteReadText(sayingNow)
+        dropHold()
+        (awaitsReader, awaitsGoingOn, asksGoingOn) = (false, false, false)
+        speechManager.stopListening()
+        speechManager.dropBriefs()
+        if speechManager.isSpeaking { speechManager.stopSpeaking() }
+        var end = ClosingEnd.over
+        await practise { goesOn in end = await recallReading(text, goesOn: goesOn) }
+        guard isClosing, reading?.id == session.id else { return }
+        isClosing = false
+        switch end {
+        case .over: await endReading(saying: line)
+        // A call or another app has the sound by now: it ends, as was wished, without a word
+        case .called:
+            forgetReading()
+            releaseEverything()
+        case .goesOn: if state != .idle || reading?.isPaused == true { restForReading() }
+        }
+    }
+    private var isClosing = false
+    private enum ClosingEnd { case over, called, goesOn }
+
+    /// nil: nothing is asked
+    private func textToRecall(of session: ReadingSession) -> String? {
+        guard config.readingGrowth != .off, usesKorean, !DemoMode.isActive, !session.isPaused, !callWatch.inProgress, !isProcessing,
+              Date().timeIntervalSince(session.startedAt) >= ClosingRecall.shortest,
+              speechManager.hearsReader || UIApplication.shared.applicationState == .active else { return nil }
+        refreshMonthlyLimit()
+        guard !costTracker.isOverBudget(config.monthlyBudgetUSD) else { return nil }
+        let kept = ReadingArchive.shared.text
+        let text = !kept.isEmpty ? kept : (readsOwn ? ownPages : session.lastSpoken).joined(separator: " ")
+        return text.count >= ClosingRecall.fewestLetters ? text : nil
+    }
+
+    private func recallReading(_ text: String, goesOn: () -> Bool) async -> ClosingEnd {
+        func stopped() -> ClosingEnd { reading == nil || reading?.isPaused == true || callWatch.inProgress ? .called : .goesOn }
+        let line = ClosingRecall.question(first: !GrowthLog.stored.entries.contains { $0.kind == .closing })
+        transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(line)"))
+        await askAloud(line, pace: config.readingNoticePace)
+        var parts: [String] = []
+        hearing: while parts.count < ClosingRecall.mostParts {
+            switch await hearAnswer(wait: parts.isEmpty ? ClosingRecall.firstWait : ClosingRecall.moreWait, isShort: ClosingRecall.isOver, goesOn: goesOn) {
+            case .gone: return stopped()
+            case .silent: break hearing
+            case .said(let heard):
+                transcript.append(TranscriptMessage(role: .user, text: heard))
+                let words = CallNames.current.withoutOwn(heard)
+                if ClosingRecall.isOver(words) { break hearing }
+                if ReadingGrowth.isRefused(by: words) {
+                    config.readingGrowth = .off
+                    return .over
+                }
+                // "계속 읽어 줘": not the end after all
+                if parts.isEmpty, ReadingPlanner.isExactCommand(words) {
+                    handOver(.command(words), heard: heard)
+                    return .goesOn
+                }
+                parts.append(words)
+            }
+        }
+        guard !parts.isEmpty else { return .over }
+        let said = parts.joined(separator: " ")
+        Chime.shared.playHeard()
+        let answer = await askPractice(said, system: ClosingRecall.instructions, user: ClosingRecall.request(said, text: text), maxTokens: ClosingRecall.maxTokens)
+        var reply = ""
+        if let answer {
+            switch ReadingGuess.reply(answer) {
+            case .said(let words): reply = PoliteStyle.polite(words)
+            case .other:
+                guard goesOn() else { return stopped() }
+                handOver(.question(said), heard: said)
+                return .goesOn
+            case .none: break
+            }
+            GrowthLog.stored.add(.closing, GrowthMark.of(answer) ?? .partly, at: Date())
+        }
+        // Their own words stay in the note, also when no answer came
+        if config.readingKeeps { ReadingArchive.shared.add(ReadingRecord.Recalled(said: said, reply: reply)) }
+        guard goesOn() else { return stopped() }
+        if !reply.isEmpty { await sayPractice(reply, pace: config.readingAnswerPace) }
+        return goesOn() ? .over : stopped()
     }
 
     private func endReading(saying line: String) async {
@@ -4977,7 +5087,7 @@ final class SessionViewModel: ObservableObject {
                 && stack.now == nil && speechManager.hearsReader && usesKorean
         }
         // Several pages photographed first are read without any question in between
-        return config.readingGuess.asks(about: note, asked: guessed[guessPage(note), default: 0], fields: config.readingFields, sentenceAhead: sentenceAhead)
+        return config.readingAsks.asks(about: note, asked: guessed[guessPage(note), default: 0], fields: config.readingFields, sentenceAhead: sentenceAhead)
             && !guessedNotes.contains(note.shown) && stack.now == nil && speechManager.hearsReader && usesKorean
     }
 
@@ -4990,17 +5100,26 @@ final class SessionViewModel: ObservableObject {
         let (talked, waits) = (takesTalk, readingWaitsUntil)
         // `readingWaitsUntil` changes when Meta AI is called in between
         func goesOn() -> Bool { reading?.id == id && reading?.isPaused == false && !callWatch.inProgress && takesTalk == talked && !hasMoved && readingWaitsUntil == waits }
-        let line = mends ? MendFirst.question(note, placed: placed) + (toldToGuess ? "" : " 모르겠다고 하시면 바로 알려 드릴게요.") : ReadingGuess.question(note, placed: placed, first: !toldToGuess)
+        // Only the meaning, unless the reader wants to grow: then it asks for as much as they can do by themselves
+        let depth = config.readingGrowth == .off ? GrowthDepth.meaning : GrowthLog.stored.depth
+        let question = ReadingGuess.question(note, placed: true, first: false, depth: depth)
+        let line = mends ? MendFirst.question(note, placed: placed) + (toldToGuess ? "" : " 모르겠다고 하시면 바로 알려 드릴게요.") : ReadingGuess.question(note, placed: placed, first: !toldToGuess, depth: depth)
         toldToGuess = true
         let passages = readsOwn ? ownPages : Array((pageRead.map(\.piece) + unread.prefix(1)).compactMap(\.text).suffix(Self.textForGuess))
-        return await discuss(line, shown: "\(placed && !mends ? "“\(note.term)” " : "")\(line)", system: mends ? MendFirst.instructions : ReadingGuess.instructions, goesOn: goesOn) {
-            mends ? MendFirst.request($0, note: note) : ReadingGuess.request($0, note: note, passages: passages)
+        let wentOn = await discuss(line, shown: "\(placed && !mends ? "“\(note.term)” " : "")\(line)", system: mends ? MendFirst.instructions : ReadingGuess.instructions, goesOn: goesOn) {
+            mends ? MendFirst.request($0, note: note) : ReadingGuess.request($0, note: note, passages: passages, question: question)
         }
+        if !mends, let mark = discussed { GrowthLog.stored.add(.guess, mark, depth: note.kind == .sentence ? depth : nil, at: Date()) }
+        return wentOn
     }
 
     /// One question to the user, and a word about the answer. What is explained then is said by whoever calls
     /// - Returns: false when something else was wanted, or the reading was called away
+    /// What came of it: nil = nothing was said, or it was something else
+    private var discussed: GrowthMark?
+
     private func discuss(_ line: String, shown: String, system: String, goesOn: () -> Bool, request: (String) -> String) async -> Bool {
+        discussed = nil
         transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(shown)"))
         await askAloud(line, pace: config.readingNotePace.said(by: config.voiceNotice))
         let text: String
@@ -5012,6 +5131,7 @@ final class SessionViewModel: ObservableObject {
         let words = CallNames.current.withoutOwn(text)
         switch ReadingGuess.heard(words) {
         case .explain:
+            discussed = .open
             transcript.append(TranscriptMessage(role: .user, text: text))
             return true
         case .command:
@@ -5034,6 +5154,7 @@ final class SessionViewModel: ObservableObject {
             guard goesOn() else { return false }
             switch answer.map(ReadingGuess.reply) ?? .none {
             case .said(let reply):
+                discussed = answer.flatMap(GrowthMark.of)
                 let reply = PoliteStyle.polite(reply)
                 transcript.append(TranscriptMessage(role: .user, text: text))
                 transcript.append(TranscriptMessage(role: .assistant, text: "📖 \(reply)"))
@@ -5260,7 +5381,8 @@ final class SessionViewModel: ObservableObject {
         await practise { goesOn in
             let line = RecallList.question(item, at: Date())
             guard await discuss(line, shown: line, system: RecallList.instructions, goesOn: goesOn, request: { RecallList.request($0, item: item) }), goesOn() else { return }
-            recalls.wasAsked(item, at: Date())
+            if let discussed { GrowthLog.stored.add(.recall, discussed, at: Date()) }
+            recalls.wasAsked(item, at: Date(), lost: discussed == .open)
             await sayPractice("그때 설명은 이랬어요. \(item.explanation)", pace: config.readingNotePace)
         }
     }
@@ -5405,7 +5527,7 @@ final class SessionViewModel: ObservableObject {
             restForReading()
         case .no:
             transcript.append(TranscriptMessage(role: .user, text: text))
-            await endReading(saying: tr("Ending the reading.", "독서를 끌게요."))
+            await closeReading(saying: tr("Ending the reading.", "독서를 끌게요."))
         case .wait:
             transcript.append(TranscriptMessage(role: .user, text: text))
             reading?.askAfresh()
@@ -5510,7 +5632,7 @@ final class SessionViewModel: ObservableObject {
     private static let waitsForUser: TimeInterval = 1200
 
     /// The microphone runs for the answers after every page, and for whatever is said in between
-    private var hearsWhileReading: Bool { config.readingMode != .explain || config.readingHears || explainsOnRequest || config.readingGuess != .off || config.readingMends }
+    private var hearsWhileReading: Bool { config.readingMode != .explain || config.readingHears || explainsOnRequest || config.readingAsks != .off || config.readingMends }
     /// Reading oneself, and explanations on request, are nothing without it
     private var hearsTalk: Bool { config.readingHears || readsOwn || explainsOnRequest }
     /// Nothing is being read aloud: what is said now is meant for the app, or it is only the app's own answer coming back

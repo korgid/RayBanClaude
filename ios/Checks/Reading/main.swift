@@ -371,6 +371,7 @@ _ = learned.finishRound(.pages(learning.notes), at: Date(timeIntervalSince1970: 
 check(learned.tally == "독해 1개, 문법·맞춤법 1개, 배경지식 1개, 비문 1개" && learned.balance(of: Set(ReadingField.allCases)) == "S 1, D 0, W 0, L 1, K 1" && learned.balance(of: [.vocabulary, .language]) == "W 0, L 1" && learned.explained.count == 4 && learned.recap == "저자는 동맹이 힘이라고 해요.", learned.tally)
 check((try? JSONDecoder().decode(ReadingBookmark.self, from: Data("{\"sentences\":[],\"terms\":[],\"read\":[],\"last\":[1]}".utf8)))?.last == [1], "a bookmark of an older version")
 check(ReadingRecord.note(startedAt: Date(timeIntervalSince1970: 0), levels: [.middle], parts: [ReadingRecordPart(time: Date(timeIntervalSince1970: 0), notes: learning.notes)]).contains("분야별로 모아 보기\n독해: 그가 당신의 도움을\n문법·맞춤법: 때문에\n배경지식: 격퇴"), "the note by fields")
+check(ReadingRecord.note(startedAt: Date(timeIntervalSince1970: 0), levels: [.middle], parts: [], recalled: .init(said: "운명 이야기", reply: "맞아요.")).contains("내가 한 말: 운명 이야기\n민자가 덧붙인 말: 맞아요."), "the reader's own words are in the note")
 print("Who is meant (user, 2027-01-01: 그가 한니발인지 스키피오인지)")
 if case .notes(let who) = ReadingPlanner.answer("D|그는 병사들에게|‘그’는 스키피오예요.\nD|그는 병사들에게|‘그’는 한니발이에요.\nD|이것은 오로지|‘이것’은 반란을 말해요.", explained: []) {
     check(who.map(\.kind) == [.reference, .reference, .reference] && who[0].spoken == "“그는 병사들에게”. ‘그’는 스키피오예요.", "the next one may be somebody else: \(who.map(\.spoken))")

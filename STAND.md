@@ -393,6 +393,17 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - Call, Siri, alert: the line is told again when the sound is free (`SoundReturn`). Earphones gone: it waits.
 - Not tested on the iPhone: telling for 20 minutes behind a locked screen, music going on afterwards, the earphone buttons, the three voices of the app's own engine at 0.9.
 
+## The reader gets better (branch `claude/growth`, 2027-01-02, user: "독서하는 사람이 발전할 수 있는 방법을 찾아야 해 … 우리앱의 모토야"; in no install file yet)
+- **The motto of the whole app (user):** whoever uses a function gets better at it. Judge every new function by that. Reading comes first, the others follow one by one.
+- **Why like this:** recalling beats reading again (Adesope 2017, g 0.51; free recall 0.62), explaining it oneself beats being given the explanation (Bisra 2018, g 0.35, only 6 effects). Help on demand at any time can weaken what one can do without it (Bastani 2025), and help that is not needed any more does nothing for the experienced. Gains on other texts are small (about 0.2): never promise more. No trial exists with an app like this one.
+- **`ReadingGrowth`** (Settings → 독서 → 생각하며 읽기 → 읽는 힘 키우기), on by default as `light`: one question at the start of a reading about an earlier one (`RecallList`: 1, 3, 7, 30 days; from the second time the word has to be used in an own sentence; nothing came to mind = again the next day, once), and at the end the book is closed and the reader says what has stayed (`ClosingRecall`, after at least 3 minutes and 200 letters). `deep`: also one question a page before the explanation. It replaces the switch `readingRecalls`.
+- **Nobody is pressed:** silence, "몰라", "끝" or the button a second time end it without a word. "끝날 때 묻지 마" switches it off. Errors are never called wrong, no praise of the person, no days in a row, no comparison with others.
+- **`GrowthDepth`:** three of the last four sentences understood by oneself = asked why the author says so, then what an opponent would say; twice nothing = one step back. The model marks each answer (`K|held/partly/open`); an estimate.
+- **"나 얼마나 늘었어?"** (`GrowthLog`, iPhone only): figures as they are. Then and now only from 20 answers of the same kind on.
+- What the reader said stands in the note (설명 file) first. `ReadingArchive.text` = everything read in this reading.
+- Cost (estimate): 0.5 to 1 cent an answer, the last one up to 3 after a long reading.
+- Checks: `ios/Checks/Talk`, `ios/Checks/Reading`. Not tested on the iPhone.
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.

@@ -125,9 +125,12 @@ struct ClaudeConfig: Codable, Equatable {
     var readingGist: Bool = true
     /// "어떤 뜻일 것 같으세요?" before an explanation
     var readingGuess: ReadingGuess = .off
-    /// A broken sentence is first mended by the user; what was read is asked again some days later
+    /// A broken sentence is first mended by the user
     var readingMends: Bool = false
-    var readingRecalls: Bool = false
+    /// What was read is recalled at the end and some days later. On unless switched off: whoever uses the app is to get better (user, 2027-01-02)
+    var readingGrowth: ReadingGrowth = .light
+    /// What the question before an explanation really is
+    var readingAsks: ReadingGuess { readingGrowth.guess(chosen: readingGuess) }
     /// Reading aloud: when the explanations come
     var readingNotes: ReadingNotes = .between
     /// "전체 읽기만" is the one way without them
@@ -224,7 +227,7 @@ struct ClaudeConfig: Codable, Equatable {
         case directModel, directFallback, webSearchEnabled, memoryEnabled, listenWhenLocked, keepScreenOn
         case glassesGestures, metaLaunch, conversationMode, listenWait, listenBeside, powerSave, monthlyBudgetUSD, costSaver, bargeIn
         case appearanceMode, lightFromMinutes, darkFromMinutes, talkInClaude, talkShortcut
-        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingButtons, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingPlaceRest, readingNoteRate, readingFields, readingKnowsPronouns, readingGist, readingGuess, readingMends, readingRecalls
+        case readingMode, readingLevel, readingSpeed, readingGap, readingNotes, readingMinutes, readingDelay, readingPhotos, readingAloudPhotos, readingKeeps, readingButtons, readingWait, readingCareful, readingPictures, readingSmallPhotos, readingTransfer, readingCompresses, readingEvensLight, readingHears, readingPlaceRest, readingNoteRate, readingFields, readingKnowsPronouns, readingGist, readingGuess, readingMends, readingGrowth
         case voiceBook, voiceExplain, voiceAnswer, voiceNotice
         case ownName, formerTalkShortcut, formerOwnName
     }
@@ -436,7 +439,7 @@ extension ClaudeConfig {
         if (try? c.decodeIfPresent(Bool.self, forKey: .readingKnowsPronouns)) != true { readingFields.insert(.reference) }
         readingGuess = (try? c.decodeIfPresent(ReadingGuess.self, forKey: .readingGuess)) ?? defaults.readingGuess
         readingMends = (try? c.decodeIfPresent(Bool.self, forKey: .readingMends)) ?? defaults.readingMends
-        readingRecalls = (try? c.decodeIfPresent(Bool.self, forKey: .readingRecalls)) ?? defaults.readingRecalls
+        readingGrowth = (try? c.decodeIfPresent(ReadingGrowth.self, forKey: .readingGrowth)) ?? defaults.readingGrowth
         voiceBook = (try? c.decodeIfPresent(ReadingVoice.self, forKey: .voiceBook)) ?? defaults.voiceBook
         voiceExplain = (try? c.decodeIfPresent(ReadingVoice.self, forKey: .voiceExplain)) ?? defaults.voiceExplain
         voiceAnswer = (try? c.decodeIfPresent(ReadingVoice.self, forKey: .voiceAnswer)) ?? defaults.voiceAnswer

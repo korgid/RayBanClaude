@@ -150,7 +150,7 @@ enum MendFirst {
     }
 }
 
-/// One thing of an earlier reading, asked again after one, three and seven days (Settings, off unless chosen). Kept on the iPhone only
+/// One thing of an earlier reading, asked again after one, three, seven and thirty days (`ReadingGrowth`). Kept on the iPhone only
 struct RecallList: Codable, Equatable {
     struct Item: Codable, Equatable {
         var term: String
@@ -160,14 +160,16 @@ struct RecallList: Codable, Equatable {
         var at: Date
         /// How often it was asked
         var asked = 0
-        /// The last time; a book that was closed for weeks must not bring all three questions on one day
+        /// The last time; a book that was closed for weeks must not bring all the questions on one day
         var askedAt: Date?
+        /// Nothing came to mind the last time: it comes back the next day, once
+        var wasLost: Bool?
 
         var note: ReadingNote { ReadingNote(kind: isSentence ? .sentence : .word, term: term, explanation: explanation) }
     }
 
     private(set) var items: [Item] = []
-    private static let days = [1, 3, 7]
+    private static let days = [1, 3, 7, 30]
     private static let most = 60
 
     /// One sentence and one word of a reading: more would be homework
@@ -179,19 +181,29 @@ struct RecallList: Codable, Equatable {
         items = Array(items.suffix(Self.most))
     }
 
-    /// The oldest that has waited long enough
+    /// One that has waited long enough: what was begun is carried on, then the newest. More is read than can be asked, and the oldest first
+    /// would mean that nothing is ever asked in time
     func due(at now: Date, calendar: Calendar = .current) -> Item? {
-        items.filter { item in
+        let waiting = items.filter { item in
+            if item.wasLost == true { return item.askedAt.map { Self.passed(since: $0, now, calendar) >= 1 } != false }
             let step = min(item.asked, Self.days.count - 1)
             let gap = step == 0 ? 0 : Self.days[step] - Self.days[step - 1]
             return Self.passed(since: item.at, now, calendar) >= Self.days[step] && item.askedAt.map { Self.passed(since: $0, now, calendar) >= gap } != false
-        }.min { $0.at < $1.at }
+        }
+        return waiting.filter { $0.asked > 0 }.min { $0.at < $1.at } ?? waiting.max { $0.at < $1.at }
     }
 
-    mutating func wasAsked(_ item: Item, at now: Date) {
+    /// - Parameter lost: nothing of it came to mind
+    mutating func wasAsked(_ item: Item, at now: Date, lost: Bool = false) {
         guard let place = items.firstIndex(where: { $0.term == item.term }) else { return }
-        items[place].asked += 1
         items[place].askedAt = now
+        // Once only: a word that does not stay is not worth a fight
+        if lost, items[place].wasLost == nil {
+            items[place].wasLost = true
+            return
+        }
+        if items[place].wasLost == true { items[place].wasLost = false }
+        items[place].asked += 1
         if items[place].asked >= Self.days.count { items.remove(at: place) }
     }
 
@@ -204,23 +216,26 @@ struct RecallList: Codable, Equatable {
         let days = passed(since: item.at, now, calendar)
         let when = days == 1 ? "어제" : "\(days)일 전에"
         return "책을 펴시는 동안 하나만 물어볼게요. \(when) 읽은 \(item.page.map { "\($0)쪽에 나온 " } ?? "")“\(item.term)”, "
-            + (item.isSentence ? "이 문장에서 저자가 하려던 말이 기억나세요?" : "무슨 뜻이었는지 기억나세요?")
+            + (item.isSentence ? "이 문장에서 저자가 하려던 말이 기억나세요?"
+                // The second time the word is used, not only known: it has to live in a sentence of the reader's own
+                : item.asked == 0 ? "무슨 뜻이었는지 기억나세요?" : "이 말이 들어가는 짧은 문장을 하나 만들어 보시겠어요?")
     }
 
     static let instructions = """
-        Someone read a book some days ago. You asked whether they still know what a passage or a word meant, and they answered. You get the word or the beginning of the sentence, the explanation they heard then, which is read to them \
+        Someone read a book some days ago. You asked whether they still know what a passage or a word meant, or to use the word in a sentence of their own, and they answered. You get the word or the beginning of the sentence, the explanation they heard then, which is read to them \
         again right after your reply, and what speech recognition heard now: take misheard words by their sound.
 
-        Answer with exactly one line, nothing else:
+        Answer with exactly two lines, nothing else:
         R|your reply
-        OTHER when what was said is no answer but a request or a question of its own
+        \(GrowthMark.instruction)
+        Or only OTHER when what was said is no answer but a request or a question of its own
 
         The reply: begin with what they have kept, in concrete words; then at most one sentence on what is missing. If nothing fits, name the one word the memory can hold on to. Never 틀렸어요, 아니에요 or 아쉽게도. \
         Do not repeat the explanation. No general praise, no question. Korean, one or two short sentences, together at most 80 letters, every sentence ends in ~요, never in ~니다. No brackets.
         """
 
     static func request(_ heard: String, item: Item) -> String {
-        "\(item.isSentence ? "The sentence begins" : "The word"): \(item.term)\nThe explanation: \(item.explanation)\n\nHeard: \(heard)"
+        "\(item.isSentence ? "The sentence begins" : "The word"): \(item.term)\nAsked: \(item.isSentence || item.asked == 0 ? "what it meant" : "to use the word in a short sentence; right when the word fits there")\nThe explanation: \(item.explanation)\n\nHeard: \(heard)"
     }
 }
 

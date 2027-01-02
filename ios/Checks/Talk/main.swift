@@ -175,14 +175,25 @@ do {
     list.wasAsked(item!, at: morning)
     check(list.due(at: morning, calendar: calendar)?.term == "은혜", "then the other one")
     list.wasAsked(list.due(at: morning, calendar: calendar)!, at: morning)
+    check(RecallList.question(list.items[0], at: morning, calendar: calendar).contains("짧은 문장을 하나 만들어") || list.items[0].isSentence, "the second time the word is used")
     check(list.due(at: morning.addingTimeInterval(day), calendar: calendar) == nil && list.due(at: morning.addingTimeInterval(2 * day), calendar: calendar) != nil, "the second time after three days")
-    for _ in 0..<2 { list.wasAsked(list.items[0], at: morning.addingTimeInterval(2 * day)) }
+    for _ in 0..<3 { list.wasAsked(list.items[0], at: morning.addingTimeInterval(2 * day)) }
     var late = RecallList()
     late.add([ReadingNote(kind: .word, term: "궤휼", explanation: "속임수예요.")], at: evening)
     let weeks = evening.addingTimeInterval(20 * day)
     late.wasAsked(late.due(at: weeks, calendar: calendar)!, at: weeks)
     check(late.due(at: weeks, calendar: calendar) == nil && late.due(at: weeks.addingTimeInterval(2 * day), calendar: calendar) != nil, "after weeks without the book not all questions on one day")
-    check(list.items.count == 1, "forgotten after the third time")
+    check(list.items.count == 1, "forgotten after the fourth time")
+    var lost = RecallList()
+    lost.add([ReadingNote(kind: .word, term: "궤휼", explanation: "속임수예요.")], at: evening)
+    lost.wasAsked(lost.items[0], at: morning, lost: true)
+    check(lost.items[0].asked == 0 && lost.due(at: morning, calendar: calendar) == nil && lost.due(at: morning.addingTimeInterval(day), calendar: calendar) != nil, "nothing came to mind: again the next day")
+    lost.wasAsked(lost.items[0], at: morning.addingTimeInterval(day), lost: true)
+    check(lost.items[0].asked == 1 && lost.due(at: morning.addingTimeInterval(2 * day), calendar: calendar) == nil, "but only once")
+    lost.add([ReadingNote(kind: .word, term: "혜안", explanation: "꿰뚫어 보는 눈이에요."), ReadingNote(kind: .word, term: "은혜", explanation: "베푼 것이에요.")], at: morning.addingTimeInterval(20 * day))
+    check(lost.due(at: morning.addingTimeInterval(22 * day), calendar: calendar)?.term == "궤휼", "what was begun is carried on")
+    let old = #"[{"term":"궤휼","isSentence":false,"explanation":"속임수예요.","at":0,"asked":1}]"#
+    check((try? JSONDecoder().decode(RecallList.self, from: Data("{\"items\":\(old)}".utf8)))?.items.count == 1, "the list of the earlier version is still read")
     check((try? JSONDecoder().decode(RecallList.self, from: JSONEncoder().encode(list))) == list, "kept")
     check(PageText.sentences("N|118|119\nBT|군주는⏎ 백성을‖\nT|살핀다.\nS|군주|뜻이에요.") == ["군주는 백성을", "살핀다."], "the text without the marks")
     check(MendFirst.question(ReadingNote(kind: .correction, term: "군주는", explanation: "", printed: "군주는 백성이 사랑받는다.", corrected: ""), placed: true).hasPrefix("책에는 “군주는 백성이 사랑받는다.”"), "the broken sentence is named")
@@ -266,6 +277,49 @@ for text in ["설명해 줘", "필사하자", "필사할래", "페이지 사진"
 for (text, rate) in [("1.25배로 읽어 줘", 130), ("1.2배로 읽어 줘", 120), ("10배로 읽어 줘", 200), ("두 배 빠르게 읽어 줘", 200), ("일 점 오배로 읽어 줘", 150), ("0.8배속으로", 80)] { check(ReadingPlanner.speed(askedBy: text, reading: true) == .set(ReadingSpeed(rawValue: rate)!) || rate == 130 && ReadingPlanner.speed(askedBy: text, reading: true) == .set(ReadingSpeed(rawValue: 120)!), text) }
 check(ReadingSpeed.least.changed(by: .muchSlower) == nil && ReadingSpeed(rawValue: 60)!.changed(by: .muchSlower) == .least && ReadingSpeed.normal.changed(by: .muchSlower) == .slowest && ReadingSpeed.most.changed(by: .set(.most)) == nil && ReadingPlanner.speed(askedBy: "제일 빨리 읽어 줘", reading: true) == .set(.most), "never faster when slower was asked for")
 check(ReadingWish.explainDelay.command(value: "삼십") == nil && ReadingWish.explainDelay.command() != nil && ReadingWish.explainDelay.command(value: "10") != nil, "a value that is no number")
+
+// The reader gets better (`ReadingGrowth.swift`)
+do {
+    for text in ["나 얼마나 늘었어?", "독서 실력 얼마나 늘었는지 알려 줘", "내 성장 보여 줘", "문해력이 얼마나 늘었어요", "민자야 내 독서 성장 기록 알려 줘"] {
+        check(GrowthLog.asks(text) && ReadingPlanner.isExactCommand(text), "how much: " + text)
+    }
+    for text in ["로마가 얼마나 늘었어", "병력이 얼마나 늘었어", "그의 성장을 알려 줘", "성장이 뭐야", "경제 성장 기록 알려 줘"] { check(!GrowthLog.asks(text), "about the book: " + text) }
+    for text in ["끝날 때 묻지 마", "이제 마칠 때 물어보지 말아 줘", "독서 끝날 때 질문하지 마", "끝날 때마다 묻지 마"] { check(ReadingGrowth.isRefused(by: text), "not at the end: " + text) }
+    for text in ["먼저 묻지 마", "끝날 때 알려 줘", "전쟁이 끝날 때 왜 묻지"] { check(!ReadingGrowth.isRefused(by: text), "something else: " + text) }
+    for text in ["끝", "그냥 끝내 줘", "됐어", "몰라", "생각 안 나", "오늘은 그만할래", "나중에 할게", "독서종료", "아니 괜찮아"] { check(ClosingRecall.isOver(text), "over: " + text) }
+    for text in ["한니발이 알프스를 넘은 이야기", "전쟁이 끝났다는 것", "군주는 미움을 받지 말라는 말이 남았어", "기억나는 건 운명 이야기야", "그만큼 신하가 중요하다는 얘기"] {
+        check(!ClosingRecall.isOver(text) && !ReadingPlanner.isExactCommand(text), "what has stayed: " + text)
+    }
+    check(GrowthMark.of("R|맞아요.\nK|held") == .held && GrowthMark.of("R|맞아요.\n K| Open ") == .open && GrowthMark.of("R|맞아요.") == nil && GrowthMark.of("K|great") == nil, "the mark")
+    check(ReadingGuess.reply("R|맞아요.\nK|held") == .said("맞아요."), "the mark is not spoken")
+    check(ReadingGrowth.deep.guess(chosen: .off) == .once && ReadingGrowth.deep.guess(chosen: .twice) == .twice && ReadingGrowth.light.guess(chosen: .off) == .off, "deep asks on every page")
+
+    let now = Date(timeIntervalSince1970: 1_798_725_600)
+    var log = GrowthLog()
+    check(log.depth == .meaning && log.told().contains("아직"), "nothing yet")
+    func add(_ marks: [GrowthMark], _ depth: GrowthDepth) { for mark in marks { log.add(.guess, mark, depth: depth, at: now) } }
+    add([.held, .open, .held], .meaning)
+    check(log.depth == .meaning, "three are too few")
+    add([.held], .meaning)
+    check(log.depth == .reason, "three of four: asked for the reason")
+    add([.partly, .open, .open], .reason)
+    check(log.depth == .meaning, "twice nothing: back to the meaning")
+    add([.held, .held, .held, .held], .meaning); add([.held, .held, .partly, .held], .reason)
+    check(log.depth == .objection, "then what an opponent would say")
+    add([.held, .held, .held, .held], .objection)
+    check(log.depth == .objection, "the last one")
+    log.add(.guess, .held, at: now)
+    check(log.depth == .objection, "a word changes nothing")
+    log.add(.closing, .partly, at: now); log.add(.recall, .open, at: now)
+    check(log.told().contains("1개 가운데 0개") && !log.told().contains("니다") && !log.told().contains("견주면"), "figures as they are: \(log.told())")
+    var long = GrowthLog()
+    for index in 0..<20 { long.add(.guess, index < 10 ? .open : .held, depth: .meaning, at: now) }
+    check(long.told().contains("처음 10곳에서는 0곳, 최근 10곳에서는 10곳"), "then and now: \(long.told())")
+    check((try? JSONDecoder().decode(GrowthLog.self, from: JSONEncoder().encode(log))) == log, "kept")
+    let note = ReadingNote(kind: .sentence, term: "그 결과 그들은", explanation: "원인을 짚어요.")
+    check(ReadingGuess.question(note, placed: true, first: false, depth: .objection).contains("반대하는 사람") && ReadingGuess.question(ReadingNote(kind: .word, term: "혜안", explanation: ""), placed: true, first: false, depth: .objection) == "어떤 뜻일 것 같으세요?", "only a sentence is asked deeper")
+    check(ClosingRecall.request("운명", text: String(repeating: "가", count: 9000)).contains("beginning is missing") && !ClosingRecall.request("운명", text: "가").contains("missing"), "a long reading is cut, and that is said")
+}
 
 print(failures == 0 ? "All talk checks passed" : "\(failures) talk checks FAILED")
 exit(failures == 0 ? 0 : 1)

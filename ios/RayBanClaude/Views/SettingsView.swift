@@ -566,16 +566,23 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var readThinkSection: some View {
-        if explains {
+        Group {
             Section {
-                choice(tr("Ask me before explaining", "설명 전에 내 생각 묻기"), $draft.readingGuess, ReadingGuess.allCases) { tr($0.english, $0.korean) }
-                Toggle(tr("Let me mend broken sentences first", "비문은 내가 먼저 고쳐 보기"), isOn: $draft.readingMends)
-                Toggle(tr("Ask again some days later", "며칠 뒤에 다시 물어보기"), isOn: $draft.readingRecalls)
+                choice(tr("Help me grow", "읽는 힘 키우기"), $draft.readingGrowth, ReadingGrowth.allCases) { tr($0.english, $0.korean) }
+                if explains {
+                    choice(tr("Ask me before explaining", "설명 전에 내 생각 묻기"), Binding(get: { draft.readingAsks }, set: { draft.readingGuess = $0 }),
+                           draft.readingGrowth == .deep ? [.once, .twice] : ReadingGuess.allCases) { tr($0.english, $0.korean) }
+                    Toggle(tr("Let me mend broken sentences first", "비문은 내가 먼저 고쳐 보기"), isOn: $draft.readingMends)
+                }
             } footer: {
-                FoldedNote(tr("Mend first: a broken sentence is read as printed, you say how you would put it, and then you hear a word about it and the correction; at most twice a page. Some days later: when a reading starts, one thing of an earlier one is asked after 1, 3 and 7 days. Every answer of yours costs about 0.5 to 1 cent (estimate). By voice, without a switch: “copy a sentence” and “I want to ask the author”.",
-                              "‘비문은 내가 먼저 고쳐 보기’를 켜면 비문을 책에 적힌 그대로 읽고, 어떻게 고치면 좋을지 물어봐요. 말씀하시면 좋아진 점을 짚고 고친 문장을 알려 드려요. 한 쪽에 두 번까지만 물어요. ‘며칠 뒤에 다시 물어보기’를 켜면 독서를 시작할 때 1일, 3일, 7일 전에 읽은 것 가운데 하나만 물어봐요. 대답 한 번에 0.5~1센트쯤 들 것으로 추정해요. 스위치 없이 말로 부르는 것도 있어요. “필사하자”라고 하면 이 쪽의 좋은 문장을 천천히 불러 드리고, “저자에게 물어볼래”라고 하면 저자의 입장에서 상상한 답을 들려 드려요."))
+                FoldedNote(tr("Help me grow, light: one thing of an earlier reading at the start (after 1, 3, 7 and 30 days), and at the end you close the book and say what has stayed. Deep: also one question a page before the explanation; when you have the meaning by yourself it asks why the author says so, and then what an opponent would say. Say nothing, “I don't know” or “stop” whenever you like. Every answer of yours costs about 0.5 to 1 cent, at the end of a long reading up to about 3 cents (estimate). Mend first: a broken sentence is read as printed, and you say how you would put it; at most twice a page. By voice, without a switch: “copy a sentence” and “I want to ask the author”.",
+                              "‘읽는 힘 키우기’를 ‘가볍게’로 두면 독서를 시작할 때 전에 읽은 것 하나를 1일, 3일, 7일, 30일 뒤에 다시 묻고, 마칠 때 책을 덮고 남은 것을 말해 보게 해요. ‘깊게’는 여기에 더해 쪽마다 한 번, 설명하기 전에 먼저 생각을 물어요. 뜻을 스스로 잘 푸시면 저자가 왜 그렇게 말했는지, 반대하는 사람은 뭐라고 할지로 물음이 깊어져요. 대답하기 싫으면 가만히 계시거나 “몰라”, “끝”이라고 하시면 돼요. “끝날 때 묻지 마”라고 하면 꺼져요. 대답 한 번에 0.5~1센트, 오래 읽은 날의 마지막 물음은 3센트까지 들 것으로 추정해요. ‘비문은 내가 먼저 고쳐 보기’는 비문을 책에 적힌 그대로 읽고 어떻게 고치면 좋을지 물어봐요. 한 쪽에 두 번까지예요. 스위치 없이 말로 부르는 것도 있어요. “필사하자”라고 하면 이 쪽의 좋은 문장을 천천히 불러 드리고, “저자에게 물어볼래”라고 하면 저자의 입장에서 상상한 답을 들려 드려요."))
             }
-        } else { noExplanations }
+            Section(hud: tr("What you did by yourself", "내가 스스로 해낸 것")) {
+                Text(GrowthLog.stored.told()).font(.subheadline).lineSpacing(4).foregroundStyle(Color.hudInk)
+                Text(tr("By voice: “how much have I improved?” Kept on this iPhone only.", "말로는 “나 얼마나 늘었어?”라고 물어보세요. 이 기록은 아이폰에만 남아요.")).font(.footnote).foregroundStyle(Color.hudMuted)
+            }
+        }
     }
 
     @ViewBuilder

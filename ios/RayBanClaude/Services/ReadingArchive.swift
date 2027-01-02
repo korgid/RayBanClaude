@@ -14,6 +14,7 @@ final class ReadingArchive {
         var parts: [ReadingRecordPart] = []
         /// The last part still takes sound and notes
         var isOpen = false
+        var recalled: ReadingRecord.Recalled?
     }
 
     /// The text of the book. Apart from `Running`: it may arrive when the page, or the whole reading, is over already
@@ -44,6 +45,9 @@ final class ReadingArchive {
             work.end()
         }
     }
+
+    /// Everything that was read in this reading so far
+    var text: String { running.flatMap { sources[$0.name] }?.map(\.text).joined(separator: "\n") ?? "" }
 
     private var running: Running?
     private let writer = ReadingSoundWriter()
@@ -119,11 +123,17 @@ final class ReadingArchive {
         running?.parts[number].pages = pages
     }
 
+    /// At the end of the reading; the note is written once more
+    func add(_ recalled: ReadingRecord.Recalled) {
+        guard openPart() != nil else { return }
+        running?.recalled = recalled
+    }
+
     /// The pages of one picture are over: the sound file is closed, the note is written, both go to Google Drive
     func closePart() {
         guard let current = running, current.isOpen else { return }
         running?.isOpen = false
-        let note = ReadingRecord.note(startedAt: current.startedAt, levels: current.levels, parts: current.parts)
+        let note = ReadingRecord.note(startedAt: current.startedAt, levels: current.levels, parts: current.parts, recalled: current.recalled)
         let file = current.folder.appendingPathComponent(ReadingRecord.noteName(of: current.name))
         let writer = self.writer
         let before = self.chain

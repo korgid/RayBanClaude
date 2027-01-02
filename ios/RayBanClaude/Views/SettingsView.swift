@@ -515,6 +515,13 @@ struct SettingsView: View {
             choice(tr("Pause between sentences", "문장 사이 쉬기"), $draft.readingGap, ReadingGap.allCases) { tr($0.english, $0.korean) }
             // Without the microphone "직접 읽기" and explanations on request would be nothing
             if draft.readingMode != .own, !(draft.readingMode == .explain && draft.readingDelay == ReadingPlanner.onRequest) { Toggle(tr("Hear me while reading", "읽는 중에 내 말 듣기"), isOn: $draft.readingHears) }
+            if draft.readingHears || draft.readingMode != .explain || draft.readingDelay == ReadingPlanner.onRequest {
+                NavigationLink {
+                    HearingLimitPage(seconds: $draft.readingHearsFor)
+                } label: {
+                    LabeledContent(tr("Microphone off after", "말씀이 없으면 마이크 끄기"), value: tr(HearingLimit.english(draft.readingHearsFor), HearingLimit.korean(draft.readingHearsFor)))
+                }
+            }
             NavigationLink(value: SettingsPage.voices) { Text(tr("Voices", "목소리 고르기")) }
         } footer: {
             FoldedNote(tr("“Read myself”: you read with your own eyes, the app photographs the open pages once and keeps quiet. Say a word or the beginning of a sentence and “what does it mean?”, and you get one short answer. Say “turned” after turning the page. “Explanations only”: you read, the glasses take pictures of the book every few minutes, and difficult words and sentences are explained. “Read all”: a few seconds after the start a picture is taken and the left page is read to you, with explanations in between, after the page or without. After every page you are asked: say “yes” to go on, “no” to end, “wait” or “read it again”. Meanwhile the iPhone's own microphone is on, also behind a locked screen; the glasses' microphone stays free for Meta. By voice: “start reading”, “read to me”, “stop reading”. The reading speed counts for the book and its explanations only. The pictures go to the Claude API; estimated cost an hour: explaining every 5 minutes about 0.4 dollars, reading aloud without a break about 0.5 to 0.8, with “Read carefully” off about a twentieth. Letters that are too small or blurred are left out, not guessed. Sound takes about 30 MB an hour.",

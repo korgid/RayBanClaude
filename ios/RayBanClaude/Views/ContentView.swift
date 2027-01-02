@@ -723,7 +723,7 @@ struct ContentView: View {
                 Image(systemName: "book").foregroundStyle(Color.hudViolet)
                 Text(reading.isPaused
                      ? tr("Reading paused", "독서 잠시 멈춤")
-                     : viewModel.config.powerSave ? tr("Resting · say “explain”", "절전 중 · “설명해 줘”라고 하면 설명해요")
+                     : viewModel.config.powerSave ? viewModel.hearing.isOn ? tr("Resting · say “explain”", "절전 중 · “설명해 줘”라고 하면 설명해요") : tr("Resting · press the microphone to speak", "절전 중 · 마이크를 누르고 말씀하세요")
                      : viewModel.readingHeld ? tr("Stopped", "멈춰 있어요")
                      : viewModel.readingIsOver ? tr("Page read to the end", "이 쪽은 다 읽었어요")
                      : viewModel.config.readingMode != .explain

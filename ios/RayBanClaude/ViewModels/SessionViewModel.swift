@@ -115,6 +115,8 @@ final class SessionViewModel: ObservableObject {
             speechManager.forgetPrepared(except: [])
             readingSpeedChanged() // the sentence that is being heard begins anew in the other voice
         }
+        // Another time without words: counted anew from now on, and the microphone is on again
+        if config.readingHearsFor != old.readingHearsFor { hearAgain() }
         microphoneChanges = hearsWhileReading != speechManager.hearsReader
     }
     /// The reading needs the microphone now or not any more, and somebody is still speaking
@@ -2982,6 +2984,12 @@ final class SessionViewModel: ObservableObject {
             await changeReadingSpeed(wish)
             return true
         }
+        if !stallAnswerPending, reading != nil, let wish = ReadingPlanner.hearing(askedBy: text) {
+            heldQuestion = nil
+            transcript.append(TranscriptMessage(role: .user, text: text))
+            await changeHearingLimit(wish)
+            return true
+        }
         if !stallAnswerPending, let wish = ReadingPlanner.gap(askedBy: text, reading: reading != nil) {
             heldQuestion = nil
             transcript.append(TranscriptMessage(role: .user, text: text))
@@ -3590,6 +3598,8 @@ final class SessionViewModel: ObservableObject {
         readingHeld = false
         explainsAsleep = false
         heldByPowerSave = false
+        hearingLimit = HearingLimit()
+        toldRest = false
         wantsBookCamera = false
         handPicture = nil
         handTurned = false
@@ -3761,6 +3771,10 @@ final class SessionViewModel: ObservableObject {
             if hearsWhileReading != speechManager.hearsReader { restForReading() }
         }
         let now = Date()
+        if countQuiet(session, at: now) {
+            await restMicrophone()
+            return
+        }
         countEnergy(now)
         if let ending = session.ending(at: now), isFreeForReading {
             switch ending {
@@ -3910,6 +3924,58 @@ final class SessionViewModel: ObservableObject {
         guard !toldDeaf else { return }
         toldDeaf = true
         await sayReading(tr("The microphone is on, but no sound arrives. Please use the buttons, or end the reading and start it again.", "마이크를 켰는데 소리가 들어오지 않아요. 지금은 버튼으로 눌러 주시고, 계속 이러면 독서를 끝냈다가 다시 시작해 주세요."))
+    }
+
+    // MARK: Nobody talks with the app: the microphone goes off (user, 2027-01-02: "얘는 언제까지 듣고 있는거야")
+
+    private var hearingLimit = HearingLimit()
+    private var toldRest = false
+
+    /// The time begins when the talk with the app is over, and anew with every talk
+    private func hearAgain() {
+        hearingLimit = HearingLimit()
+        microphoneChanges = true
+    }
+
+    /// Returns true when the time is over and nobody is speaking
+    private func countQuiet(_ session: ReadingSession, at now: Date) -> Bool {
+        let asked = config.readingMode == .aloud || explainsOnRequest || readsOwn
+        let speaks = speechManager.isBriefSpeaking || shelfRuns
+        let works = takesPictures || readingWork != nil
+        let talks = speechManager.isTakingCommand || state == .listening || isProcessing || speechManager.isSpeaking || talksIn
+            || readerAnswers || awaitsReader || awaitsGoingOn || awaitsGuess || asked && speaks || (byHand || asked) && works
+        let wasOver = hearingLimit.isOver
+        let isOver = hearingLimit.note(talks ? .talk : session.isPaused || callWatch.inProgress || speaks || works || readsRecord ? .busy : .quiet,
+                                       asked: asked, limit: config.readingHearsFor, at: now)
+        if wasOver != hearingLimit.isOver { microphoneChanges = true }
+        return isOver && speechManager.hearsReader
+    }
+
+    /// Said once in a reading, because the eyes are on the book; afterwards two soft tones. Pages and explanations stay
+    private func restMicrophone() async {
+        microphoneChanges = false
+        restForReading()
+        let time = config.readingHearsFor
+        let line = tr("No word for \(HearingLimit.english(time)), so the microphone is off. Press the microphone button to speak.", "\(HearingLimit.korean(time)) 동안 말씀이 없어서 마이크를 껐어요. 다시 말하려면 마이크 버튼을 눌러 주세요.")
+        if let id = reading?.id, readingGoesOn(id), !toldRest {
+            toldRest = true
+            await sayReading(line)
+        } else {
+            transcript.append(TranscriptMessage(role: .system, text: "🎤 " + line))
+            Chime.shared.playEnd()
+        }
+        hearingLimit.skip(to: Date())
+    }
+
+    private func changeHearingLimit(_ wish: ReadingPlanner.HearWish) async {
+        guard case .seconds(let seconds) = wish else {
+            await confirmReading(tr("The time can be from 5 seconds to 2 hours.", "듣는 시간은 5초부터 2시간까지 정할 수 있어요."))
+            return
+        }
+        config.readingHearsFor = seconds
+        hearAgain()
+        await confirmReading(seconds == HearingLimit.untilEnd ? tr("I listen until the reading ends.", "독서를 끝낼 때까지 계속 들을게요.")
+            : tr("Without a word for \(HearingLimit.english(seconds)) the microphone goes off.", "이제 이야기가 끝나고 \(HearingLimit.korean(seconds)) 동안 말씀이 없으면 마이크를 끌게요."))
     }
 
     /// The page has been read to its end, and the app waits for the user
@@ -5059,12 +5125,12 @@ final class SessionViewModel: ObservableObject {
         if let lead = step.lead {
             // The place, slowly; then the eyes look for it in the book before the explanation comes (user, 2026-12-31: too fast)
             let search = config.readingPlaceRest.seconds
-            await pauseReading(max(pause, search * ReadingPlaceRest.beforeShare))
+            await pauseReading(max(pause, config.readingPlaceRest.before))
             guard let id = reading?.id, readingGoesOn(id) else { return (config.readingPace, pause) }
             let slow = config.readingPlacePace
             await sayAndWait(lead, patient: true, pace: slow)
             guard readingGoesOn(id), !hasMoved else { return (config.readingPace, pause) }
-            if isNew { keep(lead, pace: slow, pause: max(pause, search * ReadingPlaceRest.beforeShare)) }
+            if isNew { keep(lead, pace: slow, pause: max(pause, config.readingPlaceRest.before)) }
             pause = search
         }
         if isNew, let id = reading?.id, case .note(let note, _) = step.piece, mayAskFirst(note) {
@@ -5683,9 +5749,9 @@ final class SessionViewModel: ObservableObject {
     private static let waitsForUser: TimeInterval = 1200
 
     /// The microphone runs for the answers after every page, and for whatever is said in between
-    private var hearsWhileReading: Bool { config.readingMode != .explain || config.readingHears || explainsOnRequest || config.readingAsks != .off || config.readingMends }
+    private var hearsWhileReading: Bool { !hearingLimit.isOver && (config.readingMode != .explain || config.readingHears || explainsOnRequest || config.readingAsks != .off || config.readingMends) }
     /// Reading oneself, and explanations on request, are nothing without it
-    private var hearsTalk: Bool { config.readingHears || readsOwn || explainsOnRequest }
+    private var hearsTalk: Bool { !hearingLimit.isOver && (config.readingHears || readsOwn || explainsOnRequest) }
     /// Nothing is being read aloud: what is said now is meant for the app, or it is only the app's own answer coming back
     private var isQuietWay: Bool { readsOwn || config.readingMode == .explain }
 
@@ -5858,6 +5924,7 @@ final class SessionViewModel: ObservableObject {
         talkHold = nil
         talkSign = nil
         missedTask?.cancel()
+        hearingLimit = HearingLimit() // commands that are done without a word count, too
         takesTalk = true
         noteReadText(sayingNow)
         speechManager.dropBriefs()

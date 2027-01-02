@@ -375,8 +375,8 @@ enum ReadingField: String, Codable, CaseIterable, Identifiable {
     /// How its line looks
     fileprivate var line: String {
         switch self {
-        case .comprehension: return "S|the first three to six words of a sentence of the passage, exactly as printed|explanation"
-        case .reference: return "D|a pointing word with the two or three words behind it, exactly as printed|who or what is meant"
+        case .comprehension: return "S|the first three to six words of a sentence of the passage, exactly as printed, a word that is divided by a printed line end written as one|explanation"
+        case .reference: return "D|a pointing word with the two or three words behind it, exactly as printed, a word that is divided by a printed line end written as one (이보다, never 이보 다)|who or what is meant"
         case .vocabulary: return "W|a word of the passage, in its dictionary form|its part of speech|explanation"
         case .language: return "L|the word or words of the passage as printed|its part of speech|explanation"
         case .knowledge: return "K|a name, an event or an idea of the passage|explanation"
@@ -658,7 +658,7 @@ enum ReadingPlanner {
     static func isExactCommand(_ text: String) -> Bool {
         asksToExplain(text, silent: false) || delay(askedBy: text) != nil || asksToGoOn(text) || asksToPhotograph(text) || asksToCollect(text) || asksToStop(text) || reply(text) == .again || speed(askedBy: text, reading: true) != nil || noteSpeed(askedBy: text, reading: true) != nil
             || gap(askedBy: text, reading: true) != nil || style(askedBy: text, reading: true) != nil || level(askedBy: text) != nil || asksToShowPicture(text)
-            || wait(askedBy: text, reading: true) != nil || ReadingGuess.wanted(by: text) != nil
+            || wait(askedBy: text, reading: true) != nil || hearing(askedBy: text) != nil || ReadingGuess.wanted(by: text) != nil
             || CopySentence.asks(text) || AuthorTalk.asks(text) != nil || GrowthLog.asks(text) || ReadingGrowth.isRefused(by: text)
     }
 
@@ -912,6 +912,34 @@ enum ReadingPlanner {
         let number = String(words[..<end].reversed().prefix { $0.isNumber || koreanDigits[$0] != nil || $0 == "십" }.reversed())
         guard let seconds = Int(number) ?? koreanNumber(number), waitRange.contains(seconds) else { return .outOfRange }
         return .seconds(seconds)
+    }
+
+    private static let heardNumber = "([0-9]+|[일이삼사오육칠팔구십]+)"
+    private static let heardTime = "(\(heardNumber)시간)?(\(heardNumber)분)?(\(heardNumber)초)?"
+    /// (examples: 30초만들어 and 1분30초동안듣고있어줘, https://regex101.com)
+    private static let hearPattern = "^(민자야)?(이제|앞으로)?(말없으면|말이없으면)?\(heardTime)(만|동안|동안만)(더)?(들어|들어줘|듣고있어|듣고있어줘|듣고꺼|듣고꺼줘|듣고마이크꺼줘)(요)?$"
+    /// (examples: 듣는시간10분으로바꿔줘 and 마이크30초뒤에꺼줘, https://regex101.com)
+    private static let hearNamedPattern = "^(민자야)?(이제|앞으로)?(말없으면|말이없으면)?(마이크|마이크시간|듣는시간|듣기시간)(을|를|은|는)?\(heardTime)(으로|로|만|뒤에|뒤|후에|후|동안|동안만)?(바꿔|바꿔줘|변경|변경해|변경해줘|해|해줘|맞춰|맞춰줘|설정해|설정해줘|꺼|꺼줘|켜둬|켜줘|들어|들어줘)(요)?$"
+    /// (examples: 끝날때까지들어줘 and 듣는시간은끝낼때까지로해줘, https://regex101.com)
+    private static let hearToEndPattern = "^(민자야)?(마이크|마이크는|듣는시간|듣는시간은|듣는시간을)?(독서)?(가|를)?(끝날|끝낼|끝내기|마칠)(때)?(까지|전까지)(로)?(계속)?(들어|들어줘|듣고있어|듣고있어줘|켜둬|켜줘|해|해줘|바꿔|바꿔줘)(요)?$"
+
+    enum HearWish: Equatable { case seconds(Int), outOfRange }
+
+    /// "30초만 들어", "듣는 시간 10분으로 바꿔 줘", "끝날 때까지 들어 줘" (only while a book is read)
+    static func hearing(askedBy text: String) -> HearWish? {
+        let words = compact(text)
+        if matches(words, hearToEndPattern) { return .seconds(HearingLimit.untilEnd) }
+        guard matches(words, hearPattern) || matches(words, hearNamedPattern) else { return nil }
+        let parts = [("시간", 3_600), ("분", 60), ("초", 1)].map { unit, factor -> Int? in
+            // The unit behind a number: "듣는시간" has none in front of it
+            words.ranges(of: unit).lazy.compactMap { place -> Int? in
+                let number = String(words[..<place.lowerBound].reversed().prefix { $0.isNumber || koreanDigits[$0] != nil || $0 == "십" }.reversed())
+                return number.isEmpty ? nil : Int(number) ?? koreanNumber(number)
+            }.first.map { min($0, 100_000) * factor }
+        }
+        guard parts.contains(where: { $0 != nil }) else { return nil }
+        let seconds = parts.compactMap { $0 }.reduce(0, +)
+        return HearingLimit.range.contains(seconds) ? .seconds(seconds) : .outOfRange
     }
 
     private static let koreanDigits: [Character: Int] = ["일": 1, "이": 2, "삼": 3, "사": 4, "오": 5, "육": 6, "칠": 7, "팔": 8, "구": 9]
@@ -2216,8 +2244,9 @@ struct ReadingSpeed: RawRepresentable, Codable, Hashable, Identifiable {
         }
     }
 
-    /// For the place of an explanation, which is looked for in the book meanwhile: slower than the explanation, unless that is slow already
-    var forPlaces: ReadingSpeed { ReadingSpeed(min(rawValue, max(rawValue - 2 * Self.step, Self.slow.rawValue))) }
+    /// For the place of an explanation, which is looked for in the book meanwhile: slower than the explanation, unless that is slow already.
+    /// One step: with two every explanation seemed to begin suddenly faster (user, 2027-01-02)
+    var forPlaces: ReadingSpeed { ReadingSpeed(min(rawValue, max(rawValue - Self.step, Self.slow.rawValue))) }
 
     /// Until 2027-01-01 the explanations were so many steps slower than the book
     func slower(bySteps steps: Int) -> ReadingSpeed { ReadingSpeed(max(rawValue - min(max(steps, 0), Self.allCases.count) * Self.step, Self.slowest.rawValue)) }
@@ -2338,8 +2367,9 @@ enum ReadingGap: String, Codable, CaseIterable, Identifiable {
     /// user's choice out of three samples (2026-12-31)
     var seconds: TimeInterval {
         switch self {
-        case .shortest: return 0.08
-        case .short: return 0.15
+        // Shorter than this a full stop is not heard as one: 0.08 and 0.15 until 2027-01-02
+        case .shortest: return 0.18
+        case .short: return 0.23
         case .medium: return 0.28
         case .long: return 0.45
         }
@@ -2416,8 +2446,8 @@ enum ReadingPlaceRest: String, Codable, CaseIterable, Identifiable {
         case .longest: return 4
         }
     }
-    /// The same between an explanation and the next place, a little shorter
-    static let beforeShare = 0.7
+    /// Between an explanation and the next place: the same, as far as nothing has to be looked for (0.6 beside 0.9 s was heard as uneven)
+    var before: TimeInterval { min(seconds, Self.short.seconds) }
 
     var korean: String { "\(Self.number(seconds))초" }
     var english: String { "\(Self.number(seconds)) s" }
@@ -2698,5 +2728,53 @@ struct ReadingSession: Equatable {
     func ending(at now: Date) -> Ending? {
         if let pausedAt, now.timeIntervalSince(pausedAt) >= Self.longestPause { return .forgotten }
         return now.timeIntervalSince(startedAt) >= Self.longest ? .tooLong : nil
+    }
+}
+
+/// How long the microphone stays on beside a book when nobody talks with the app. It used to be on until the end of the reading
+/// (user, 2027-01-02: "얘는 언제까지 듣고 있는거야"). Chosen to the second, counted from the end of the last talk with the app
+struct HearingLimit: Equatable {
+    /// - `.talk`: the user and the app talk with each other, or the app says what it was asked for
+    /// - `.busy`: it says something nobody asked for, or another app has the sound: neither counted nor begun anew
+    enum Moment { case talk, busy, quiet }
+
+    static let untilEnd = 0
+    static let standard = 20 * 60
+    static let range = 5...(2 * 60 * 60)
+    static func offered(_ stored: Int?) -> Int { stored.map { $0 == untilEnd ? untilEnd : min(max($0, range.lowerBound), range.upperBound) } ?? standard }
+
+    private var quiet: TimeInterval = 0
+    private var lookedAt: Date?
+    private(set) var isOver = false
+    /// Looked at four times a second; not looked at for longer = something was being said meanwhile
+    private static let gap: TimeInterval = 1.5
+
+    /// Returns true once, at the moment the time is over
+    /// - Parameter asked: what is said in this way of reading was asked for (read aloud, explained on request)
+    mutating func note(_ moment: Moment, asked: Bool, limit: Int, at now: Date) -> Bool {
+        let passed = lookedAt.map { max(0, now.timeIntervalSince($0)) } ?? 0
+        lookedAt = now
+        if moment == .talk || passed > Self.gap && asked {
+            (quiet, isOver) = (0, false)
+            return false
+        }
+        guard moment == .quiet, passed <= Self.gap, !isOver, limit != Self.untilEnd else { return false }
+        quiet += passed
+        isOver = quiet >= TimeInterval(limit)
+        return isOver
+    }
+
+    /// The app has told that the microphone is off: that was no talk
+    mutating func skip(to now: Date) { lookedAt = now }
+
+    static func korean(_ seconds: Int) -> String {
+        guard seconds != untilEnd else { return "독서를 끝낼 때까지" }
+        let (minutes, rest) = (seconds / 60, seconds % 60)
+        return [minutes > 0 ? "\(minutes)분" : nil, rest > 0 ? "\(rest)초" : nil].compactMap { $0 }.joined(separator: " ")
+    }
+    static func english(_ seconds: Int) -> String {
+        guard seconds != untilEnd else { return "until the reading ends" }
+        let (minutes, rest) = (seconds / 60, seconds % 60)
+        return [minutes > 0 ? "\(minutes) min" : nil, rest > 0 ? "\(rest) s" : nil].compactMap { $0 }.joined(separator: " ")
     }
 }

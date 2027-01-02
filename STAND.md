@@ -392,6 +392,14 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - **Free now**: time, date, thanks, good night (`FreeCommand`). "집으로 가는 길" only for home, work and clear places.
 - Figures in books: `KoreanReading.largeUnits` ("5만㎡"), 5·18, 386세대, 19C and others; cases in `ios/Checks/Voice`.
 
+## Power save beside a book, one tempo, even pauses, the microphone goes off (branch `claude/reading-aide`, 2027-01-02 from 21:36, user with 202701021957; not in that build)
+- **Photographed, power save, read, "설명해 줘":** power save ended the reading and threw away what had been worked out. Now the book stays (`restWithBook`): no camera, nothing by itself, the iPhone's microphone hears on, "설명해 줘" explains the whole page and it rests again. "앱 종료" still ends the reading.
+- **"독서를 마칠게요" suddenly faster:** only sentences of a book were brought to one tempo. Now every sentence of the app's voice is (`NaturalVoiceEngine.speak`), answers during a reading have the speed of the explanations, the last line keeps the reading's. Exceptions: countdown before a photo (iPhone's voice), interpretation (faster on purpose).
+- **Uneven pauses** (user's record of pages 144-145, measured): full stops 0.04-0.07 s, as short as the gap within a word, beside 0.62 and 0.88 s around a place. Cause: "아주 짧게" cut every silence to 0.08 s. Now graded (`NaturalVoiceEngine.kept`: word < breath < full stop), "아주 짧게" 0.18 s, "짧게" 0.23 s, and the pause in front of a place is at most 0.8 s, as the shortest one behind it.
+- Same record: the place one step slower than the explanation instead of two (4.5 and 6 syllables a second were heard as a jump); loudness is measured on what is spoken and peaks are rounded (sentences were up to 3 dB apart); a word divided by a line end was copied as "이보 다" (instruction changed, not tried with a real model answer).
+- **The microphone goes off when nobody talks with the app** ("얘는 언제까지 듣고 있는거야", "내가 초단위부터 설정 가능해야지", "민자와 대화가 끝나고 카운터"): `HearingLimit`, 20 minutes unless changed, 5 s to 2 h or until the end; Settings → 독서 → 읽기, or "30초만 들어", "듣는 시간 10분으로 바꿔 줘". Counted from the end of the last talk, begun anew by every talk and by a change; explanations nobody asked for only hold the clock. Pages stay; the microphone button switches it on again (iOS: not behind a locked screen).
+- Checks: `ios/Checks/Voice`, `Reading`, `Rest`. Not tested on the iPhone.
+
 ## Stories for a walk: taken out again (branch `claude/walk-out`, 2027-01-02)
 - Only install file 202701021558 has "산책 이야기 들려줘". The user likes the stories but sees no need for them in the app; no other function for walks either.
 - Everything is kept in `claude/walk-story` (62b81f7: 11 stories with their sources, the telling, its checks, the corrections of the third bug hunt). To bring it back, revert the commit that took it out.

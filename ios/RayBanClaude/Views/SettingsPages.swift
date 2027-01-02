@@ -139,3 +139,50 @@ struct FoldedNote: View {
         }
     }
 }
+
+/// How long the microphone stays on beside a book without a talk: to the second (user, 2027-01-02: "내가 초단위부터 설정 가능해야지")
+struct HearingLimitPage: View {
+    @Binding var seconds: Int
+    /// What was chosen before "until the end" was switched on
+    @State private var before = HearingLimit.standard
+
+    private var toEnd: Binding<Bool> {
+        Binding(get: { seconds == HearingLimit.untilEnd }, set: { on in
+            if on { before = seconds }
+            seconds = on ? HearingLimit.untilEnd : before
+        })
+    }
+    private var minutes: Binding<Int> { Binding(get: { seconds / 60 }, set: { seconds = HearingLimit.offered(max($0 * 60 + seconds % 60, 1)) }) }
+    private var rest: Binding<Int> { Binding(get: { seconds % 60 }, set: { seconds = HearingLimit.offered(max(seconds / 60 * 60 + $0, 1)) }) }
+
+    var body: some View {
+        List {
+            Section {
+                Toggle(tr("Until the reading ends", "독서를 끝낼 때까지 듣기"), isOn: toEnd)
+                if seconds != HearingLimit.untilEnd {
+                    HStack(spacing: 0) {
+                        wheel(tr("Minutes", "분"), minutes, 0...(HearingLimit.range.upperBound / 60)) { tr("\($0) min", "\($0)분") }
+                        wheel(tr("Seconds", "초"), rest, 0...59) { tr("\($0) s", "\($0)초") }
+                    }
+                }
+            } footer: {
+                Text(tr("Counted from the end of your talk with the app, and anew after every talk. Then the microphone goes off; photographed pages and explanations stay. Press the microphone button to speak again. At least 5 seconds. While reading you can also say “듣는 시간 10분으로 바꿔 줘”.",
+                        "민자와 나눈 이야기가 끝난 때부터 세고, 다시 이야기하면 처음부터 다시 세요. 시간이 지나면 마이크만 꺼지고, 찍어 둔 쪽과 설명은 그대로 남아요. 마이크 버튼을 누르면 다시 들어요. 가장 짧게는 5초예요. 독서 중에는 “30초만 들어”, “듣는 시간 10분으로 바꿔 줘”라고 말해도 돼요."))
+            }
+            .hudSection()
+        }
+        .listStyle(.insetGrouped)
+        .hudList()
+        .navigationTitle(tr("Microphone off after", "말씀이 없으면 마이크 끄기"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func wheel(_ title: String, _ value: Binding<Int>, _ range: ClosedRange<Int>, name: @escaping (Int) -> String) -> some View {
+        Picker(title, selection: value) {
+            ForEach(Array(range), id: \.self) { Text(name($0)).tag($0) }
+        }
+        .pickerStyle(.wheel)
+        .frame(maxWidth: .infinity)
+        .clipped()
+    }
+}

@@ -7389,6 +7389,12 @@ final class SessionViewModel: ObservableObject {
             return await tellCalendar(days)
         case .sendMeetingSummary(let today):
             return await sendMeetingSummary(onlyToday: today)
+        case .readMeetingSummary(let today):
+            guard let record = meetingStore.records.first(where: { $0.interpretOnly != true }) else { return "저장된 회의 기록이 아직 없어요." }
+            guard !today || Calendar.current.isDateInToday(record.start) else { return "오늘 저장된 회의 기록은 없어요." }
+            guard !summarizing.contains(record.id) else { return "회의 요약을 아직 쓰고 있어요. 잠시 뒤 다시 말해 주세요." }
+            guard let summary = record.summary, !summary.isEmpty else { return "그 회의는 아직 요약이 없어요. 회의 기록을 열고 “요약 만들기”를 누르면 만들 수 있어요." }
+            return "\(CalendarSpeech.day(record.start, now: Date(), calendar: .current)) \(CalendarSpeech.clock(record.start, .current)) 회의 요약이에요.\n\(summary)"
         case .tasks:
             guard phoneActions.inbox.isAllowed else { return Self.inboxDenied }
             return InboxPlanner.tellTasks(phoneActions.inbox.items, now: Date(), calendar: .current)

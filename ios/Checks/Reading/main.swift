@@ -146,10 +146,10 @@ if case .notes(let classed) = ReadingPlanner.answer("W|혜안|명사|꿰뚫어 �
 print("Level")
 for (text, level) in [("설명 수준 고1로 바꿔 줘", ReadingLevel.high1), ("수준을 중학생으로", .middle), ("중학교 3학년 수준으로 설명해 줘", .middle3), ("초등학교 저학년 눈높이에 맞춰 설명해 줘", .elementaryLower), ("설명 수준을 대학생으로 바꿔 줘", .university), ("성인 수준으로 바꿔 줘", .adult),
                       ("설명 수준을 대학원생으로 바꿔 줘", .graduate), ("비평가 수준으로 설명해 줘", .critic), ("연구자 눈높이에 맞춰 설명해 줘", .researcher), ("수준을 인문학 전공자로 바꿔 줘", .humanities),
-                      ("고전을 즐겨 읽는 독자 수준으로 해 줘", .classics)] {
+                      ("고전을 즐겨 읽는 독자 수준으로 해 줘", .classics), ("고등학교 1학년 수준으로", .high1), ("고전을 즐겨 읽는 독자로 해 줘", .classics), ("대학생에게 설명하듯이 설명해 줘", .university)] {
     check(ReadingPlanner.level(askedBy: text) == level, text)
 }
-for text in ["고1 수학 알려 줘", "수준이 어때", "중학생 수준이 뭐야"] { check(ReadingPlanner.level(askedBy: text) == nil, "not: \(text)") }
+for text in ["고1 수학 알려 줘", "수준이 어때", "중학생 수준이 뭐야", "연구자로 살았대", "학자에게 물어봐 줘"] { check(ReadingPlanner.level(askedBy: text) == nil, "not: \(text)") }
 check(Set(ReadingLevel.allCases.map { ReadingPlanner.instructions(level: $0) }).count == ReadingLevel.allCases.count, "every level asks differently")
 check(["elementary", "middle", "high", "adult"].allSatisfy { ReadingLevel(rawValue: $0) != nil }, "levels stored before are still known")
 

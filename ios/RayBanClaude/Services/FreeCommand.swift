@@ -31,6 +31,8 @@ enum FreeCommand: Equatable {
     case askPlaylist
     case calendar(Days)
     case sendMeetingSummary(today: Bool)
+    /// The latest summary, read out
+    case readMeetingSummary(today: Bool)
     case weather(WeatherQuestion)
     /// "이번 달 요금 얼마야": what the API has cost so far
     case costs
@@ -97,6 +99,8 @@ enum FreeCommand: Equatable {
     private static func summary(_ text: String) -> FreeCommand? {
         let what = "((지난|방금|최근|마지막|오늘) ?)?(들은 |한 |했던 )?회의 ?(듣기 ?)?(의 |기록 ?|내용 ?)?요약(본|한 ?거|한 ?것| ?내용)?(을|를)?"
         let to = "(나한테 |내 |나에게 )?카톡(으로|에|로)?"
+        let read = "(좀 ?)?(다시 ?)?(읽어 ?줘|들려 ?줘|알려 ?줘|말해 ?줘|보여 ?줘)"
+        if matches(text, "\(what) ?\(read)") || matches(text, "((지난|방금|최근|마지막|오늘) ?)?회의록(을)? ?\(read)") { return .readMeetingSummary(today: text.contains("오늘")) }
         let send = "(좀 ?)?(보내 ?줘|보내|전송해 ?줘|전송|남겨 ?줘)"
         guard matches(text, "\(what) ?(좀 )?\(to) ?\(send)") || matches(text, "\(to) \(what) ?\(send)") else { return nil }
         return .sendMeetingSummary(today: text.contains("오늘"))
@@ -112,9 +116,9 @@ enum FreeCommand: Equatable {
     private static func days(_ text: String, now: Date, calendar: Calendar) -> Days? {
         if matches(text, "다음 ?(일정|스케줄)(이|은|을)? ?(좀 )?(\(tell)|언제야|몇 ?시야)?") { return .next }
         var rest = text
-        let day = take("^(오늘|내일 ?모레|내일|모레|글피|(이번 ?|다음 ?주 ?|다음 ?)?주말|(이번 ?주|다음 ?주) ?([월화수목금토일]요일)?|[월화수목금토일]요일|(\\d{1,2}월 ?)?\\d{1,2}일)(의)?(?=\\s|\(calendarWord)|$)", from: &rest)
+        let day = take("^(오늘|내일 ?모레|내일|모레|글피|(이번 ?|다음 ?주 ?|다음 ?)?주말|(이번 ?주|다음 ?주) ?([월화수목금토일]요일)?|[월화수목금토일]요일|(\\d{1,2}월 ?)?\\d{1,2}일)(의|에는|에|엔|은|는)?(?=\\s|\(calendarWord)|$)", from: &rest)
         let list = "((내|제|나의|구글|전체|무슨) ?)*\(calendarWord)(이|은|을|를)? ?((좀|다|전부|모두|한번) ?)*\(tell)?"
-        guard matches(rest, list) || (day != nil && matches(rest, "뭐가? ?있어")) else { return nil }
+        guard matches(rest, list) || (day != nil && matches(rest, "(무슨 ?)?(약속|일정|스케줄)?(이|은)? ?(뭐가? ?)?(있어|없어|잡힌 ?거 ?있어)")) else { return nil }
         guard let day else {
             // "일정" alone, or "일정 있어": too little to know the day - except when it is asked for plainly
             return matches(rest, ".*(알려|말해|읽어|들려|브리핑해) ?줘") ? .day(0) : nil
@@ -133,7 +137,7 @@ enum FreeCommand: Equatable {
         if word.hasPrefix("내일") { return .day(1) }
         if word.hasPrefix("글피") { return .day(3) }
         if word.hasPrefix("다음주말") || word.hasPrefix("다음주주말") { return .span(from: week + 5 - today, to: week + 6 - today, name: "다음 주말") }
-        if word.hasPrefix("이번주말") || word == "주말" || word == "주말의" { return .span(from: max(0, 5 - today), to: 6 - today, name: "이번 주말") }
+        if word.hasPrefix("이번주말") || word.hasPrefix("주말") { return .span(from: max(0, 5 - today), to: 6 - today, name: "이번 주말") }
         if word.hasPrefix("이번주") {
             guard let named else { return .span(from: 0, to: 6 - today, name: "이번 주 남은") }
             return .day(named - today)
@@ -281,6 +285,9 @@ enum FreeCommand: Equatable {
     private static func goal(_ words: String, _ strength: Strength) -> Goal? {
         guard let (name, marked) = withoutParticle(words) else { return nil }
         if let kind = PlacePlanner.kind(named: name), !name.contains(where: \.isNumber) { return .registered(kind) }
+        // "퇴근길 안내해 줘": the spelling above makes "퇴근 길안내" of it
+        if matches(name, "퇴근( ?길)?") { return .registered(.home) }
+        if matches(name, "출근( ?길)?") { return .registered(.work) }
         if matches(name, "다음 ?(일정|스케줄)(의|이 있는)? ?(장소|주소|곳)?") { return .nextEntry }
         // The address has to be the whole destination: "세종대로 175", not "세종대로 175 옆 식당"
         if CalendarPlanner.address(in: name) == name { return .named(name) }

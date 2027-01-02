@@ -51,6 +51,24 @@ enum KoreanReading {
         // "p. 35", "pp. 35-40"
         out = replace(#"(?<![A-Za-z])pp?\.\s?(\d+)(?:\s?[-~]\s?(\d+))?(?:\s?쪽)?(를|는|가|와|로)?"#, in: out) { $0[1] + "쪽" + ($0[2].isEmpty ? "" : "에서 " + $0[2] + "쪽") + (Self.afterPage[$0[3]] ?? $0[3]) }
         out = replace(#"(?<![A-Za-z])vs\."#, in: out) { _ in "vs" }
+        // "B.C. 264년", "A.D. 79", "BC 247~183"
+        out = replace(#"(?<![A-Za-z])B\.?\s?C\.?\s?(?=\d)"#, in: out) { _ in "기원전 " }
+        out = replace(#"(?<![A-Za-z])A\.?\s?D\.?\s?(?=\d)"#, in: out) { _ in "서기 " }
+        // "No.5", "No. 3"
+        out = replace(#"(?<![A-Za-z])No\.\s?(?=\d)"#, in: out) { _ in "넘버 " }
+        // "'27.1.2"
+        out = replace(#"(?<![가-힣A-Za-z\d])['’](\d{2})\.\s?(1[0-2]|0?[1-9])\.\s?(3[01]|[12]\d|0?[1-9])(?!\d)\.?"#, in: out) { "20\($0[1]).\($0[2]).\($0[3])" }
+        // "3장 16절", "3권 5장", "1막 2장": parts of a book and no sheets; "사진 3장" stays as it is
+        out = replace(#"(?<![\d.,])(\d{1,3})(장|권)(?=\s?(?:\d{1,3}\s?(?:절|장|편|쪽)|제\s?\d))"#, in: out) { sino($0[1]) + $0[2] }
+        out = replace(#"(\d{1,3}\s?(?:막|부|편)|[일이삼사오육칠팔구십]권)(\s?)(\d{1,3})장"#, in: out) { $0[1] + $0[2] + sino($0[3]) + "장" }
+        // "≥ 5%", "< 10", not "<표 1>" and not "<1984>"
+        out = replace(#"([≥≤＞＜]|>(?=\s?\d)|<(?![^<]*>))\s?(\d[\d,.]*\d|\d)\s?([A-Za-z%°μ/³²]{0,6})"#, in: out) { part in
+            part[2] + part[3] + ([["≥", " 이상"], ["≤", " 이하"], ["＞", " 초과"], [">", " 초과"]].first { $0[0] == part[1] }?[1] ?? " 미만")
+        }
+        // "10 - 3", "10 ÷ 2", "2m x 3m"
+        out = replace(#"(?<=\d)\s-\s(?=\d+\s?=)"#, in: out) { _ in " 빼기 " }
+        out = out.replacingOccurrences(of: "÷", with: " 나누기 ")
+        out = replace(#"(\d\s?(?:mm|cm|m|km)?)\s?[xX]\s?(?=\d)"#, in: out) { $0[1] + " × " }
         // "1:50,000" is a scale and no time of day
         return replace(#"(?<![\d:])1:(\d{1,3}(?:,\d{3})+)"#, in: out) { "일 대 " + $0[1] }
     }
@@ -85,7 +103,7 @@ enum KoreanReading {
     /// Abbreviations and names that are not spelled letter by letter
     private static let words: [(String, String)] = [
         ("NATO", "나토"), ("UNESCO", "유네스코"), ("UNICEF", "유니세프"), ("NASA", "나사"), ("OPEC", "오펙"), ("APEC", "에이펙"), ("ASEAN", "아세안"), ("FIFA", "피파"), ("AIDS", "에이즈"),
-        ("HACCP", "해썹"), ("K-POP", "케이팝"), ("COVID-19", "코로나 십구"), ("KOSHA", "코샤"), ("OSHA", "오샤"), ("NIOSH", "나이오시"), ("OHSAS", "오사스"), ("REACH", "리치"), ("RoHS", "로하스"),
+        ("HACCP", "해썹"), ("LOTO", "로토"), ("IoT", "아이오티"), ("K-POP", "케이팝"), ("COVID-19", "코로나 십구"), ("KOSHA", "코샤"), ("OSHA", "오샤"), ("NIOSH", "나이오시"), ("OHSAS", "오사스"), ("REACH", "리치"), ("RoHS", "로하스"),
         ("B2B", "비투비"), ("B2C", "비투씨"), ("e-mail", "이메일"), ("email", "이메일"), ("tCO2eq", "이산화탄소 환산 톤"), ("tCO2-eq", "이산화탄소 환산 톤"), ("CO2eq", "이산화탄소 환산량"),
         ("CO2", "씨오투"), ("H2O", "에이치투오"), ("H2S", "에이치투에스"), ("SO2", "에스오투"), ("NO2", "엔오투"), ("O2", "오투"),
         ("NOx", "녹스"), ("SOx", "속스"), ("A4", "에이포"), ("5G", "파이브지"), ("4K", "포케이"), ("LTE", "엘티이"),
@@ -210,7 +228,7 @@ enum KoreanReading {
         ("mg/m³", "세제곱미터당 ", "밀리그램"), ("mg/m3", "세제곱미터당 ", "밀리그램"),
         ("μg/m³", "세제곱미터당 ", "마이크로그램"), ("μg/m3", "세제곱미터당 ", "마이크로그램"), ("ug/m3", "세제곱미터당 ", "마이크로그램"),
         ("mg/L", "리터당 ", "밀리그램"), ("mg/kg", "킬로그램당 ", "밀리그램"), ("g/L", "리터당 ", "그램"), ("μg/L", "리터당 ", "마이크로그램"),
-        ("kg/h", "시간당 ", "킬로그램"), ("m³/h", "시간당 ", "세제곱미터"), ("kWh", "", "킬로와트시"), ("MWh", "", "메가와트시"),
+        ("kg/h", "시간당 ", "킬로그램"), ("kg/m³", "세제곱미터당 ", "킬로그램"), ("kg/m3", "세제곱미터당 ", "킬로그램"), ("m³/h", "시간당 ", "세제곱미터"), ("kWh", "", "킬로와트시"), ("MWh", "", "메가와트시"),
         ("kcal", "", "킬로칼로리"), ("dB(A)", "", "데시벨"), ("dB", "", "데시벨"), ("ppm", "", "피피엠"), ("ppb", "", "피피비"),
         ("%p", "", "퍼센트포인트"), ("%", "", "퍼센트"), ("°C", "", "도"), ("°F", "화씨 ", "도"), ("°", "", "도"),
         ("km²", "", "제곱킬로미터"), ("m²", "", "제곱미터"), ("m2", "", "제곱미터"), ("m³", "", "세제곱미터"), ("m3", "", "세제곱미터"),
@@ -225,10 +243,10 @@ enum KoreanReading {
     ]
 
     /// Counted with 하나, 둘, 셋: "3명" is "세 명". Longer ones first, "3개월" is no "3개"
-    private static let nativeCounters = ["시간", "번째", "사람", "가지", "군데", "켤레", "송이", "조각", "문장", "글자", "마리", "그릇", "방울", "그루", "자루", "바퀴", "걸음", "모금", "마디", "단어", "문단", "자리",
-                                         "명", "개", "곳", "잔", "병", "장", "권", "살", "배", "건", "줄", "쌍", "벌", "통", "달", "채", "척", "끼", "칸", "시", "대"]
+    private static let nativeCounters = ["시간", "번째", "사람", "가지", "군데", "켤레", "송이", "조각", "문장", "글자", "마리", "그릇", "방울", "그루", "자루", "바퀴", "걸음", "모금", "마디", "단어", "문단", "자리", "차례", "가구",
+                                         "명", "개", "곳", "곡", "잔", "병", "장", "권", "살", "배", "건", "줄", "쌍", "벌", "통", "달", "채", "척", "끼", "칸", "시", "대"]
     /// Begin like a counter but are counted with 일, 이, 삼
-    private static let sinoCounters = ["개월", "개년", "시그마", "시설", "배럴", "장애", "대비", "달러", "권역", "건물", "병동", "통신"]
+    private static let sinoCounters = ["개월", "개년", "개국", "시그마", "시설", "배럴", "장애", "대비", "달러", "권역", "건물", "병동", "통신"]
 
     private static let unitPattern = units.map(\.0).sorted { $0.count > $1.count }.map { unit in
         NSRegularExpression.escapedPattern(for: unit) + (unit.last?.isLetter == true ? "(?![A-Za-z²³/])" : "")
@@ -238,12 +256,20 @@ enum KoreanReading {
     /// "3~5개" → "세 개에서 다섯 개", "30-40%" stays a pair as well
     private static func ranges(_ text: String) -> String {
         // "10~20ppm", "3개~5개", "1.5 ~ 2배", "9~18시"
+        // "1950-60년대", "3-4명": a pair, too
+        var text = replace(#"(?<![\d.,-])(\d{2,3}0)\s?-\s?(\d0)(?=년대)"#, in: text) { $0[1] + "~" + $0[2] }
+        text = replace("(?<![\\d.,-])(\\d{1,2})\\s?-\\s?(\\d{1,2})(?=\\s?(?:명|개|시간|가지|마리|살|배|곳)(?!국))", in: text) { part in
+            (Int(part[1]) ?? 0) < (Int(part[2]) ?? 0) ? part[1] + "~" + part[2] : part[0]
+        }
+        // "제5~8조", "제5조~제8조", "오전 9시~오후 6시", "월~금"
+        text = replace(#"(제\s?)(\d{1,4})\s?~\s?(?:제\s?)?(\d{1,4})\s?([조항호장편절])"#, in: text) { $0[1] + $0[2] + $0[4] + "에서 제" + $0[3] + $0[4] }
+        text = replace(#"(?<=[가-힣])~(?=[가-힣])|(?<=\d[가-힣]|\d[가-힣]{2})\s?~\s?(?=[가-힣])"#, in: text) { _ in "에서 " }
         let pattern = "(?<![\\d.,])(\(figure))\\s?(\(unitPattern)|[가-힣]{1,2})?\\s?~\\s?(\(figure))(\\s?(?:\(unitPattern))|[가-힣]{1,2})?"
         return replace(pattern, in: text) { part in
             let last = part[4].trimmingCharacters(in: .whitespaces)
             // Only what counts something belongs to both figures: "3~5는" has none
             let shared = units.contains { $0.0 == last } ? last
-                : (nativeCounters + sinoCounters + ["월", "일", "년", "분", "초", "층", "회", "차", "원", "도", "주"]).first { last.hasPrefix($0) } ?? ""
+                : (["년대", "세기", "세트"] + nativeCounters + sinoCounters + ["쪽", "번", "호", "조", "항", "등", "위", "인", "세", "점", "절", "편", "월", "일", "년", "분", "초", "층", "회", "차", "원", "도", "주"]).first { last.hasPrefix($0) } ?? ""
             let unit = part[2].isEmpty ? shared : part[2]
             return part[1] + unit + "에서 " + part[3] + part[4]
         }
@@ -291,7 +317,9 @@ enum KoreanReading {
             if part[2] == "-", part[4].isEmpty, part[5].isEmpty, rest.hasPrefix("도") { return part[1] + "영하 " + sino(part[3]) }
             // "3대를" are three machines, "8대 위험요인" the eight big ones
             guard part[5] == "대" else { return nil }
-            let machines = rest.first.map { "가를는은도와로.,!?".contains($0) } ?? true
+            // "20대는" are people between twenty and thirty, whatever follows
+            let age = ["10", "20", "30", "40", "50", "60", "70", "80", "90"].contains(part[3])
+            let machines = !age && (rest.first.map { "가를는은도와로의.,!?".contains($0) } ?? true)
             return machines ? nil : part[1] + sino(part[3]) + "대"
         } special: { rest, part in
             // "6월", "10월"
@@ -366,7 +394,11 @@ enum KoreanReading {
 
     /// Only what the voice can say stays: letters, figures and the marks that make pauses
     private static func clean(_ text: String) -> String {
-        var out = text
+        // "6 = 여섯": 은 or 는 by the last syllable
+        var out = replace(#"([가-힣])\s?=\s?"#, in: text) { part in
+            let closed = part[1].unicodeScalars.first.map { ($0.value - 0xAC00) % 28 != 0 } ?? false
+            return part[1] + (closed ? "은 " : "는 ")
+        }
         for (from, to) in [("&", " 앤드 "), ("+", " 더하기 "), ("=", "는 "), ("×", " 곱하기 "), ("→", ", "), ("·", ", "), (";", ", "), ("…", ". "),
                            ("(", ", "), (")", ", "), ("[", ", "), ("]", ", "), (":", ", "), ("\n", ". "), ("/", " "), ("|", ", ")] {
             out = out.replacingOccurrences(of: from, with: to)

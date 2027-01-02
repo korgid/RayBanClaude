@@ -33,7 +33,8 @@ func claude(_ texts: String...) {
 }
 
 // Home and work
-free(.route(.registered(.home), travel: nil, navigator: nil),
+free(.route(.registered(.work), travel: nil, navigator: nil), "출근길 안내해 줘", "출근길 길 안내")
+free(.route(.registered(.home), travel: nil, navigator: nil), "퇴근길 안내해 줘", "퇴근길 길 안내해 줘",
      "집으로 안내해 줘.", "집으로 가자", "집에 가자", "집 가자", "우리 집으로 길 안내해 줘", "집까지 길안내", "집으로 안네해조", "집으로 데려다 줘", "음 집으로 가 줘", "클로드야 집으로 안내해 주세요",
      "집 가는 길 알려 줘", "지금 집으로 출발", "집으로 길 좀 찾아 줘", "집까지 안내 부탁해", "이제 집에 갈래", "집으로 안내해 줄 수 있어?", "집으로 내비 켜 줘")
 free(.route(.registered(.work), travel: nil, navigator: nil),
@@ -72,12 +73,12 @@ check(FreeCommand.playlistAnswer("집으로 가자", names: lists) == nil, "an a
 
 // Calendar (25 December 2026 is a Friday)
 free(.calendar(.day(0)), "오늘 일정 알려 줘", "오늘 일정 뭐야", "오늘 스케줄 좀 알려줘요", "오늘 일정 읽어 주세요", "오늘 뭐 있어?", "일정 알려 줘", "오늘 내 일정 어떻게 돼요", "25일 일정 알려 줘", "오늘 무슨 일정 있어?", "금요일 일정 알려 줘")
-free(.calendar(.day(1)), "내일 일정 알려 줘", "내일 일정 있어?", "내일 뭐 있어요?", "토요일 일정 뭐야", "12월 26일 일정 말해 줘")
+free(.calendar(.day(1)), "내일 일정 알려 줘", "내일 일정 있어?", "내일 뭐 있어요?", "내일 약속 있어?", "내일은 뭐 있어", "이번 주 토요일에 뭐 있어", "내일 약속 없어?", "토요일 일정 뭐야", "12월 26일 일정 말해 줘")
 free(.calendar(.day(2)), "모레 일정 알려 줘", "내일모레 일정")
-free(.calendar(.day(3)), "월요일 일정 알려 줘", "다음 주 월요일 일정 알려 줘", "28일 일정")
+free(.calendar(.day(3)), "월요일 일정 알려 줘", "다음 주 월요일 일정 알려 줘", "28일 일정", "월요일에 약속 있어?", "월요일에 뭐 있어")
 free(.calendar(.day(9)), "3일 일정 알려 줘")
 free(.calendar(.span(from: 0, to: 2, name: "이번 주 남은")), "이번 주 일정 알려 줘")
-free(.calendar(.span(from: 1, to: 2, name: "이번 주말")), "이번 주말 일정 뭐야", "주말 일정 알려 줘")
+free(.calendar(.span(from: 1, to: 2, name: "이번 주말")), "이번 주말 일정 뭐야", "주말 일정 알려 줘", "주말에 약속 있어?", "주말에 뭐 있어")
 free(.calendar(.span(from: 8, to: 9, name: "다음 주말")), "다음 주말 일정 알려 줘")
 free(.calendar(.day(-5)), "12월 20일 일정 알려 줘")
 free(.calendar(.span(from: 3, to: 9, name: "다음 주")), "다음 주 일정 정리해 줘")
@@ -87,8 +88,10 @@ claude("오늘 일정 추가해 줘", "내일 3시에 회의 일정 넣어 줘",
 
 // KakaoTalk
 free(.sendMeetingSummary(today: false), "회의 요약 카톡으로 보내 줘", "회의 요약 카카오톡으로 보내줘", "지난 회의 요약을 카톡으로 보내 주세요", "카톡으로 회의 요약 보내 줘", "방금 회의 요약 카톡으로 전송해 줘")
+free(.readMeetingSummary(today: false), "회의 요약 읽어 줘", "지난 회의 요약 들려 줘", "회의록 보여 줘", "마지막 회의 요약 다시 읽어 줘")
+free(.readMeetingSummary(today: true), "오늘 회의 요약 알려 줘")
 free(.sendMeetingSummary(today: true), "오늘 회의 요약 카톡으로 보내 줘")
-claude("이거 카톡으로 보내 줘", "어제 회의 요약 카톡으로 보내 줘", "회의 요약 짧게 줄여서 카톡으로 보내 줘", "회의 요약 김 과장한테 카톡으로 보내 줘", "회의 요약 읽어 줘", "회의 내용 카톡으로 보내 줘")
+claude("이거 카톡으로 보내 줘", "어제 회의 요약 카톡으로 보내 줘", "회의 요약 짧게 줄여서 카톡으로 보내 줘", "회의 요약 김 과장한테 카톡으로 보내 줘", "회의 내용 카톡으로 보내 줘")
 
 // Everything else is no business of this file
 claude("", "이거 뭐야?", "최근 사진 분석해 줘", "오늘 뉴스 알려 줘", "안경으로 듣기", "회의듣기 시작", "클로드랑 대화할래", "네", "산업안전보건법 제38조 알려 줘")

@@ -359,6 +359,15 @@ Turns Philip's Ray-Ban Meta (Gen 2) or the iPhone into Claude's eyes and ears �
 - `outputIsPrivate` is true only for glasses, earphones and headsets: nothing of a meeting is said through a Bluetooth speaker or a car.
 - Checks: `ios/Checks/Conversation`, new cases in Weather, Places, Calendar, Fresh, Voice and the meeting checks. Known, not fixed: the conversation jumps to the end at each new line.
 
+## Second bug hunt (branch `claude/bug-hunt-2`, 2027-01-02, user: "버그 다시 100개 더 찾아봐"; not in 202701020216)
+- 111 more bugs, the reading included, none of the 116 before. Found by reading the code and by putting likely Korean sentences through the pure-logic files; none seen on the iPhone. The list for the user is a document of the project.
+- **The camera chosen by the user stays chosen** (`keepsPhoneCameraKey`): before, paired glasses took over again at every start. Pairing the glasses anew brings them back.
+- A meeting waits for the recognition of its last words (`SpeechManager.meetingRest`, `withTail`); words before a command belong to the meeting (`onMeetingTalk`). A record without a summary has a button for one.
+- Answered free of charge now: "아니" to a question of the app (`YesNo.isPlainNo`), "방금 답 다시 말해 줘" (`SayAgain`), stopping a meeting that is not running, a language that cannot be interpreted, `WeatherQuestion` with `.rainEnd`.
+- `VisionIntent.onlyTalk` / `pointedAt`: add new wording to `ios/Checks/Calendar` first. Counters, Roman numerals, years and dates of events: `KoreanReading.swift`, cases in `ios/Checks/Voice`.
+- The conversation follows new lines only when it is at the end (`follows` in `TranscriptView.swift`).
+- Not verified on hardware, not in the count: four taps on the glasses arrive as two events (`tapsPerSelect`).
+
 ## Questions as a dictated message (branch `claude/reading-aide`, 2026-12-31; not in build 202612312227)
 - Works on the user's iPhone with 2227: "헤이 메타, 민자에게 문자 보내 줘 …" to the own number, a message automation, "질문하기", "텍스트 말하기". What is left: Meta mishears Korean.
 - `HeardMessage.swift` (used by everything that comes through "질문하기", also Siri): the name in front may be missing or misheard by one letter ("민자 야", "미자야"); "독서 시자" counts as "독서시작" (one letter), with two letters or a word of its own ("독서 종류") the app asks first.
